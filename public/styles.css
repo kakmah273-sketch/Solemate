@@ -636,3 +636,127 @@ button.row:hover{background:var(--surface)}
 .uid-generated-box .uid-generated{font-size:1.35rem}
 .uid-generated-box p{color:var(--muted);font-size:.9rem;line-height:1.45;margin:8px 0 0}
 #waitingRetryBtn{margin:10px auto}
+
+/* ---- Mobile-first polish: phones are the main device.
+   Desktop layout above is unchanged; everything below only
+   applies at phone widths (<=640px, covering 360-430px). ---- */
+html,body{overflow-x:clip}
+img{max-width:100%}
+.msg-menu{max-width:calc(100vw - 24px)}
+
+@media (max-width:640px){
+  /* Top bar: compact, nothing squeezed */
+  .topbar{padding:10px 14px;gap:10px}
+  .brand{gap:9px;min-width:0}
+  .brand-text{font-size:1.22rem}
+  .brand-mark svg{width:29px;height:29px}
+  .online{padding:6px 10px;font-size:.68rem;letter-spacing:.1em}
+
+  .screen{padding:0 12px 34px}
+
+  /* Homepage: one clean column, generous spacing */
+  .hero{margin-top:14px;border-radius:12px}
+  .hero-main{padding:24px 18px 20px}
+  .hero .eyebrow{font-size:.62rem;letter-spacing:.14em;margin-bottom:14px}
+  .hero h1{font-size:2.65rem}
+  .hero-sub{font-size:1rem;line-height:1.6;margin:12px 0 20px}
+  .option-card{padding:18px 16px;margin-top:14px;border-radius:12px}
+  .option-title{font-size:1.32rem}
+  .option-card .panel-sub{font-size:.95rem;margin-bottom:16px}
+  .start-btn{width:100%;min-height:52px;padding:14px 20px;font-size:1rem}
+  /* UID entry stacks: full-width input, full-width button */
+  .search-row{flex-direction:column;gap:10px}
+  .search-row input{height:52px;font-size:16px;padding:0 15px}
+  .search-row .send-btn{width:100%;height:52px;font-size:1rem}
+  .uid-helper{font-size:.86rem;line-height:1.55;margin-top:12px}
+  .uid-gen-row{gap:10px;margin-top:14px}
+  .uid-gen-row .plain-btn{flex:1;min-height:48px;padding:11px 12px;font-size:.95rem}
+  .uid-generated-box{padding:14px}
+  .uid-generated-box .uid-generated{font-size:1.18rem;overflow-wrap:anywhere}
+  .auth-error{margin:12px 0 0;font-size:.93rem}
+  .recent-uids{margin-top:16px}
+  .recent-uids .row{min-height:52px}
+  /* Status strip wraps instead of truncating */
+  .status-cell{padding:12px 11px}
+  .status-cell .k{font-size:.57rem;letter-spacing:.13em}
+  .status-cell .v{font-size:.7rem;white-space:normal;line-height:1.45;overflow:visible}
+  .footer{padding:20px 6px 4px;font-size:.85rem;line-height:1.6}
+  .footer .link-btn{min-height:44px;padding:6px 2px}
+
+  /* Waiting screen */
+  .search-wrap{margin-top:7dvh;padding:34px 20px 26px}
+  .search-wrap h2{font-size:1.38rem}
+  .search-stats{display:block;margin:18px 0 22px}
+  .search-wrap .plain-btn{width:100%;min-height:50px}
+  #waitingRetryBtn{margin:0 0 10px}
+
+  /* Chat: full-bleed, full height, composer pinned at bottom */
+  #screen-chat{padding:0}
+  .chat-shell{margin:0;height:calc(100dvh - 54px);min-height:0;
+    border-left:0;border-right:0;border-bottom:0;border-radius:0}
+  .chat-head{padding:9px 12px;gap:8px}
+  .peer{gap:9px}
+  .avatar{width:37px;height:37px;font-size:.95rem}
+  .peer-meta strong{font-size:.97rem}
+  .back-btn{width:44px;height:44px;padding:0;font-size:1.05rem}
+  .chat-actions{gap:7px}
+  .call-btn,.report-btn,.next-btn{min-height:44px}
+  .call-btn{padding:8px 12px}
+  .report-btn{padding:8px 13px;font-size:.9rem}
+  .next-btn{padding:8px 17px}
+  .uid-bar{padding:9px 12px;gap:8px}
+  .uid-bar .panel-sub{flex-basis:100%;font-size:.83rem;line-height:1.5}
+  .uid-bar .plain-btn.small{min-height:44px;padding:8px 16px}
+  .consent-bar{padding:8px 12px;gap:6px 12px}
+  .switch-label{min-height:44px;font-size:.94rem}
+  .consent-status{flex-basis:100%;font-size:.84rem;line-height:1.5}
+  .call-bar{padding:11px 12px}
+  .call-bar-actions{flex-wrap:wrap}
+  .call-accept,.call-decline,.call-end{min-height:46px;padding:10px 18px}
+  .call-bar .plain-btn.small{min-height:46px}
+  .blocked-bar{padding:11px 12px;flex-wrap:wrap}
+  .blocked-bar .plain-btn.small{min-height:44px}
+  .messages{padding:16px 12px;gap:8px}
+  .msg{max-width:84%;font-size:.98rem;padding:10px 14px}
+  .msg-wrap{max-width:84%}
+  .msg.voice-msg{min-width:min(214px,72vw)}
+  .msg-action-btn{width:30px;height:30px}
+  .msg-wrap.me .msg-action-btn{left:-32px}
+  .msg-wrap.peer .msg-action-btn{right:-32px}
+  .typing{padding:2px 14px 8px}
+  .attach-bar,.reply-bar{padding:10px 12px;gap:9px}
+  .attach-bar img{width:46px;height:46px}
+  .attach-bar .plain-btn.small,.attach-bar .send-btn.small,
+  .reply-bar .plain-btn.small{min-height:44px;padding:9px 15px}
+  .composer{gap:7px;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
+  .composer input{height:48px;font-size:16px;padding:10px 13px}
+  .icon-btn{width:48px;height:48px}
+  .composer .send-btn{height:48px;padding:0 17px;font-size:.97rem}
+  .msg-menu{width:min(302px,calc(100vw - 24px));min-width:0}
+  .msg-menu-reactions button{padding:8px 6px;font-size:1.38rem}
+  .msg-menu-reply{min-height:46px}
+
+  /* Restricted + Help Center */
+  .restricted-wrap{margin-top:16px}
+  .restricted-card{padding:24px 18px}
+  .restricted-card h2{font-size:1.5rem}
+  .help-head{padding:13px 16px}
+  .help-messages{min-height:160px;max-height:42dvh;padding:16px 12px}
+
+  /* Modals, warning, toast fit the phone with margins */
+  .modal-backdrop,.warning-alert{padding:14px}
+  .modal,.warning-card{padding:23px 18px;max-height:calc(100dvh - 28px);overflow-y:auto}
+  .modal h2{font-size:1.32rem}
+  .report-reasons button{min-height:50px;padding:13px 15px}
+  .plain-btn.wide{min-height:50px}
+  .link-btn.center{min-height:44px;padding:8px}
+  .modal .start-btn,.warning-card .start-btn{min-height:52px}
+  .toast{bottom:calc(18px + env(safe-area-inset-bottom));width:max-content}
+
+  /* Legacy panels stay tidy if they ever show */
+  .panel{padding:16px}
+  .auth-card{padding:17px}
+  .myid-row strong{font-size:1.35rem}
+  .row{min-height:54px}
+  .row-actions .plain-btn.small,.row-actions .accept-btn{min-height:44px}
+}
