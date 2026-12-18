@@ -22,6 +22,7 @@ const STR = {
   consentBoth: 'Audio calls are allowed. Either of you can call now.',
   callIncoming: (name) => `${name} is calling you…`,
   callOutgoing: 'Calling…',
+  callRinging: 'Ringing… waiting for them to accept',
   callActive: (t) => `On call · ${t}`,
   callDeclined: 'Call declined.',
   callEnded: 'Call ended.',
@@ -68,6 +69,9 @@ let recorder = null, recordChunks = [], recordStartedAt = 0, recordTimerInt = nu
 let myConsent = false, peerConsent = false;
 let callState = 'idle';
 let pc = null, localStream = null, remoteAudio = null, pendingIce = [], incomingOffer = null;
+let pendingIncoming = null; // {channelId, from, sdp, mode, uid} — independent of currentConv,
+                            // so a call rings on ANY screen (home/waiting/other chat)
+let activeCallChannelId = null;
 let callStartedAt = 0, callTimerInt = null, callMuted = false;
 let callTimeoutInt = null, ringInt = null, callConnected = false;
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
@@ -557,7 +561,7 @@ function renderHistoryMessage(m) {
   }
 }
 
-function enterChat(res) {
+function enterChat(res, opts = {}) {
   currentConv = {
     channelId: res.channelId,
     peerName: res.peerNickname || (res.mode === 'room' ? 'Your person' : 'Stranger'),
@@ -568,7 +572,7 @@ function enterChat(res) {
   };
   inChat = true;
   resetInteractions();
-  teardownCall(false);
+  if (!opts.preserveIncomingCall) teardownCall(false);
   clearPendingImage();
   cancelRecording();
   $('messages').innerHTML = '';
@@ -858,24 +862,63 @@ function startRinging() {
   buzz();
   ringInt = setInterval(buzz, 2400);
 }
-/* Incoming call: THIS was missing — call_incoming called an undefined
-   showIncomingCall(), so the callee never saw the call and the caller
-   rang forever with no feedback. */
+/* Incoming call: compact top banner shown from ANY screen. The pending
+   call is stored independent of currentConv — previously call_incoming
+   was dropped unless the callee was already inside that exact chat,
+   so Accept/Reject never appeared and the call never connected. */
+function showIncomingBanner(from) {
+  const name = from || 'Partner';
+  $('incomingCallName').textContent = name;
+  $('incomingCallAvatar').textContent = ([...name][0] || 'S').toUpperCase();
+  $('incomingCallBanner').classList.remove('hidden');
+}
+function hideIncomingBanner() {
+  const b = $('incomingCallBanner');
+  if (b) b.classList.add('hidden');
+}
 function showIncomingCall(data) {
+  if (!data || !data.channelId || !data.sdp) return;
   if (callState !== 'idle') {
-    if (socket && currentConv) {
-      socket.emit('call_decline', { channelId: currentConv.channelId });
-    }
+    // Busy (or already ringing): decline THIS channel, wherever we are.
+    if (socket) socket.emit('call_decline', { channelId: data.channelId });
     return;
   }
+  pendingIncoming = {
+    channelId: data.channelId,
+    from: data.from || 'Partner',
+    sdp: data.sdp,
+    mode: data.mode || (data.channelId.startsWith('room:') ? 'room' : 'live'),
+    uid: data.uid || (data.channelId.startsWith('room:')
+      ? data.channelId.slice(5) : null),
+  };
   incomingOffer = data.sdp;
+  activeCallChannelId = data.channelId;
   callState = 'incoming';
-  showCallBar(STR.callIncoming(data.from || currentConv.peerName),
-    ['accept', 'decline']);
-  $('callBar').classList.add('incoming');
+  showIncomingBanner(pendingIncoming.from);
   startRinging();
   armCallTimeout(45000, STR.callNoAnswer);
   updateConsentUI();
+}
+function dismissIncomingCall(message) {
+  // Caller hung up / call taken elsewhere while ringing: banner goes away.
+  if (!pendingIncoming && callState !== 'incoming') return false;
+  pendingIncoming = null;
+  incomingOffer = null;
+  activeCallChannelId = null;
+  hideIncomingBanner();
+  teardownCall(false);
+  if (message) toast(message, 2600);
+  return true;
+}
+function emitAck(event, payload) {
+  return new Promise((resolve) => {
+    if (!socket) return resolve({ ok: false, error: 'no_socket' });
+    const timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), 15000);
+    socket.emit(event, payload, (res) => {
+      clearTimeout(timer);
+      resolve(res || { ok: false });
+    });
+  });
 }
 function micErrorMessage(err) {
   if (!window.isSecureContext) return STR.micInsecure;
@@ -898,9 +941,11 @@ async function openPeerConnection() {
   }
   pc.ontrack = (e) => { remoteAudio.srcObject = e.streams[0]; remoteAudio.play().catch(() => {}); };
   pc.onicecandidate = (e) => {
-    if (e.candidate && socket && currentConv) {
+    const channelId = activeCallChannelId ||
+      (currentConv && currentConv.channelId);
+    if (e.candidate && socket && channelId) {
       socket.emit('call_ice',
-        { channelId: currentConv.channelId, candidate: e.candidate.toJSON() });
+        { channelId, candidate: e.candidate.toJSON() });
     }
   };
   const onConnState = () => {
@@ -921,14 +966,20 @@ async function openPeerConnection() {
   return pc;
 }
 function teardownCall(notifyServer) {
-  if (notifyServer && socket && currentConv && callState !== 'idle') {
-    socket.emit('call_end', { channelId: currentConv.channelId });
+  const notifyChannelId = activeCallChannelId ||
+    (pendingIncoming && pendingIncoming.channelId) ||
+    (currentConv && currentConv.channelId);
+  if (notifyServer && socket && notifyChannelId && callState !== 'idle') {
+    socket.emit('call_end', { channelId: notifyChannelId });
   }
   if (pc) { try { pc.close(); } catch { /* noop */ } pc = null; }
   if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
   if (remoteAudio) remoteAudio.srcObject = null;
   pendingIce = [];
   incomingOffer = null;
+  pendingIncoming = null;
+  activeCallChannelId = null;
+  hideIncomingBanner();
   callConnected = false;
   clearCallTimeout();
   stopRinging();
@@ -971,6 +1022,7 @@ async function startCall() {
   if (!window.isSecureContext) { toast(STR.micInsecure); return; }
   if (!navigator.mediaDevices || !window.RTCPeerConnection) { toast(STR.micDenied); return; }
   callState = 'outgoing';
+  activeCallChannelId = currentConv.channelId;
   showCallBar(STR.callOutgoing, ['end']);
   updateConsentUI();
   try {
@@ -986,6 +1038,7 @@ async function startCall() {
             : res && res.error === 'consent_required' ? STR.consentNone
             : STR.callFailed);
         } else {
+          showCallBar(STR.callRinging, ['end']);
           armCallTimeout(40000, STR.callNoAnswer);
         }
       });
@@ -994,28 +1047,55 @@ async function startCall() {
   }
 }
 async function acceptCall() {
-  if (callState !== 'incoming' || !incomingOffer || !currentConv) return;
+  if (callState !== 'incoming' || !pendingIncoming) return;
+  const pending = pendingIncoming;
+  hideIncomingBanner();
+  stopRinging();
   try {
+    // Accept from ANY screen: first join/open that exact channel
+    // (UID room re-entry, or re-attach to the live pair), then answer.
+    if (!currentConv || currentConv.channelId !== pending.channelId) {
+      showCallBar(STR.callConnecting, ['end']);
+      const res = await emitAck('call_rejoin', { channelId: pending.channelId });
+      if (callState !== 'incoming' || pendingIncoming !== pending) return;
+      if (!res || !res.ok) {
+        if (socket) socket.emit('call_decline', { channelId: pending.channelId });
+        endCallLocal(STR.callEnded);
+        return;
+      }
+      if (!res.alreadyInChat) {
+        enterChat(res, { preserveIncomingCall: true });
+        pendingIncoming = pending;      // enterChat may reset call UI state
+        incomingOffer = pending.sdp;
+        activeCallChannelId = pending.channelId;
+        callState = 'incoming';
+      }
+    }
     await openPeerConnection();
-    await pc.setRemoteDescription(incomingOffer);
+    if (callState !== 'incoming' || pendingIncoming !== pending) return;
+    await pc.setRemoteDescription(pending.sdp);
     flushPendingIce();
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
+    pendingIncoming = null;
     incomingOffer = null;
     callState = 'connecting';
-    stopRinging();
     showCallBar(STR.callConnecting, ['end']);
     socket.emit('call_answer',
-      { channelId: currentConv.channelId, sdp: pc.localDescription }, (res) => {
+      { channelId: pending.channelId, sdp: pc.localDescription }, (res) => {
         if (res && res.ok) armCallTimeout(30000, STR.callFailed);
         else endCallLocal(STR.callFailed);
       });
   } catch (err) {
-    if (socket && currentConv) {
-      socket.emit('call_decline', { channelId: currentConv.channelId });
-    }
+    if (socket) socket.emit('call_decline', { channelId: pending.channelId });
     endCallLocal(micErrorMessage(err));
   }
+}
+function declineCall() {
+  const channelId = (pendingIncoming && pendingIncoming.channelId) ||
+    activeCallChannelId || (currentConv && currentConv.channelId);
+  if (socket && channelId) socket.emit('call_decline', { channelId });
+  endCallLocal(null);
 }
 
 /* ---------------- restricted + Help Center ---------------- */
@@ -1187,8 +1267,7 @@ function ensureSocket() {
     updateConsentUI();
   });
   socket.on('call_incoming', (data) => {
-    if (!data) return;
-    if (!inChat || !currentConv || currentConv.channelId !== data.channelId) return;
+    // Ring on ANY screen — home, waiting, another chat, UID room.
     showIncomingCall(data);
   });
   socket.on('call_answered', async ({ sdp } = {}) => {
@@ -1202,17 +1281,34 @@ function ensureSocket() {
       updateConsentUI();
     } catch { endCallLocal(STR.callFailed, true); }
   });
-  socket.on('call_ice', async ({ candidate } = {}) => {
+  socket.on('call_ice', async ({ channelId, candidate } = {}) => {
     if (!candidate) return;
+    const expected = activeCallChannelId ||
+      (pendingIncoming && pendingIncoming.channelId) ||
+      (currentConv && currentConv.channelId);
+    if (channelId && expected && channelId !== expected) return;
     if (pc && pc.remoteDescription) {
       try { await pc.addIceCandidate(candidate); } catch { /* stale */ }
     } else pendingIce.push(candidate);
   });
-  socket.on('call_declined', () => {
-    if (callState === 'outgoing') endCallLocal(STR.callDeclined);
+  socket.on('call_declined', ({ channelId } = {}) => {
+    if (callState === 'outgoing' &&
+        (!channelId || channelId === activeCallChannelId)) {
+      endCallLocal(STR.callDeclined);
+    }
   });
-  socket.on('call_ended', ({ reason } = {}) => {
-    if (callState !== 'idle') {
+  socket.on('call_ended', ({ channelId, reason } = {}) => {
+    // Caller cancelled while ringing -> dismiss the banner wherever we are.
+    if (pendingIncoming &&
+        (!channelId || channelId === pendingIncoming.channelId)) {
+      dismissIncomingCall(
+        reason === 'answered_elsewhere' || reason === 'declined_elsewhere'
+          ? null : STR.callEnded);
+      return;
+    }
+    if (callState !== 'idle' &&
+        (!channelId || channelId === activeCallChannelId ||
+         (currentConv && channelId === currentConv.channelId))) {
       endCallLocal(reason === 'consent_revoked' ? STR.callRevoked : STR.callEnded);
     }
   });
@@ -1404,12 +1500,9 @@ function init() {
   });
   $('callBtn').addEventListener('click', startCall);
   $('callAcceptBtn').addEventListener('click', acceptCall);
-  $('callDeclineBtn').addEventListener('click', () => {
-    if (socket && currentConv) {
-      socket.emit('call_decline', { channelId: currentConv.channelId });
-    }
-    endCallLocal(null);
-  });
+  $('incomingAcceptBtn').addEventListener('click', acceptCall);
+  $('callDeclineBtn').addEventListener('click', declineCall);
+  $('incomingDeclineBtn').addEventListener('click', declineCall);
   $('callEndBtn').addEventListener('click', () => endCallLocal(STR.callEnded, true));
   $('callMuteBtn').addEventListener('click', () => {
     callMuted = !callMuted;
@@ -1496,7 +1589,21 @@ function init() {
   hello();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    // Force-update: when a new service worker takes control, reload once
+    // so phones never stay stuck on a stale cached shell (guarded
+    // against reload loops and the very first install).
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      try {
+        if (sessionStorage.getItem('soulmate:sw-reloaded')) return;
+        sessionStorage.setItem('soulmate:sw-reloaded', '1');
+      } catch { /* private mode: still reload once below */ }
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('/sw.js')
+      .then((reg) => reg.update())
+      .catch(() => {});
   }
 }
 

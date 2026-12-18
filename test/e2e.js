@@ -326,6 +326,85 @@ async function main() {
     await emitAck(B.socket, 'call_end', { channelId: roomId });
     ok('UID room: mutual-consent audio call enforced');
 
+    /* Incoming call must ring even when callee is NOT in the chat
+       (homepage), with Accept/Reject working from there. This is the
+       owner's "no Receive/Cancel option appears" bug. */
+    await emitAck(B.socket, 'room_leave', {}); // B back on homepage
+    const bHomeIncomingP = waitEvent(B.socket, 'call_incoming');
+    const homeOffer = await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(homeOffer.ok, true);
+    assert.strictEqual(homeOffer.ringing, true);
+    const homeIncoming = await bHomeIncomingP;
+    assert.strictEqual(homeIncoming.channelId, roomId);
+    assert.strictEqual(homeIncoming.mode, 'room');
+    assert.strictEqual(homeIncoming.uid, uid);
+    // Caller ICE arrives before callee re-enters: must still deliver.
+    const bHomeIceP = waitEvent(B.socket, 'call_ice');
+    const homeIce = await emitAck(A.socket, 'call_ice',
+      { channelId: roomId, candidate: { candidate: 'candidate:home' } });
+    assert.strictEqual(homeIce.ok, true, 'ICE accepted while callee on homepage');
+    assert.strictEqual((await bHomeIceP).candidate.candidate, 'candidate:home');
+    // Reject from homepage reaches caller.
+    const aDeclinedP = waitEvent(A.socket, 'call_declined');
+    const homeDecline = await emitAck(B.socket, 'call_decline',
+      { channelId: roomId });
+    assert.strictEqual(homeDecline.ok, true, 'decline works from homepage');
+    await aDeclinedP;
+    ok('call: rings on homepage, ICE + Reject work outside the chat');
+
+    // Accept from homepage: rejoin channel first, then answer.
+    const bHomeIncoming2P = waitEvent(B.socket, 'call_incoming');
+    await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    await bHomeIncoming2P;
+    const rejoin = await emitAck(B.socket, 'call_rejoin',
+      { channelId: roomId });
+    assert.strictEqual(rejoin.ok, true, 'call_rejoin from homepage');
+    assert.strictEqual(rejoin.channelId, roomId);
+    assert.strictEqual(rejoin.mode, 'room');
+    assert.ok(rejoin.messages.length >= 4, 'rejoin restores chat history');
+    const aHomeAnsweredP = waitEvent(A.socket, 'call_answered');
+    const homeAnswer = await emitAck(B.socket, 'call_answer',
+      { channelId: roomId, sdp: FAKE_SDP_ANSWER });
+    assert.strictEqual(homeAnswer.ok, true);
+    await aHomeAnsweredP;
+    await emitAck(A.socket, 'call_end', { channelId: roomId });
+    ok('call: Accept from homepage rejoins UID chat then answers');
+
+    // Caller cancels while ringing: callee (homepage) gets call_ended
+    // so the banner dismisses instead of ringing forever.
+    await emitAck(B.socket, 'room_leave', {});
+    const bRingP = waitEvent(B.socket, 'call_incoming');
+    await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    await bRingP;
+    const bDismissP = waitEvent(B.socket, 'call_ended');
+    await emitAck(A.socket, 'call_end', { channelId: roomId });
+    assert.strictEqual((await bDismissP).channelId, roomId);
+    ok('call: caller cancel dismisses ringing banner on homepage');
+
+    // Callee reconnects (new socket, same device, homepage): the call
+    // must be delivered to the NEW socket, not a stale socket id.
+    B.socket.disconnect();
+    await sleep(150);
+    const B2 = await connectDevice(B.token);
+    const b2IncomingP = waitEvent(B2.socket, 'call_incoming');
+    const reconOffer = await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(reconOffer.ok, true,
+      'offer after callee reconnect: ' + JSON.stringify(reconOffer));
+    assert.strictEqual((await b2IncomingP).channelId, roomId,
+      'incoming delivered to reconnected socket');
+    const aReconDeclinedP = waitEvent(A.socket, 'call_declined');
+    await emitAck(B2.socket, 'call_decline', { channelId: roomId });
+    await aReconDeclinedP;
+    // Put B back in the room for the checks that follow.
+    const bBack = await emitAck(B2.socket, 'room_join', { uid });
+    assert.strictEqual(bBack.ok, true);
+    B.socket = B2.socket;
+    ok('call: delivery reaches callee after reconnect (no stale socket)');
+
     // History persists across disconnect + re-entry on same device.
     A.socket.disconnect();
     await sleep(120);
