@@ -33,8 +33,8 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=10') && html.includes('styles.css?v=10'),
-  'cache version bumped to v10');
+assert(html.includes('app.js?v=11') && html.includes('styles.css?v=11'),
+  'cache version bumped to v11');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -53,5 +53,22 @@ assert(css.includes('.messages>.msg-wrap') && css.includes('flex:0 0 auto'),
   'message wraps never grow in the column');
 assert(/\.msg\{height:auto;min-height:0;flex:0 0 auto/.test(css),
   'bubbles size to content, never stretch');
+assert(html.includes('logo-mark') && html.includes('hero-logo'), 'Soulmate logo in topbar + homepage');
+const icon = fs.readFileSync(path.join(__dirname, '..', 'public', 'icon.svg'), 'utf8');
+assert(icon.includes('#29b6e8') && icon.includes('#0e7ea8'), 'favicon is the two-bubble Soulmate logo');
+assert(css.includes('body.in-chat .topbar{display:none}'), 'chat view: one slim header, topbar hidden');
+assert(css.includes('.uid-bar{') && css.includes('flex-wrap:nowrap'), 'UID bar slim single line');
+assert(!html.includes('status-strip'), 'homepage status strip removed');
+assert(html.includes('No sign-up'), 'homepage keeps only No sign-up');
+assert(html.includes('class="uid-input"'), 'full-width UID input');
+assert(css.includes('.uid-input{') && css.includes('width:100%'), 'UID input full width in CSS');
+assert(app.includes('function swipeReplyDecision(dx, dy)'), 'swipe-to-reply decision logic present');
+assert(app.includes('swipeDx >= 48'), 'swipe threshold ~48px triggers reply');
+assert(app.includes('navigator.vibrate(15)'), 'swipe reply haptic');
+assert(css.includes('touch-action:pan-y'), 'vertical scroll preserved during swipe');
+assert(css.includes('.swipe-reply-icon'), 'reply icon reveals during swipe');
+assert(app.includes('room_member_joined'), 'group join events handled');
+assert(app.includes('Audio calls work in 2-person chats.'), 'group call explanation present');
+assert(app.includes('msg-sender') || css.includes('.msg-sender'), 'group sender name label');
 console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');

@@ -127,6 +127,8 @@ const SCHEMA = (blobType, intType) => [
      side TEXT NOT NULL,
      device_hash TEXT NOT NULL,
      joined_at ${intType} NOT NULL,
+     consent INTEGER NOT NULL DEFAULT 0,
+     seen_message_id TEXT,
      PRIMARY KEY (room_uid, side),
      UNIQUE (room_uid, device_hash)
    )`,
@@ -176,6 +178,7 @@ class Db {
         max: 5,
       });
       for (const stmt of SCHEMA('BYTEA', 'BIGINT')) await this.pool.query(stmt);
+      await this.migrate();
     } else {
       const { DatabaseSync } = require('node:sqlite');
       if (this.dbFile !== ':memory:') {
@@ -184,8 +187,28 @@ class Db {
       this.sqlite = new DatabaseSync(this.dbFile);
       this.sqlite.exec('PRAGMA journal_mode = WAL;');
       for (const stmt of SCHEMA('BLOB', 'INTEGER')) this.sqlite.exec(stmt);
+      await this.migrate();
     }
     return this;
+  }
+
+  /* Additive migrations for databases created before UID group chat:
+     per-member call consent + seen pointer (rooms.consent_a/b and
+     seen_a/b remain as legacy mirrors for the first two members). */
+  async migrate() {
+    for (const col of [
+      'consent INTEGER NOT NULL DEFAULT 0',
+      'seen_message_id TEXT',
+    ]) {
+      try {
+        if (this.kind === 'postgres') {
+          await this.pool.query(
+            `ALTER TABLE room_members ADD COLUMN IF NOT EXISTS ${col}`);
+        } else {
+          this.sqlite.exec(`ALTER TABLE room_members ADD COLUMN ${col}`);
+        }
+      } catch { /* column already exists */ }
+    }
   }
 
   /** Run a query with ? placeholders on either backend. Returns rows. */
@@ -508,10 +531,11 @@ class Db {
     return count;
   }
 
-  /* ---------------- shared-UID rooms ----------------
-     Both people enter the SAME UID; the first two distinct devices
-     claim sides a/b, the same device resumes its side, a third
-     distinct device is rejected. History persists in room_messages. */
+  /* ---------------- shared-UID group rooms ----------------
+     Anyone with the UID joins the same group chat, up to 20 distinct
+     devices (slots a–t). The same device resumes its slot; history
+     persists in room_messages and is never lost. Existing two-person
+     rooms are simply groups that have not grown yet. */
   async getRoom(uid) {
     const r = await this.one('SELECT * FROM rooms WHERE uid = ?', [uid]);
     return r ? this.mapRoom(r) : null;
@@ -539,6 +563,7 @@ class Db {
     return rows.map((r) => ({
       roomUid: r.room_uid, side: r.side, deviceHash: r.device_hash,
       joinedAt: num(r.joined_at),
+      consent: Boolean(r.consent), seenMessageId: r.seen_message_id || null,
     }));
   }
   async addRoomMember(uid, side, deviceHash) {
@@ -567,19 +592,38 @@ class Db {
       }
       out.push({
         uid: r.uid, createdAt: num(r.created_at), lastTs: num(r.last_ts),
-        memberCount: num(r.members), messageCount: num(r.messages),
+        memberCount: num(r.members), maxMembers: 20, messageCount: num(r.messages),
         members: withNames,
       });
     }
     return out;
   }
-  async setRoomConsent(uid, side, allow) {
-    const col = side === 'a' ? 'consent_a' : 'consent_b';
-    await this.q(`UPDATE rooms SET ${col} = ? WHERE uid = ?`, [allow ? 1 : 0, uid]);
+  async setRoomConsent(uid, side, allow, deviceHash) {
+    if (deviceHash) {
+      await this.q(
+        'UPDATE room_members SET consent = ? WHERE room_uid = ? AND device_hash = ?',
+        [allow ? 1 : 0, uid, deviceHash]);
+    }
+    if (side === 'a' || side === 'b') {
+      const col = side === 'a' ? 'consent_a' : 'consent_b';
+      await this.q(`UPDATE rooms SET ${col} = ? WHERE uid = ?`, [allow ? 1 : 0, uid]);
+    }
   }
-  async setRoomSeen(uid, side, messageId) {
-    const col = side === 'a' ? 'seen_a' : 'seen_b';
-    await this.q(`UPDATE rooms SET ${col} = ? WHERE uid = ?`, [messageId, uid]);
+  async setRoomSeen(uid, side, messageId, deviceHash) {
+    if (deviceHash) {
+      await this.q(
+        'UPDATE room_members SET seen_message_id = ? WHERE room_uid = ? AND device_hash = ?',
+        [messageId, uid, deviceHash]);
+    }
+    if (side === 'a' || side === 'b') {
+      const col = side === 'a' ? 'seen_a' : 'seen_b';
+      await this.q(`UPDATE rooms SET ${col} = ? WHERE uid = ?`, [messageId, uid]);
+    }
+  }
+  async roomsForDevice(deviceHash) {
+    const rows = await this.q(
+      'SELECT room_uid FROM room_members WHERE device_hash = ?', [deviceHash]);
+    return rows.map((r) => r.room_uid);
   }
   async addRoomMessage(m) {
     await this.q(

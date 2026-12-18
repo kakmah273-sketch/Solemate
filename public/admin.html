@@ -145,8 +145,8 @@
   </div>
 
   <h2>UID rooms</h2>
-  <p class="muted small">Private chats opened with a shared UID. Each room holds
-     exactly two devices. Resetting members lets two (new) devices claim the
+  <p class="muted small">Group chats opened with a shared UID. Each room holds
+     up to 20 devices. Resetting members lets new devices claim the
      room again — for example after a phone change — without deleting the
      conversation history.</p>
   <div id="rooms"></div>
@@ -264,7 +264,7 @@
       <div class="card">
         <div class="row">
           <b>${esc(r.uid)}</b>
-          <span class="badge ${r.memberCount >= 2 ? 'ok' : ''}">${r.memberCount} / 2 people</span>
+          <span class="badge ${r.memberCount >= 20 ? 'warn' : r.memberCount >= 2 ? 'ok' : ''}">${r.memberCount} / 20 people</span>
           <span class="muted small">${r.messageCount} message(s)</span>
           <span class="spacer"></span>
           <span class="muted small">last activity ${when(r.lastTs)}</span>

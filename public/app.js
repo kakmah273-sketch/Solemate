@@ -1,8 +1,8 @@
 'use strict';
 /* Soulmate client — two options, no sign-up:
    1) Direct Live Chat: auto-connect one-to-one with someone online now.
-   2) Search UID: both people enter the SAME UID and land in the same
-      private chat; history is saved and always there on re-entry.
+   2) Search UID: anyone with the SAME UID joins that group chat
+      (up to 20 people); history is saved and always there.
    Identity is a random device token in localStorage.
    English UI; chat text in Bangla/Hindi/Arabic renders via font stack. */
 
@@ -39,13 +39,14 @@ const STR = {
   mediaTooLarge: 'That file is too large (max 5 MB).',
   mediaInvalid: 'That file type is not supported.',
   mediaFailed: 'Could not send. Please try again.',
-  copied: 'UID copied. Share it with your person — they enter the same UID.',
+  copied: 'UID copied. Share it with your people — they enter the same UID.',
   blockedMsg: 'Blocked. You will not be matched with them again.',
   reported: 'Report sent. They are blocked now.',
   partnerLeft: 'The other person left.',
-  roomFull: 'This UID already has two people.',
-  waitingPartner: 'Waiting for your person to enter this UID…',
-  partnerJoined: 'Your person joined this chat.',
+  roomFull: 'This group is full (20 people).',
+  groupCall: 'Audio calls work in 2-person chats.',
+  waitingPartner: 'Share the UID to invite your people',
+  partnerJoined: 'joined the group',
   blockedBar: 'This chat is blocked. Messages cannot be sent.',
 };
 
@@ -59,11 +60,13 @@ const store = {
 let socket = null;
 let myNickname = null;
 let restricted = false;
-let currentConv = null;      // {channelId, peerName, mode, uid, blocked}
+let currentConv = null;      // {channelId, peerName, mode, uid, blocked, members, memberCount, onlineCount, isGroup}
 let inChat = false;
 let helloDone = false;
 let typingTimer = null;
 let peerTypingTimer = null;
+let typers = new Map();      // slot/nickname -> {nickname, timer}
+let seenBy = new Map();      // messageId -> Map(slot -> nickname)
 let pendingImage = null;
 let recorder = null, recordChunks = [], recordStartedAt = 0, recordTimerInt = null, recordStream = null;
 let myConsent = false, peerConsent = false;
@@ -87,7 +90,26 @@ function showScreen(name) {
   for (const s of ['home', 'waiting', 'chat', 'restricted']) {
     $('screen-' + s).classList.toggle('hidden', s !== name);
   }
+  // Chat view: one slim header only — the global topbar hides.
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle('in-chat', name === 'chat');
+  }
   window.scrollTo({ top: 0 });
+}
+function initialOf(name) {
+  return ([...(name || 'S')][0] || 'S').toUpperCase();
+}
+function isGroupChat() {
+  return Boolean(currentConv && currentConv.mode === 'room' &&
+    currentConv.memberCount > 2);
+}
+/* Pure swipe decision (unit-tested): horizontal intent only, so
+   vertical scrolling is never hijacked. */
+function swipeReplyDecision(dx, dy) {
+  const ax = Math.abs(dx); const ay = Math.abs(dy);
+  if (dx > 10 && ax > ay * 1.2) return dx >= 48 ? 'reply' : 'drag';
+  if (ay > 10 && ay >= ax) return 'scroll';
+  return 'none';
 }
 let toastTimer = null;
 function toast(msg, ms = 3400) {
@@ -160,7 +182,7 @@ function renderRecentUids() {
     name.textContent = uid;
     const sub = document.createElement('span');
     sub.className = 'row-sub';
-    sub.textContent = 'Tap to reopen this private chat';
+    sub.textContent = 'Group chat · tap to reopen';
     main.append(name, sub);
     row.appendChild(main);
     row.addEventListener('click', () => enterUidChat(uid));
@@ -212,7 +234,7 @@ function startLiveChat() {
       return;
     }
     if (res.state === 'waiting') {
-      $('waitingTitle').textContent = 'Finding someone for you…';
+      $('waitingTitle').textContent = 'Looking for someone…';
       showScreen('waiting');
     } else enterChat(res);
   });
@@ -284,7 +306,7 @@ function generateUid() {
   $('uidGenerated').classList.remove('hidden');
   $('uidCopyBtn').classList.remove('hidden');
   hideUidError();
-  toast(`Your UID is ${uid}. Copy it, give it to your person, then press Enter chat.`, 6000);
+  toast(`Your UID is ${uid}. Copy it and share it with your people.`, 6000);
 }
 
 /* ---------------- chat rendering ---------------- */
@@ -321,12 +343,27 @@ function addMessage(text, kind, opts = {}) {
   bubble.appendChild(body);
   return wrapMessage(bubble, { ...opts, side: kind, snippet: text });
 }
-function wrapMessage(bubble, { id, side, snippet, reactions, ts }) {
+function normalizeReactions(reactions) {
+  if (reactions && Array.isArray(reactions.list)) {
+    return { list: reactions.list.map((r) => ({ ...r })),
+             me: reactions.me || null, peer: reactions.peer || null };
+  }
+  const list = [];
+  if (reactions && reactions.me) list.push({ emoji: reactions.me, mine: true, nickname: 'You', slot: 'me' });
+  if (reactions && reactions.peer) list.push({ emoji: reactions.peer, mine: false, nickname: 'Partner', slot: 'peer' });
+  return { list, me: (reactions && reactions.me) || null,
+           peer: (reactions && reactions.peer) || null };
+}
+function wrapMessage(bubble, { id, side, snippet, reactions, ts, senderName, senderSlot }) {
   const box = $('messages');
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + side;
   wrap.dataset.messageId = id;
   wrap.dataset.side = side;
+  const sender = side === 'me' ? 'You'
+    : (senderName || (currentConv ? currentConv.peerName : 'Partner'));
+  wrap.dataset.senderSlot = senderSlot || (side === 'me' ? 'me' : 'peer');
+  wrap.dataset.senderName = sender;
   const msgTs = ts || Date.now();
   wrap.dataset.ts = msgTs;
   if (msgTs - lastDividerTs > 15 * 60 * 1000) {
@@ -340,9 +377,21 @@ function wrapMessage(bubble, { id, side, snippet, reactions, ts }) {
     const mini = document.createElement('span');
     mini.className = 'msg-avatar';
     mini.setAttribute('aria-hidden', 'true');
-    mini.textContent = ([...(currentConv ? currentConv.peerName : 'S')][0] || 'S').toUpperCase();
+    mini.textContent = initialOf(sender);
+    mini.title = sender;
     wrap.appendChild(mini);
+    if (isGroupChat()) {
+      const label = document.createElement('span');
+      label.className = 'msg-sender';
+      label.textContent = sender;
+      wrap.appendChild(label);
+    }
   }
+  const swipeIcon = document.createElement('span');
+  swipeIcon.className = 'swipe-reply-icon';
+  swipeIcon.setAttribute('aria-hidden', 'true');
+  swipeIcon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M10 9V5L3 12l7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg>';
+  wrap.appendChild(swipeIcon);
   const actionBtn = document.createElement('button');
   actionBtn.type = 'button';
   actionBtn.className = 'msg-action-btn';
@@ -358,8 +407,8 @@ function wrapMessage(bubble, { id, side, snippet, reactions, ts }) {
   msgRegistry.set(id, {
     wrap, bubble, side,
     snippet: String(snippet || '').slice(0, 120),
-    sender: side === 'me' ? 'You' : (currentConv ? currentConv.peerName : 'Partner'),
-    reactions: reactions || { me: null, peer: null },
+    sender, senderSlot: wrap.dataset.senderSlot, ts: msgTs,
+    reactions: normalizeReactions(reactions),
   });
   attachMsgGestures(wrap, bubble, id);
   refreshGrouping();
@@ -383,6 +432,7 @@ function refreshGrouping() {
     const prev = wraps[i - 1];
     const next = wraps[i + 1];
     const near = (a, b) => a && b && a.dataset.side === b.dataset.side &&
+      a.dataset.senderSlot === b.dataset.senderSlot &&
       Math.abs(Number(a.dataset.ts) - Number(b.dataset.ts)) < 5 * 60 * 1000;
     w.classList.toggle('group-prev', near(prev, w));
     w.classList.toggle('group-next', near(w, next));
@@ -393,25 +443,76 @@ function attachMsgGestures(wrap, bubble, id) {
   let pressTimer = null;
   let longPressed = false;
   let startX = 0; let startY = 0;
+  let pointerId = null;
+  let swiping = false;
+  let swipeDx = 0;
+  let suppressClick = false;
+  const swipeIcon = wrap.querySelector('.swipe-reply-icon');
+  function resetSwipe(animate) {
+    bubble.style.transition = animate ? 'transform .18s ease' : '';
+    bubble.style.transform = '';
+    if (swipeIcon) {
+      swipeIcon.style.opacity = '0';
+      swipeIcon.style.transform = 'translateY(-50%) scale(.7)';
+    }
+    swiping = false; swipeDx = 0;
+  }
   bubble.addEventListener('pointerdown', (e) => {
-    longPressed = false;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    longPressed = false; suppressClick = false;
+    pointerId = e.pointerId;
     startX = e.clientX; startY = e.clientY;
+    swiping = false; swipeDx = 0;
+    bubble.style.transition = '';
     clearTimeout(pressTimer);
     pressTimer = setTimeout(() => { longPressed = true; openMsgMenu(id, bubble); }, 450);
   });
   bubble.addEventListener('pointermove', (e) => {
-    if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) {
+    if (pointerId !== null && e.pointerId !== pointerId) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const decision = swipeReplyDecision(dx, dy);
+    if (decision === 'scroll') { clearTimeout(pressTimer); return; }
+    if (decision === 'drag' || decision === 'reply') {
+      // Horizontal intent: bubble follows the finger, reply icon
+      // reveals. touch-action:pan-y keeps vertical scroll native.
+      swiping = true; swipeDx = dx;
+      clearTimeout(pressTimer);
+      const shift = Math.min(dx, 84);
+      bubble.style.transform = 'translateX(' + shift + 'px)';
+      if (swipeIcon) {
+        const progress = Math.min(1, dx / 48);
+        swipeIcon.style.opacity = String(progress);
+        swipeIcon.style.transform =
+          'translateY(-50%) scale(' + (0.7 + 0.3 * progress) + ')';
+      }
+    } else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
       clearTimeout(pressTimer);
     }
   });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
-    bubble.addEventListener(ev, () => clearTimeout(pressTimer));
+  function finishPointer(e, cancelled) {
+    clearTimeout(pressTimer);
+    if (pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+    pointerId = null;
+    if (swiping) {
+      const shouldReply = !cancelled && swipeDx >= 48;
+      resetSwipe(true);
+      suppressClick = true;
+      if (shouldReply) {
+        if (navigator.vibrate) navigator.vibrate(15);
+        setReplyTarget(id);
+      }
+    }
   }
+  bubble.addEventListener('pointerup', (e) => finishPointer(e, false));
+  bubble.addEventListener('pointercancel', (e) => finishPointer(e, true));
+  bubble.addEventListener('pointerleave', () => clearTimeout(pressTimer));
   bubble.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     openMsgMenu(id, bubble);
   });
   bubble.addEventListener('click', (e) => {
+    if (suppressClick) { suppressClick = false; return; }
     if (longPressed) { longPressed = false; return; }
     if (e.target.closest('img, .voice-play, .reaction-badge')) return;
     openMsgMenu(id, bubble);
@@ -454,29 +555,36 @@ function renderReactions(id) {
   if (!entry) return;
   const old = entry.wrap.querySelector('.reaction-badge');
   if (old) old.remove();
-  const { me, peer } = entry.reactions;
-  const list = [me, peer].filter(Boolean);
+  const list = (entry.reactions && entry.reactions.list) || [];
   entry.wrap.classList.toggle('has-reaction', list.length > 0);
   if (!list.length) return;
+  const counts = new Map();
+  for (const r of list) counts.set(r.emoji, (counts.get(r.emoji) || 0) + 1);
   const badge = document.createElement('button');
   badge.type = 'button';
   badge.className = 'reaction-badge';
-  badge.title = 'Reactions';
-  badge.setAttribute('aria-label', 'Message reactions');
-  if (me && peer && me === peer) {
-    badge.textContent = me;
-    const count = document.createElement('span');
-    count.className = 'reaction-count';
-    count.textContent = '2';
-    badge.appendChild(count);
-  } else {
-    badge.textContent = list.join('');
-  }
+  badge.title = list.map((r) => (r.mine ? 'You' : r.nickname || 'Partner') + ' ' + r.emoji).join(', ');
+  badge.setAttribute('aria-label', 'Message reactions: ' + badge.title);
+  badge.textContent = [...counts.entries()]
+    .map(([emoji, n]) => emoji + (n > 1 ? n : '')).join(' ');
   badge.addEventListener('click', (e) => {
     e.stopPropagation();
     openMsgMenu(id, entry.bubble);
   });
   entry.wrap.appendChild(badge);
+}
+function applyReaction(id, emoji, slot, nickname, mine) {
+  const entry = msgRegistry.get(id);
+  if (!entry) return;
+  entry.reactions = normalizeReactions(entry.reactions);
+  const key = slot || (mine ? 'me' : 'peer');
+  entry.reactions.list = entry.reactions.list.filter(
+    (r) => (r.slot || (r.mine ? 'me' : 'peer')) !== key);
+  if (emoji) {
+    entry.reactions.list.push({ emoji, slot: key, nickname: nickname || 'Partner', mine: Boolean(mine) });
+  }
+  if (mine) entry.reactions.me = emoji || null;
+  renderReactions(id);
 }
 function sendReaction(id, emoji) {
   closeMsgMenu();
@@ -484,10 +592,7 @@ function sendReaction(id, emoji) {
   socket.emit('reaction',
     { channelId: currentConv.channelId, messageId: id, emoji }, (res) => {
       if (!res || !res.ok) return;
-      const entry = msgRegistry.get(id);
-      if (!entry) return;
-      entry.reactions.me = res.emoji;
-      renderReactions(id);
+      applyReaction(id, res.emoji, res.slot, 'You', true);
     });
 }
 function setReplyTarget(id) {
@@ -511,19 +616,38 @@ function clearSeenLabel() {
   const old = document.querySelector('#messages .seen-label');
   if (old) old.remove();
 }
+function recordSeen(messageId, slot, nickname) {
+  if (!messageId) return;
+  if (!seenBy.has(messageId)) seenBy.set(messageId, new Map());
+  seenBy.get(messageId).set(slot || nickname || 'peer', nickname || 'Partner');
+  showSeen(messageId);
+}
 function showSeen(messageId) {
-  if (messageId !== myLatestMsgId) return;
-  const entry = msgRegistry.get(messageId);
+  if (!myLatestMsgId) return;
+  const entry = msgRegistry.get(myLatestMsgId);
   if (!entry) return;
+  // Anyone whose seen pointer is at/after my latest message counts.
+  const names = new Map();
+  for (const [mid, people] of seenBy) {
+    const seenEntry = msgRegistry.get(mid);
+    const seenTs = seenEntry ? seenEntry.ts : null;
+    if (mid === myLatestMsgId || (seenTs !== null && seenTs >= entry.ts)) {
+      for (const [slot, name] of people) names.set(slot, name);
+    }
+  }
+  if (!names.size) return;
   clearSeenLabel();
   const label = document.createElement('div');
   label.className = 'seen-label';
-  label.title = 'Seen';
+  const nameList = [...names.values()];
+  label.title = 'Seen by ' + nameList.join(', ');
   const seenAvatar = document.createElement('span');
   seenAvatar.className = 'seen-avatar';
-  seenAvatar.textContent =
-    ([...(currentConv ? currentConv.peerName : 'S')][0] || 'S').toUpperCase();
-  label.append(seenAvatar, document.createTextNode('Seen'));
+  seenAvatar.textContent = initialOf(nameList[0]);
+  const text = isGroupChat()
+    ? 'Seen by ' + nameList.length
+    : 'Seen';
+  label.append(seenAvatar, document.createTextNode(text));
   entry.wrap.appendChild(label);
   const box = $('messages');
   box.scrollTop = box.scrollHeight;
@@ -543,13 +667,38 @@ function resetInteractions() {
   lastPeerMsgId = null;
   lastSeenSentId = null;
   lastDividerTs = 0;
+  seenBy = new Map();
+  for (const t of typers.values()) clearTimeout(t.timer);
+  typers = new Map();
   clearReplyTarget();
   closeMsgMenu();
 }
 
+function clearTyper(key) {
+  if (!key) return;
+  const t = typers.get(key);
+  if (t) { clearTimeout(t.timer); typers.delete(key); }
+  renderTyping();
+}
+function renderTyping() {
+  const row = $('typingRow');
+  if (!row) return;
+  const names = [...typers.values()].map((t) => t.nickname);
+  row.hidden = names.length === 0;
+  if (!names.length) return;
+  const label = names.length === 1
+    ? names[0] + ' is typing…'
+    : names.length === 2
+      ? names[0] + ' and ' + names[1] + ' are typing…'
+      : names[0] + ' and ' + (names.length - 1) + ' others are typing…';
+  const labelEl = $('typingLabel');
+  if (labelEl) labelEl.textContent = label;
+  row.setAttribute('aria-label', label);
+  $('typingAvatar').textContent = initialOf(names[0]);
+}
 function renderHistoryMessage(m) {
   const side = m.mine ? 'me' : 'peer';
-  const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions, ts: m.ts };
+  const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions, ts: m.ts, senderName: m.fromNickname, senderSlot: m.fromSlot };
   if (m.kind === 'image' && m.data) {
     const url = URL.createObjectURL(new Blob([m.data], { type: m.mime || 'image/jpeg' }));
     addImageMessage(url, side, opts);
@@ -561,14 +710,70 @@ function renderHistoryMessage(m) {
   }
 }
 
+function updateChatHeader() {
+  if (!currentConv) return;
+  const nameEl = $('peerName');
+  const statusEl = $('peerStatus');
+  const avatarEl = $('peerAvatar');
+  const dotEl = $('peerOnlineDot');
+  if (currentConv.mode === 'live') {
+    nameEl.textContent = currentConv.peerName;
+    statusEl.textContent = 'Active now';
+    avatarEl.textContent = initialOf(currentConv.peerName);
+    dotEl.classList.remove('hidden');
+  } else if (currentConv.memberCount > 2) {
+    nameEl.textContent = 'Group chat';
+    statusEl.textContent = currentConv.memberCount + ' members · ' +
+      currentConv.onlineCount + ' online';
+    avatarEl.textContent = String(currentConv.memberCount);
+    avatarEl.title = currentConv.members
+      .map((m) => m.nickname + (m.me ? ' (you)' : '')).join(', ');
+    dotEl.classList.toggle('hidden', currentConv.onlineCount < 2);
+  } else if (currentConv.memberCount === 2) {
+    nameEl.textContent = currentConv.peerName;
+    statusEl.textContent = currentConv.peerOnline
+      ? 'Active now' : 'Offline — messages are saved';
+    avatarEl.textContent = initialOf(currentConv.peerName);
+    dotEl.classList.toggle('hidden', !currentConv.peerOnline);
+  } else {
+    nameEl.textContent = 'Group chat';
+    statusEl.textContent = '1 member · share the UID';
+    avatarEl.textContent = '1';
+    dotEl.classList.add('hidden');
+  }
+  $('typingAvatar').textContent = avatarEl.textContent;
+  updateConsentUI();
+}
+function applyMembers(data) {
+  if (!currentConv || !data) return;
+  if (Array.isArray(data.members)) currentConv.members = data.members;
+  if (typeof data.memberCount === 'number') currentConv.memberCount = data.memberCount;
+  if (typeof data.onlineCount === 'number') currentConv.onlineCount = data.onlineCount;
+  currentConv.isGroup = currentConv.memberCount > 2;
+  currentConv.peerJoined = currentConv.memberCount > 1;
+  const solePeer = currentConv.members.filter((m) => !m.me);
+  if (currentConv.memberCount === 2 && solePeer.length === 1) {
+    currentConv.peerName = solePeer[0].nickname;
+    currentConv.peerOnline = Boolean(solePeer[0].online);
+  }
+  updateChatHeader();
+}
 function enterChat(res, opts = {}) {
   currentConv = {
     channelId: res.channelId,
-    peerName: res.peerNickname || (res.mode === 'room' ? 'Your person' : 'Stranger'),
+    peerName: res.peerNickname || (res.mode === 'room' ? 'Group chat' : 'Stranger'),
     mode: res.mode,
     uid: res.uid || null,
     blocked: Boolean(res.blocked),
+    blockedSlots: new Set(res.blockedSlots || []),
     peerJoined: res.mode === 'live' ? true : Boolean(res.peerJoined),
+    peerOnline: Boolean(res.peerOnline),
+    members: res.members || [],
+    memberCount: typeof res.memberCount === 'number'
+      ? res.memberCount : (res.mode === 'live' ? 2 : 1),
+    onlineCount: typeof res.onlineCount === 'number' ? res.onlineCount : 1,
+    maxMembers: res.maxMembers || 20,
+    isGroup: Boolean(res.isGroup),
   };
   inChat = true;
   resetInteractions();
@@ -577,35 +782,30 @@ function enterChat(res, opts = {}) {
   cancelRecording();
   $('messages').innerHTML = '';
   $('typingRow').hidden = true;
-  $('peerName').textContent = currentConv.peerName;
-  $('peerAvatar').textContent =
-    ([...currentConv.peerName][0] || 'S').toUpperCase();
-  $('peerStatus').textContent = res.mode === 'live'
-    ? 'Active now'
-    : !currentConv.peerJoined ? STR.waitingPartner
-    : res.peerOnline ? 'Active now' : 'Offline — messages are saved';
-  $('peerOnlineDot').classList.toggle('hidden',
-    !(res.mode === 'live' || res.peerOnline));
-  $('typingAvatar').textContent = $('peerAvatar').textContent;
   $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
   $('uidBar').classList.toggle('hidden', res.mode !== 'room');
   if (res.mode === 'room') $('uidBarText').textContent = res.uid;
   myConsent = Boolean(res.consent && res.consent.you);
   peerConsent = Boolean(res.consent && res.consent.peer);
-  updateConsentUI();
+  updateChatHeader();
   updateBlockedBar();
   showScreen('chat');
   for (const m of res.messages || []) renderHistoryMessage(m);
-  if (res.peerSeenMessageId) showSeen(res.peerSeenMessageId);
+  for (const seen of res.seenState || []) {
+    if (!seen.me) recordSeen(seen.messageId, seen.slot, seen.nickname);
+  }
+  if (res.peerSeenMessageId && !(res.seenState || []).length) {
+    recordSeen(res.peerSeenMessageId, 'peer', currentConv.peerName);
+  }
   if (lastPeerMsgId) maybeSendSeen(lastPeerMsgId);
   const box = $('messages');
   box.scrollTop = box.scrollHeight;
-  if (res.mode === 'room' && !currentConv.peerJoined) {
-    addMessage('You are in. Give this UID to your person — when they enter the same UID, you will both be in this chat.', 'system');
+  if (res.mode === 'room' && currentConv.memberCount === 1) {
+    addMessage('Share this UID with your people — anyone who enters it joins this group (up to 20).', 'system');
   }
 }
 function updateBlockedBar() {
-  const blocked = Boolean(currentConv && currentConv.blocked);
+  const blocked = Boolean(currentConv && currentConv.blocked && !isGroupChat());
   $('blockedBar').classList.toggle('hidden', !blocked);
   $('messageInput').disabled = blocked;
   $('sendBtn').disabled = blocked;
@@ -812,7 +1012,8 @@ const RTC_CONFIG = {
 function updateConsentUI() {
   const toggle = $('callConsentToggle');
   if (toggle) toggle.checked = myConsent;
-  const both = myConsent && peerConsent;
+  const group = isGroupChat();
+  const both = myConsent && peerConsent && !group;
   const btn = $('callBtn');
   btn.disabled = false; // a disabled button swallows taps silently;
   // keep it tappable so startCall() can explain what is missing.
@@ -821,14 +1022,16 @@ function updateConsentUI() {
     Boolean(currentConv && currentConv.blocked));
   btn.setAttribute('aria-disabled', String(btn.classList.contains('not-ready')));
   const status = $('callConsentStatus');
-  status.textContent = both ? 'Call ready'
+  status.textContent = group ? '2-person only'
+    : both ? 'Call ready'
     : myConsent ? 'Waiting…'
     : peerConsent ? 'Partner on'
     : 'Call off';
   const pill = $('consentPill');
   if (pill) {
     pill.dataset.state = both ? 'both' : myConsent ? 'you' : peerConsent ? 'peer' : 'off';
-    pill.title = both ? STR.consentBoth
+    pill.title = group ? STR.groupCall
+      : both ? STR.consentBoth
       : myConsent ? STR.consentYou
       : peerConsent ? STR.consentPeer
       : STR.consentNone;
@@ -1015,6 +1218,7 @@ function setCallActive() {
 }
 async function startCall() {
   if (!inChat || !currentConv || callState !== 'idle') return;
+  if (isGroupChat()) { toast(STR.groupCall); return; }
   if (currentConv.blocked) { toast(STR.blockedBar); return; }
   if (!myConsent && !peerConsent) { toast(STR.consentNone); return; }
   if (!myConsent) { toast(STR.consentPeer); return; }
@@ -1035,6 +1239,7 @@ async function startCall() {
           endCallLocal(res && res.error === 'busy' ? STR.callBusy
             : res && res.error === 'peer_offline' || res && res.error === 'no_partner'
               ? STR.callOffline
+            : res && res.error === 'group_call' ? STR.groupCall
             : res && res.error === 'consent_required' ? STR.consentNone
             : STR.callFailed);
         } else {
@@ -1142,12 +1347,9 @@ function ensureSocket() {
   if (typeof io === 'undefined') return null; // caller retries via hello()
   socket = io({ transports: ['websocket', 'polling'], reconnectionAttempts: Infinity });
 
-  socket.on('stats', (s) => {
-    if (!s) return;
-    $('onlineCount').textContent = s.online;
-    const w = $('waitingOnline');
-    if (w) w.textContent = s.online;
-  });
+  // No public online count anywhere: the topbar shows a plain
+  // "Live" indicator. Real counts are admin-only.
+  socket.on('stats', () => {});
   socket.on('restricted', (data) => {
     showRestricted(data && data.helpMessages);
     toast(STR.restricted, 6000);
@@ -1179,18 +1381,20 @@ function ensureSocket() {
     updateBlockedBar();
     $('blockedBar').classList.add('hidden');
   });
+  socket.on('room_member_joined', (data) => {
+    if (!currentConv || !data || currentConv.channelId !== data.channelId) return;
+    applyMembers(data);
+    if (data.nickname) addMessage(data.nickname + ' ' + STR.partnerJoined, 'system');
+  });
+  socket.on('room_members', (data) => {
+    if (!currentConv || !data || currentConv.channelId !== data.channelId) return;
+    applyMembers(data);
+  });
+  // Legacy event name from older cached clients/servers.
   socket.on('room_peer_joined', (data) => {
     if (!currentConv || !data || currentConv.channelId !== data.channelId) return;
-    currentConv.peerJoined = true;
-    if (data.peerNickname) {
-      currentConv.peerName = data.peerNickname;
-      $('peerName').textContent = data.peerNickname;
-      $('peerAvatar').textContent = ([...data.peerNickname][0] || 'S').toUpperCase();
-    }
-    $('peerStatus').textContent = 'Active now';
-    $('peerOnlineDot').classList.remove('hidden');
-    $('typingAvatar').textContent = $('peerAvatar').textContent;
-    addMessage(STR.partnerJoined, 'system');
+    applyMembers(data);
+    addMessage((data.nickname || data.peerNickname || 'Someone') + ' ' + STR.partnerJoined, 'system');
   });
   socket.on('room_reset', ({ channelId } = {}) => {
     if (currentConv && currentConv.channelId === channelId) {
@@ -1198,15 +1402,26 @@ function ensureSocket() {
       backHome();
     }
   });
-  socket.on('blocked_state', ({ channelId, blocked } = {}) => {
-    if (currentConv && currentConv.channelId === channelId) {
-      currentConv.blocked = blocked;
-      updateBlockedBar();
+  socket.on('blocked_state', (data = {}) => {
+    const { channelId, blocked } = data;
+    if (!currentConv || currentConv.channelId !== channelId) return;
+    if (data.group || isGroupChat()) {
+      if (data.bySlot) {
+        if (blocked) currentConv.blockedSlots.add(data.bySlot);
+        else currentConv.blockedSlots.delete(data.bySlot);
+      }
+      toast(blocked
+        ? (data.byNickname || 'Someone') + ' blocked you in this group.'
+        : 'Block removed in this group.');
+      return;
     }
+    currentConv.blocked = blocked;
+    updateBlockedBar();
   });
   socket.on('block_removed', () => {
     if (currentConv && currentConv.mode === 'room') {
       currentConv.blocked = false;
+      currentConv.blockedSlots = new Set();
       updateBlockedBar();
     }
   });
@@ -1221,43 +1436,47 @@ function ensureSocket() {
       }
       return;
     }
-    $('typingRow').hidden = true;
-    addMessage(msg.text, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts });
+    clearTyper(msg.fromSlot || msg.fromNickname);
+    addMessage(msg.text, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot });
 
   });
   socket.on('image', (msg) => {
     if (!inThisChat(msg) || !msg.data) return;
-    $('typingRow').hidden = true;
+    clearTyper(msg.fromSlot || msg.fromNickname);
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'image/jpeg' }));
-    addImageMessage(url, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts });
+    addImageMessage(url, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot });
 
   });
   socket.on('voice', (msg) => {
     if (!inThisChat(msg) || !msg.data) return;
-    $('typingRow').hidden = true;
+    clearTyper(msg.fromSlot || msg.fromNickname);
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'audio/webm' }));
-    addVoiceMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts });
+    addVoiceMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot });
 
   });
   socket.on('reaction', (event) => {
     if (!inThisChat(event)) return;
-    const entry = msgRegistry.get(event.messageId);
-    if (!entry) return;
-    entry.reactions.peer = event.emoji || null;
-    renderReactions(event.messageId);
+    applyReaction(event.messageId, event.emoji || null,
+      event.slot, event.nickname, false);
   });
   socket.on('seen', (event) => {
-    if (inThisChat(event)) showSeen(event.messageId);
+    if (inThisChat(event)) recordSeen(event.messageId, event.slot, event.nickname);
   });
   socket.on('abuse_warning', (abuse) => showAbuseWarning(abuse));
   socket.on('typing', (event) => {
     if (!inThisChat(event)) return;
-    $('typingRow').hidden = !event.isTyping;
-    $('typingRow').setAttribute('aria-label', `${currentConv.peerName} is typing`);
-    clearTimeout(peerTypingTimer);
+    const key = event.slot || event.nickname || 'peer';
     if (event.isTyping) {
-      peerTypingTimer = setTimeout(() => { $('typingRow').hidden = true; }, 3500);
+      clearTimeout((typers.get(key) || {}).timer);
+      typers.set(key, {
+        nickname: event.nickname || currentConv.peerName,
+        timer: setTimeout(() => clearTyper(key), 3500),
+      });
+    } else {
+      clearTyper(key);
+      return;
     }
+    renderTyping();
   });
 
   socket.on('call_consent_state', (state) => {
@@ -1485,6 +1704,12 @@ function init() {
 
   $('callConsentToggle').addEventListener('change', (e) => {
     if (!socket || !currentConv) { e.target.checked = false; toast(STR.connError); return; }
+    if (isGroupChat()) {
+      e.target.checked = myConsent;
+      toast(STR.groupCall);
+      updateConsentUI();
+      return;
+    }
     const allow = e.target.checked;
     socket.emit('call_consent',
       { channelId: currentConv.channelId, allow }, (res) => {
@@ -1492,7 +1717,7 @@ function init() {
           myConsent = Boolean(res.you);
           peerConsent = Boolean(res.peer);
         } else {
-          toast(STR.callConsentFail);
+          toast(res && res.error === 'group_call' ? STR.groupCall : STR.callConsentFail);
         }
         updateConsentUI();
       });
@@ -1538,7 +1763,30 @@ function init() {
   $('safetyModal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
   });
-  $('reportBtn').addEventListener('click', () => { $('overflowMenu').classList.add('hidden'); $('reportModal').classList.remove('hidden'); });
+  function reportTargetSlot() {
+    if (!isGroupChat()) return {};
+    const select = $('reportTarget');
+    return select && select.value ? { targetSlot: select.value } : {};
+  }
+  function openReportModal() {
+    $('overflowMenu').classList.add('hidden');
+    const wrap = $('reportTargetWrap');
+    const select = $('reportTarget');
+    if (wrap && select && isGroupChat()) {
+      select.innerHTML = '';
+      for (const m of currentConv.members.filter((x) => !x.me)) {
+        const opt = document.createElement('option');
+        opt.value = m.slot;
+        opt.textContent = m.nickname + (m.online ? ' · online' : '');
+        select.appendChild(opt);
+      }
+      wrap.classList.remove('hidden');
+    } else if (wrap) {
+      wrap.classList.add('hidden');
+    }
+    $('reportModal').classList.remove('hidden');
+  }
+  $('reportBtn').addEventListener('click', openReportModal);
   $('closeReport').addEventListener('click', () => $('reportModal').classList.add('hidden'));
   $('reportModal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
@@ -1548,26 +1796,38 @@ function init() {
     if (!btn || !socket || !currentConv) return;
     $('reportModal').classList.add('hidden');
     socket.emit('report',
-      { channelId: currentConv.channelId, reason: btn.dataset.reason }, (res) => {
+      { channelId: currentConv.channelId, reason: btn.dataset.reason, ...reportTargetSlot() }, (res) => {
         if (res && res.ok) {
           toast(STR.reported);
           if (res.disconnected) backHome();
-          else { currentConv.blocked = true; updateBlockedBar(); }
+          else if (res.group) {
+            if (res.targetSlot) currentConv.blockedSlots.add(res.targetSlot);
+            toast('Report sent. ' + (res.targetNickname || 'They') + ' is hidden from you now.');
+          } else { currentConv.blocked = true; updateBlockedBar(); }
+        } else if (res && res.error === 'choose_person') {
+          toast('Choose who you are reporting.');
+          openReportModal();
         }
       });
   });
   $('blockOnlyBtn').addEventListener('click', () => {
     if (!socket || !currentConv) return;
     $('reportModal').classList.add('hidden');
-    socket.emit('block', { channelId: currentConv.channelId }, (res) => {
+    socket.emit('block', { channelId: currentConv.channelId, ...reportTargetSlot() }, (res) => {
       if (res && res.ok) {
         toast(STR.blockedMsg);
         if (res.disconnected) backHome();
-        else {
+        else if (res.group) {
+          if (res.targetSlot) currentConv.blockedSlots.add(res.targetSlot);
+          toast((res.targetNickname || 'They') + ' is hidden from you now.');
+        } else {
           currentConv.blocked = true;
           updateBlockedBar();
           $('unblockBtn').classList.remove('hidden');
         }
+      } else if (res && res.error === 'choose_person') {
+        toast('Choose who you want to block.');
+        openReportModal();
       }
     });
   });
@@ -1580,9 +1840,6 @@ function init() {
       } else toast('Only the person who blocked, or the admin, can remove this block.');
     });
   });
-
-  fetch('/api/stats').then((r) => r.json())
-    .then((s) => { $('onlineCount').textContent = s.online; }).catch(() => {});
 
   // Device identity handshake (also re-runs on reconnect).
   try { ensureSocket(); } catch { /* buttons already bound; hello retries */ }

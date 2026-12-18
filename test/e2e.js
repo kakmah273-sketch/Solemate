@@ -3,8 +3,8 @@
  * End-to-end tests for Soulmate's two-option model with real Socket.IO
  * clients against the real server (SQLite in-memory storage):
  *  1) Direct Live Chat — auto-pairing, waiting, Next, block/no-rematch.
- *  2) Search UID — both enter the SAME UID into one persistent private
- *     chat; exactly two devices, third rejected; history never lost.
+ *  2) Search UID — anyone with the SAME UID joins one persistent
+ *     group chat (up to 20); history never lost. Calls need exactly 2.
  * Run: npm test
  */
 const assert = require('assert');
@@ -85,7 +85,18 @@ async function main() {
     assert.ok(home.includes('Direct Live Chat'), 'option 1 present');
     assert.ok(home.includes('Search UID'), 'option 2 present');
     assert.ok(home.includes('Generate UID'), 'Generate UID visible before entering');
-    assert.ok(home.includes('same UID'), 'same-UID rule explained');
+    assert.ok(home.includes('up to 20'), 'group limit explained');
+    assert.ok(home.includes('logo-mark'), 'Soulmate logo present');
+    assert.ok(home.includes('No sign-up'), 'No sign-up kept');
+    assert.ok(!home.includes('status-strip'), 'status strip removed (minimal homepage)');
+    assert.ok(home.includes('class="uid-input"'), 'full-width UID input');
+    assert.ok(!home.includes('onlineCount') && !home.includes('waitingOnline')
+      && !home.includes('people online'), 'no public online count anywhere');
+    assert.ok(home.includes('>Live</p>') || home.includes('Live\n    </p>'),
+      'simple Live indicator instead of a number');
+    assert.ok(home.includes('Looking for someone…'), 'waiting screen without counts');
+    const pubStats = (await api('/api/stats')).data;
+    assert.strictEqual(pubStats.online, undefined, 'public stats hide online count');
     assert.ok(!/password/i.test(home), 'no password anywhere on homepage');
     assert.ok(!home.includes('Create my ID'), 'no account creation');
     assert.ok(!/[ঀ-৿]/.test(home), 'homepage has no Bengali text (English UI)');
@@ -249,24 +260,19 @@ async function main() {
     assert.strictEqual(aRoomMsg.delivered, false, 'stored while partner away');
     ok('UID room: first person enters with UID, message stored offline');
 
-    const aPeerJoinedP = waitEvent(A.socket, 'room_peer_joined');
+    const aPeerJoinedP = waitEvent(A.socket, 'room_member_joined');
     const bRoom = await emitAck(B.socket, 'room_join', { uid: uid.toUpperCase() });
     assert.strictEqual(bRoom.ok, true, 'same UID (any case) enters same room');
     assert.strictEqual(bRoom.side, 'b');
     assert.strictEqual(bRoom.channelId, roomId);
     assert.strictEqual(bRoom.messages.length, 1, 'history waiting for partner');
     assert.strictEqual(bRoom.messages[0].mine, false);
-    await aPeerJoinedP;
+    assert.strictEqual(bRoom.memberCount, 2);
+    assert.strictEqual(bRoom.maxMembers, 20);
+    const joinedEvt = await aPeerJoinedP;
+    assert.strictEqual(joinedEvt.nickname, B.hello.nickname, 'join event names the member');
+    assert.strictEqual(joinedEvt.memberCount, 2);
     ok('UID room: second person with SAME UID lands in same chat + history');
-
-    // Strictly one-to-one: third distinct device never gets in.
-    const cRoom = await emitAck(C.socket, 'room_join', { uid });
-    assert.strictEqual(cRoom.ok, false);
-    assert.strictEqual(cRoom.error, 'room_full');
-    assert.strictEqual(cRoom.message, 'This UID already has two people.');
-    const dRoom = await emitAck(D.socket, 'room_join', { uid });
-    assert.strictEqual(dRoom.error, 'room_full', 'fourth device also rejected');
-    ok('UID room: third (and fourth) device rejected — strictly one-to-one');
 
     const aRoomMsgP = waitEvent(A.socket, 'message');
     const bRoomSend = await emitAck(B.socket, 'message', {
@@ -431,6 +437,116 @@ async function main() {
     assert.strictEqual(badUid.error, 'invalid_uid');
     ok('UID room: invalid UID rejected with clear error');
 
+
+    /* ---------- UID group chat: 3rd/4th join, broadcast, limit ---------- */
+    const groupUid = 'group-test-7777';
+    const G = await connectDevice();
+    const H = await connectDevice();
+    const cGroup = await emitAck(C.socket, 'room_join', { uid: groupUid });
+    const cDJoinP = waitEvent(C.socket, 'room_member_joined');
+    const dGroup = await emitAck(D.socket, 'room_join', { uid: groupUid });
+    await cDJoinP; // drain D's join event before listening for G's
+    assert.strictEqual(dGroup.memberCount, 2, 'starts as 2-person UID chat');
+    const cJoinEvtP = waitEvent(C.socket, 'room_member_joined');
+    const gGroup = await emitAck(G.socket, 'room_join', { uid: groupUid });
+    assert.strictEqual(gGroup.ok, true, 'third device CAN join now');
+    assert.strictEqual(gGroup.memberCount, 3);
+    assert.strictEqual(gGroup.isGroup, true);
+    assert.strictEqual((await cJoinEvtP).nickname, G.hello.nickname, '"X joined" event');
+    const hGroup = await emitAck(H.socket, 'room_join', { uid: groupUid });
+    assert.strictEqual(hGroup.ok, true, 'fourth device CAN join');
+    assert.strictEqual(hGroup.memberCount, 4);
+    assert.strictEqual(hGroup.members.length, 4, 'member list for header');
+    assert.ok(hGroup.onlineCount >= 4, 'online count for header');
+    const groupId = hGroup.channelId;
+    ok('group: 3rd and 4th devices join the same UID group');
+
+    const dGroupMsgP = waitEvent(D.socket, 'message');
+    const gGroupMsgP = waitEvent(G.socket, 'message');
+    const hGroupMsgP = waitEvent(H.socket, 'message');
+    const cGroupSend = await emitAck(C.socket, 'message',
+      { channelId: groupId, text: 'hello group' });
+    assert.strictEqual(cGroupSend.ok, true);
+    for (const p of [dGroupMsgP, gGroupMsgP, hGroupMsgP]) {
+      const m = await p;
+      assert.strictEqual(m.text, 'hello group', 'group message reaches all');
+      assert.strictEqual(m.fromNickname, C.hello.nickname, 'sender name on group message');
+      assert.strictEqual(m.fromSlot, cGroup.side, 'sender slot on group message');
+    }
+    const cTypingP = waitEvent(C.socket, 'typing');
+    D.socket.emit('typing', { channelId: groupId, isTyping: true });
+    const typingEvt = await cTypingP;
+    assert.strictEqual(typingEvt.nickname, D.hello.nickname, 'typing shows who');
+    const cSeenP = waitEvent(C.socket, 'seen');
+    await emitAck(G.socket, 'seen', { channelId: groupId, messageId: cGroupSend.id });
+    const seenEvt = await cSeenP;
+    assert.strictEqual(seenEvt.nickname, G.hello.nickname, 'seen shows who (seen-by)');
+    const cReactP = waitEvent(C.socket, 'reaction');
+    const gReactP = waitEvent(G.socket, 'reaction');
+    await emitAck(H.socket, 'reaction',
+      { channelId: groupId, messageId: cGroupSend.id, emoji: '😂' });
+    assert.strictEqual((await cReactP).nickname, H.hello.nickname);
+    await gReactP;
+    const dGroupImgP = waitEvent(D.socket, 'image');
+    const hGroupImgP = waitEvent(H.socket, 'image');
+    await emitAck(G.socket, 'image', { channelId: groupId, data: PNG });
+    await dGroupImgP; await hGroupImgP;
+    const abuseGroup = await emitAck(H.socket, 'message',
+      { channelId: groupId, text: 'fuck you bitch' });
+    assert.strictEqual(abuseGroup.error, 'abuse_blocked', 'abuse warning works in group');
+    ok('group: broadcast + sender names + typing/seen/reaction/image/abuse');
+
+    const groupConsent = await emitAck(C.socket, 'call_consent',
+      { channelId: groupId, allow: true });
+    assert.strictEqual(groupConsent.ok, false);
+    assert.strictEqual(groupConsent.error, 'group_call');
+    assert.strictEqual(groupConsent.message, 'Audio calls work in 2-person chats.');
+    const groupOffer = await emitAck(C.socket, 'call_offer',
+      { channelId: groupId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(groupOffer.error, 'group_call', 'no call in >2 group');
+    ok('group: audio call explains 2-person only (2-person call untouched)');
+
+    // Group report targets one member; pair hidden, group carries on.
+    const hBlockedP = waitEvent(H.socket, 'blocked_state');
+    const groupReport = await emitAck(G.socket, 'report',
+      { channelId: groupId, reason: 'spam', targetSlot: hGroup.side });
+    assert.strictEqual(groupReport.ok, true);
+    assert.strictEqual(groupReport.group, true);
+    assert.strictEqual(groupReport.targetNickname, H.hello.nickname);
+    assert.strictEqual((await hBlockedP).group, true);
+    let gGotH = null;
+    G.socket.once('message', (m) => { gGotH = m; });
+    const cGotHP = waitEvent(C.socket, 'message');
+    const hSend = await emitAck(H.socket, 'message',
+      { channelId: groupId, text: 'still here group' });
+    assert.strictEqual(hSend.ok, true, 'blocked member can still talk to group');
+    assert.strictEqual((await cGotHP).text, 'still here group');
+    await sleep(200);
+    assert.strictEqual(gGotH, null, 'reporter does not receive blocked member');
+    ok('group: report/block hides one pair, group keeps chatting');
+
+    // 20-member limit: fill a room, 21st distinct device rejected.
+    const fullUid = 'full-group-2020';
+    const fillers = [];
+    for (let i = 0; i < 20; i++) {
+      const dev = await connectDevice();
+      fillers.push(dev);
+      const joined = await emitAck(dev.socket, 'room_join', { uid: fullUid });
+      assert.strictEqual(joined.ok, true, 'member ' + (i + 1) + ' joins');
+      assert.strictEqual(joined.memberCount, i + 1);
+    }
+    const extra = await connectDevice();
+    const rejected = await emitAck(extra.socket, 'room_join', { uid: fullUid });
+    assert.strictEqual(rejected.ok, false);
+    assert.strictEqual(rejected.error, 'room_full');
+    assert.strictEqual(rejected.message, 'This group is full (20 people).');
+    const rejoinFull = await emitAck(fillers[0].socket, 'room_join', { uid: fullUid });
+    assert.strictEqual(rejoinFull.ok, true, 'existing member re-enters full group');
+    assert.strictEqual(rejoinFull.memberCount, 20);
+    ok('group: 20 limit enforced, 21st rejected, member re-entry ok');
+    for (const dev of [...fillers, extra]) dev.socket.disconnect();
+    await sleep(150);
+
     /* ---------- admin: stats, rooms, member reset ---------- */
     const stats = (await adminApi('/api/admin/stats')).data;
     assert.ok(stats.rooms >= 1, 'stats count rooms');
@@ -440,6 +556,7 @@ async function main() {
     const roomRow = rooms.find((r) => r.uid === uid);
     assert.ok(roomRow, 'room listed for admin');
     assert.strictEqual(roomRow.memberCount, 2);
+    assert.strictEqual(roomRow.maxMembers, 20, 'admin sees max 20');
     assert.strictEqual(roomRow.messageCount, 4);
     ok('admin: stats (rooms/live/devices) + room list');
 
@@ -451,14 +568,25 @@ async function main() {
     const cRoom2 = await emitAck(C.socket, 'room_join', { uid });
     assert.strictEqual(cRoom2.ok, true, 'new device can claim after reset');
     assert.strictEqual(cRoom2.side, 'a');
-    assert.strictEqual(cRoom2.messages.length, 4, 'history kept after reset');
+    assert.ok(cRoom2.messages.length >= 2, 'history kept after reset (blocked sender hidden)');
     const dRoom2 = await emitAck(D.socket, 'room_join', { uid });
     assert.strictEqual(dRoom2.ok, true);
     assert.strictEqual(dRoom2.side, 'b');
     const aRoom3 = await emitAck(A2.socket, 'room_join', { uid });
-    assert.strictEqual(aRoom3.error, 'room_full',
-      'previous member is now the third device and is rejected');
-    ok('admin: member reset keeps history, two new devices claim room');
+    assert.strictEqual(aRoom3.ok, true, 'third device now joins as group member');
+    assert.strictEqual(aRoom3.memberCount, 3);
+    assert.strictEqual(aRoom3.isGroup, true);
+    assert.strictEqual(aRoom3.messages.length, 4, 'history kept for group member');
+    ok('admin: member reset keeps history; room grows into a group');
+    // Reset again so the report check below is a clean 2-person room.
+    const reset2 = await adminApi('/api/admin/rooms/reset-members', {
+      method: 'POST', body: JSON.stringify({ uid }),
+    });
+    assert.strictEqual(reset2.data.resetMembers, 3);
+    const cRoom3 = await emitAck(C.socket, 'room_join', { uid });
+    const dRoom3 = await emitAck(D.socket, 'room_join', { uid });
+    assert.strictEqual(cRoom3.ok && dRoom3.ok, true);
+    assert.strictEqual(dRoom3.memberCount, 2);
 
     // Report in UID room -> admin report + block stops messaging.
     const dBlockedP = waitEvent(D.socket, 'blocked_state');

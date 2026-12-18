@@ -1288,3 +1288,134 @@ body{background:var(--bg)}
 .msg{height:auto;min-height:0;flex:0 0 auto;align-self:auto}
 .msg-wrap.me .msg{align-self:flex-end}
 .msg-wrap.peer .msg{align-self:flex-start}
+
+/* ============================================================
+   v11 — Soulmate logo, clean minimal homepage, one slim chat
+   header, UID group chat, swipe-to-reply. Final override layer.
+   ============================================================ */
+/* Logo: two bubbles + heart, colours survive older svg rules */
+.logo-mark{display:block}
+.logo-mark path:nth-child(1){fill:#29b6e8}
+.logo-mark path:nth-child(2){fill:#0e7ea8}
+.logo-mark path:nth-child(3){fill:#eaf7ff}
+.brand-mark .logo-mark{width:32px;height:32px}
+.hero-logo{display:flex;justify-content:center;margin-bottom:14px}
+.hero-logo .logo-mark{width:72px;height:72px}
+
+/* Topbar: logo + Soulmate + online only, slim */
+.topbar{padding:8px clamp(14px,4vw,28px)}
+.brand{gap:9px}
+.brand-text{font-size:1.24rem}
+.online{padding:5px 10px;font-size:.66rem}
+/* Chat view: ONE header — global topbar hidden */
+body.in-chat .topbar{display:none}
+body.in-chat .chat-shell{height:calc(100dvh - 48px)}
+
+/* Homepage: clean, airy, minimal text */
+.hero{max-width:560px;margin:clamp(20px,6dvh,52px) auto 0}
+.hero-main{padding:clamp(26px,5vw,40px) clamp(18px,5vw,36px) clamp(22px,4vw,32px)}
+.hero h1{font-size:clamp(2.5rem,9vw,3.4rem);text-align:center}
+.hero-sub{text-align:center;margin:10px auto 24px;font-size:1rem;color:var(--muted)}
+.option-card{margin-top:14px;padding:20px;border-left:1px solid var(--line);border-radius:14px}
+.option-title{font-size:1.28rem;margin:0 0 4px}
+.option-card .panel-sub{margin:0 0 14px;color:var(--muted);font-size:.95rem}
+.option-card .start-btn{width:100%;min-height:52px;padding:14px 20px;font-size:1rem}
+.uid-gen-row{display:flex;gap:10px;margin:0 0 12px;flex-wrap:nowrap}
+.uid-gen-row .plain-btn{flex:1;min-height:44px;padding:10px 12px;font-size:.94rem}
+.uid-input{
+  display:block;width:100%;height:54px;border-radius:10px;
+  border:1px solid var(--line-strong);background:var(--bg-panel);
+  color:var(--ink);font-size:16px;padding:0 16px;margin:0 0 12px;outline:none;
+}
+.uid-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.uid-input::placeholder{color:#5d6d85}
+.uid-enter-btn{width:100%}
+.uid-generated-box{margin-top:12px;padding:12px 14px;text-align:center}
+.uid-generated-box .uid-generated{font-size:1.2rem}
+.uid-generated-box p{margin:4px 0 0;font-size:.88rem}
+.no-signup{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:13px;border-top:1px solid var(--line);background:var(--surface);
+  font-family:var(--font-mono);font-size:.72rem;font-weight:600;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+}
+.no-signup .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.footer{padding:18px 0 4px;font-size:.82rem}
+
+/* Chat header: one slim, crystal-clear row */
+.chat-head{padding:7px 10px;gap:6px;flex-wrap:nowrap;border-bottom:1px solid var(--line)}
+.chat-head .peer{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
+.back-btn{width:36px;height:40px;padding:0;flex:none;display:grid;place-items:center}
+.avatar{width:34px;height:34px;font-size:.92rem;border-radius:9px}
+.peer-meta{line-height:1.25;min-width:0}
+.peer-meta strong{font-size:.95rem}
+.peer-meta small{font-size:.6rem;letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-actions{gap:5px;flex:none}
+.consent-pill{min-height:36px;padding:3px 8px 3px 4px;gap:5px;font-size:.8rem}
+.consent-pill .switch{width:30px;height:18px}
+.consent-pill .switch-track::after{width:12px;height:12px}
+.consent-pill .switch input:checked + .switch-track::after{left:15px}
+.consent-pill-long,.consent-status{display:none}
+.call-btn{width:38px;height:38px;min-height:38px;padding:0;justify-content:center;border-radius:10px}
+.call-btn span{display:none}
+.overflow-btn{width:36px;height:38px;padding:0;display:grid;place-items:center}
+/* UID bar: slim single line */
+.uid-bar{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;padding:5px 12px}
+.uid-bar-label{
+  font-family:var(--font-mono);font-size:.6rem;font-weight:600;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);flex:none;
+}
+.uid-bar-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
+.uid-copy-btn{
+  display:inline-flex;align-items:center;gap:5px;flex:none;
+  min-height:30px;padding:4px 10px;font-size:.82rem;
+}
+.uid-copy-btn svg{width:14px;height:14px}
+
+/* Group sender label + per-sender avatar */
+.msg-sender{
+  font-size:.74rem;font-weight:700;color:var(--accent);
+  margin:0 0 3px 4px;line-height:1.3;
+}
+.msg-wrap.peer.group-prev .msg-sender{display:none}
+/* Swipe-to-reply: bubble follows finger, icon reveals behind */
+.msg-wrap .msg{position:relative;z-index:1;touch-action:pan-y;will-change:transform}
+.swipe-reply-icon{
+  position:absolute;top:50%;left:-30px;z-index:0;
+  width:26px;height:26px;border-radius:50%;
+  display:grid;place-items:center;pointer-events:none;
+  background:var(--accent-soft);color:var(--accent);
+  border:1px solid var(--accent);opacity:0;
+  transform:translateY(-50%) scale(.7);
+}
+.msg-wrap.peer .swipe-reply-icon{left:2px}
+/* Typing: who is typing */
+.typing{display:flex;align-items:center;gap:8px}
+.typing-label{color:var(--muted);font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seen-label{display:flex;align-items:center;gap:5px;justify-content:flex-end}
+/* Report target picker (group) */
+.report-target{display:block;margin:0 0 14px;text-align:left}
+.report-target span{display:block;font-size:.88rem;font-weight:700;margin-bottom:7px}
+.report-target select{
+  width:100%;height:48px;border-radius:10px;padding:0 12px;
+  background:var(--surface);color:var(--ink);
+  border:1px solid var(--line-strong);font-family:inherit;font-size:1rem;
+}
+
+@media (max-width:640px){
+  .brand-mark .logo-mark{width:29px;height:29px}
+  .hero{margin-top:12px}
+  .hero-main{padding:24px 16px 18px}
+  .hero-logo .logo-mark{width:62px;height:62px}
+  .hero h1{font-size:2.45rem}
+  .hero-sub{margin:8px auto 18px;font-size:.98rem}
+  .option-card{padding:18px 16px;margin-top:12px}
+  .option-title{font-size:1.22rem}
+  body.in-chat .chat-shell{height:100dvh;margin:0;border:0;border-radius:0}
+  .chat-head{padding:6px 8px}
+  .avatar{display:grid;width:32px;height:32px}
+  .consent-pill{min-height:36px}
+  .call-btn{width:37px;height:37px;min-height:37px}
+  .uid-bar{padding:5px 10px}
+  .uid-bar-label{display:none}
+}
