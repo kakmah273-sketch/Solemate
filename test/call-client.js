@@ -33,11 +33,11 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=19') && html.includes('styles.css?v=19'),
-  'cache version bumped to v19');
+assert(html.includes('app.js?v=20') && html.includes('styles.css?v=20'),
+  'cache version bumped to v20');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v19') && sw.includes('app.js?v=19') && sw.includes('styles.css?v=19'),
-  'service worker cache v19 everywhere');
+assert(sw.includes('soulmate-v20') && sw.includes('app.js?v=20') && sw.includes('styles.css?v=20'),
+  'service worker cache v20 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -271,4 +271,15 @@ assert(app.includes('taps >= 5') && app.includes("querySelectorAll('.brand, .her
 assert(app.includes("window.location.hash === '#owner'"), '#owner link opens admin');
 assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html'"),
   'no visible admin link on public page');
+/* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
+assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
+assert(adminHtml.includes('<script src="/admin.js?v=20"></script>'), 'admin.html loads external admin.js');
+const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
+assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
+  'admin.js contains the login handler');
+assert(!/\son(click|submit|change|input|load)=/.test(adminHtml), 'no inline event handlers in admin.html');
+assert(!/<script(?!\s+src=|\s+type="application\/ld\+json")/.test(html),
+  'index.html has no inline executable script (CSP-safe)');
+assert(serverJs.includes("script-src 'self'") && !serverJs.includes("script-src 'self' 'unsafe-inline'"),
+  'CSP script-src stays strict, no unsafe-inline');
 console.log('call-client checks passed');
