@@ -163,22 +163,50 @@ async function copyText(text, doneMsg) {
   }
 }
 
+function normalizeUid(raw) {
+  return String(raw || '').trim().toLowerCase()
+    .replace(/[\s]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+const UID_WORDS_A = ['blue','quiet','golden','silver','happy','brave','gentle','bright','calm','lucky','royal','swift','warm','kind','proud','sunny'];
+const UID_WORDS_B = ['tiger','river','moon','star','ocean','falcon','garden','comet','willow','harbor','meadow','phoenix','breeze','crystal','voyage','lantern'];
+function makeUidLocally() {
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `${pick(UID_WORDS_A)}-${pick(UID_WORDS_B)}-${num}`;
+}
+
 /* Option 1: Direct Live Chat */
+function showWaitingError(msg) {
+  $('waitingTitle').textContent = 'Could not connect';
+  const err = $('waitingError');
+  err.textContent = msg;
+  err.classList.remove('hidden');
+  $('waitingRetryBtn').classList.remove('hidden');
+}
 function startLiveChat() {
-  ensureSocket();
+  // React instantly, before any network round-trip.
+  $('waitingTitle').textContent = 'Connecting…';
+  $('waitingError').classList.add('hidden');
+  $('waitingRetryBtn').classList.add('hidden');
+  showScreen('waiting');
   const go = () => socket.emit('live_join', {}, (res) => {
     if (!res || !res.ok) {
       if (res && res.restricted) return;
-      toast(STR.connError);
-      showScreen('home');
+      showWaitingError('Connection problem — check your internet and try again.');
       return;
     }
-    if (res.state === 'waiting') showScreen('waiting');
-    else enterChat(res);
+    if (res.state === 'waiting') {
+      $('waitingTitle').textContent = 'Finding someone for you…';
+      showScreen('waiting');
+    } else enterChat(res);
   });
-  showScreen('waiting');
-  if (helloDone && socket.connected) go();
-  else hello().then((res) => { if (res && res.ok && !restricted) go(); });
+  if (helloDone && socket && socket.connected) { go(); return; }
+  hello().then((res) => {
+    if (res && res.ok && !restricted) go();
+    else if (!restricted) showWaitingError('Connection problem — the server may be waking up. Wait a few seconds and try again.');
+  });
 }
 function nextLiveChat() {
   teardownCall(false);
@@ -197,15 +225,21 @@ function nextLiveChat() {
 
 /* Option 2: Search UID — both people enter the SAME UID */
 function enterUidChat(rawUid) {
-  const uid = String(rawUid || '').trim().toLowerCase();
+  const uid = normalizeUid(rawUid);
+  $('uidInput').value = uid;
   hideUidError();
   if (!/^[a-z0-9][a-z0-9_-]{2,39}$/.test(uid)) {
-    showUidError('UID must be 3–40 letters, numbers, dashes or underscores.');
+    showUidError('Please enter a UID of 3–40 letters, numbers, dashes or underscores — or tap Generate UID.');
     showScreen('home');
+    $('uidInput').focus();
     return;
   }
-  ensureSocket();
+  const btn = $('uidEnterBtn');
+  btn.disabled = true;
+  btn.textContent = 'Connecting…';
+  const done = () => { btn.disabled = false; btn.textContent = 'Enter chat'; };
   const go = () => socket.emit('room_join', { uid }, (res) => {
+    done();
     if (!res || !res.ok) {
       if (res && res.restricted) return;
       showUidError((res && res.message) ||
@@ -216,23 +250,27 @@ function enterUidChat(rawUid) {
     rememberUid(uid);
     enterChat(res);
   });
-  if (helloDone && socket.connected) go();
-  else hello().then((res) => { if (res && res.ok && !restricted) go(); });
+  if (helloDone && socket && socket.connected) { go(); return; }
+  hello().then((res) => {
+    if (res && res.ok && !restricted) go();
+    else {
+      done();
+      if (!restricted) {
+        showUidError('Connection problem — the server may be waking up. Wait a few seconds and press Enter chat again.');
+        showScreen('home');
+      }
+    }
+  });
 }
 function generateUid() {
-  ensureSocket();
-  const go = () => socket.emit('generate_uid', {}, (res) => {
-    if (!res || !res.ok) { toast(STR.connError); return; }
-    $('uidInput').value = res.uid;
-    const label = $('uidGenerated');
-    label.textContent = res.uid;
-    label.classList.remove('hidden');
-    $('uidCopyBtn').classList.remove('hidden');
-    hideUidError();
-    toast('UID generated. Copy it and give it to your person — then press Enter.', 5200);
-  });
-  if (helloDone && socket.connected) go();
-  else hello().then((res) => { if (res && res.ok) go(); });
+  // Instant and offline-safe: no server round-trip needed to make a UID.
+  const uid = makeUidLocally();
+  $('uidInput').value = uid;
+  $('uidGeneratedValue').textContent = uid;
+  $('uidGenerated').classList.remove('hidden');
+  $('uidCopyBtn').classList.remove('hidden');
+  hideUidError();
+  toast(`Your UID is ${uid}. Copy it, give it to your person, then press Enter chat.`, 6000);
 }
 
 /* ---------------- chat rendering ---------------- */
@@ -851,8 +889,23 @@ function showRestricted(helpMessages) {
 }
 
 /* ---------------- socket ---------------- */
+let socketScriptPromise = null;
+function loadSocketScript() {
+  if (typeof io !== 'undefined') return Promise.resolve(true);
+  if (!socketScriptPromise) {
+    socketScriptPromise = new Promise((resolve) => {
+      const tag = document.createElement('script');
+      tag.src = '/socket.io/socket.io.js';
+      tag.onload = () => resolve(typeof io !== 'undefined');
+      tag.onerror = () => { socketScriptPromise = null; resolve(false); };
+      document.head.appendChild(tag);
+    });
+  }
+  return socketScriptPromise;
+}
 function ensureSocket() {
   if (socket) return socket;
+  if (typeof io === 'undefined') return null; // caller retries via hello()
   socket = io({ transports: ['websocket', 'polling'], reconnectionAttempts: Infinity });
 
   socket.on('stats', (s) => {
@@ -1012,28 +1065,43 @@ function ensureSocket() {
 }
 function hello() {
   return new Promise((resolve) => {
-    ensureSocket();
-    const send = () => socket.emit('hello', { deviceId: deviceId() }, (res) => {
-      if (!res || !res.ok) { resolve(res || { ok: false }); return; }
-      helloDone = true;
-      myNickname = res.nickname;
-      if (res.unbannedNotice) toast(STR.unbanned, 5000);
-      if (res.restricted) showRestricted(res.helpMessages);
-      else restricted = false;
-      resolve(res);
-    });
-    if (socket.connected) send();
-    else socket.once('connect', send);
+    let settled = false;
+    const finish = (res) => { if (!settled) { settled = true; resolve(res); } };
+    const timer = setTimeout(() => finish({ ok: false, error: 'timeout' }), 20000);
+    const attempt = () => {
+      ensureSocket();
+      if (!socket) { clearTimeout(timer); finish({ ok: false, error: 'no_socket_lib' }); return; }
+      const send = () => socket.emit('hello', { deviceId: deviceId() }, (res) => {
+        clearTimeout(timer);
+        if (!res || !res.ok) { finish(res || { ok: false }); return; }
+        helloDone = true;
+        myNickname = res.nickname;
+        if (res.unbannedNotice) toast(STR.unbanned, 5000);
+        if (res.restricted) showRestricted(res.helpMessages);
+        else restricted = false;
+        finish(res);
+      });
+      if (socket.connected) send();
+      else {
+        socket.once('connect', send);
+        socket.once('connect_error', () => { /* keep waiting: reconnection may still succeed; timer bounds it */ });
+      }
+    };
+    if (typeof io === 'undefined') {
+      loadSocketScript().then((ok) => {
+        if (ok) attempt();
+        else { clearTimeout(timer); finish({ ok: false, error: 'no_socket_lib' }); }
+      });
+    } else attempt();
   });
 }
 
 /* ---------------- events ---------------- */
 function init() {
-  ensureSocket();
-  fetch('/api/stats').then((r) => r.json())
-    .then((s) => { $('onlineCount').textContent = s.online; }).catch(() => {});
-
+  // Bind homepage buttons FIRST: even if the socket library failed to
+  // load (server waking up, stale cache), taps must visibly react.
   $('liveChatBtn').addEventListener('click', startLiveChat);
+  $('waitingRetryBtn').addEventListener('click', startLiveChat);
   $('waitingCancelBtn').addEventListener('click', () => {
     if (socket) socket.emit('live_leave', {});
     showScreen('home');
@@ -1235,7 +1303,11 @@ function init() {
     });
   });
 
+  fetch('/api/stats').then((r) => r.json())
+    .then((s) => { $('onlineCount').textContent = s.online; }).catch(() => {});
+
   // Device identity handshake (also re-runs on reconnect).
+  try { ensureSocket(); } catch { /* buttons already bound; hello retries */ }
   hello();
 
   if ('serviceWorker' in navigator) {

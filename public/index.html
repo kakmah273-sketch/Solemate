@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -78,12 +78,17 @@
             <div class="search-row">
               <input id="uidInput" type="text" maxlength="40" placeholder="Enter your shared UID"
                      autocapitalize="none" spellcheck="false" autocomplete="off" />
-              <button class="send-btn" id="uidEnterBtn" type="button">Enter</button>
+              <button class="send-btn" id="uidEnterBtn" type="button">Enter chat</button>
             </div>
+            <p class="uid-helper">Use 3–40 letters, numbers, dashes or underscores. Spaces become dashes. No UID yet? Generate one below, give it to your person, then both of you press Enter chat with the same UID.</p>
             <div class="uid-gen-row">
               <button class="plain-btn small" id="uidGenerateBtn" type="button">Generate UID</button>
-              <span class="uid-generated hidden" id="uidGenerated"></span>
-              <button class="plain-btn small hidden" id="uidCopyBtn" type="button">Copy</button>
+              <button class="plain-btn small hidden" id="uidCopyBtn" type="button">Copy UID</button>
+            </div>
+            <div class="uid-generated-box hidden" id="uidGenerated" role="status">
+              <span class="micro">Your UID</span>
+              <strong class="uid-generated" id="uidGeneratedValue"></strong>
+              <p>Share this UID with your person. They enter the same UID above and press Enter chat — then you are in the same private chat.</p>
             </div>
             <p class="auth-error hidden" id="uidError" role="alert"></p>
             <div class="recent-uids hidden" id="recentUids">
@@ -118,9 +123,11 @@
     <section id="screen-waiting" class="screen hidden">
       <div class="search-wrap">
         <div class="spinner" aria-hidden="true"></div>
-        <h2>Finding someone for you…</h2>
+        <h2 id="waitingTitle">Finding someone for you…</h2>
         <p class="search-sub">You will connect automatically as soon as another person enters Direct Live Chat.</p>
         <p class="search-stats"><span id="waitingOnline">—</span> people online</p>
+        <p class="auth-error hidden" id="waitingError" role="alert"></p>
+        <button class="start-btn hidden" id="waitingRetryBtn" type="button">Try again</button>
         <button class="plain-btn" id="waitingCancelBtn" type="button">Cancel</button>
       </div>
     </section>
@@ -301,6 +308,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

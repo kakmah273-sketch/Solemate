@@ -628,3 +628,11 @@ button.row:hover{background:var(--surface)}
   word-break:break-all}
 .uid-bar .panel-sub{font-size:.82rem}
 @media (max-width:560px){.option-card{padding:18px}}
+
+.uid-helper{color:var(--muted);font-size:.86rem;line-height:1.45;margin:10px 0 0}
+.uid-generated-box{margin-top:14px;border:1px solid var(--accent);border-radius:10px;
+  padding:14px 16px;background:var(--surface)}
+.uid-generated-box .micro{display:block;margin-bottom:6px}
+.uid-generated-box .uid-generated{font-size:1.35rem}
+.uid-generated-box p{color:var(--muted);font-size:.9rem;line-height:1.45;margin:8px 0 0}
+#waitingRetryBtn{margin:10px auto}
