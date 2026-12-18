@@ -33,8 +33,8 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=15') && html.includes('styles.css?v=15'),
-  'cache version bumped to v15');
+assert(html.includes('app.js?v=16') && html.includes('styles.css?v=16'),
+  'cache version bumped to v16');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -81,8 +81,13 @@ assert(css.includes('auroraDrift') && css.includes('rgba(139,92,246') && css.inc
   'colourful aurora backdrop (cyan/violet/pink glows) present');
 assert(html.includes('chat-scene') && html.includes('scene-umbrella') && html.includes('scene-figures'),
   'animated scene: two people under one umbrella behind chat');
-assert(css.includes('rainFall') && css.includes('scene-rain') && css.includes('heartFloat') && css.includes('starTwinkle'),
-  'scene animates: rain falling, hearts floating, stars twinkling');
+assert(!css.includes('rainFall') && !css.includes('scene-rain') && !html.includes('scene-rain') &&
+  !css.includes('scene-ripple') && !html.includes('scene-ripple'),
+  'scene has no rain or puddle ripples (owner removed rain)');
+assert(css.includes('heartFloat 20s') && css.includes('starTwinkle'),
+  'scene animates gently: hearts float up slowly, stars twinkle');
+assert(html.includes('cy="178"') && html.includes('opacity=".30"'),
+  'moon sits lower and faint/hidden in the chat scene');
 assert(css.includes('.chat-scene{position:absolute') && css.includes('pointer-events:none'),
   'scene sits dimmed behind messages, never blocks taps');
 assert(css.includes('prefers-reduced-motion'), 'backdrop drift respects reduced motion');

@@ -1475,9 +1475,9 @@ body::before{
 .typing-label{color:#c3cede;text-shadow:0 1px 6px rgba(0,0,0,.7)}
 .typing-bubble{background:rgba(20,32,56,.94);border:1px solid rgba(41,182,232,.20)}
 
-/* Animated scene (owner): two people close under one umbrella in gentle
-   rain, colourful night sky, moon/stars, puddle ripples, floating
-   hearts. Elegant silhouettes, dimmed behind messages for readability. */
+/* Animated scene (owner): two people close under one umbrella,
+   colourful night sky, faint low moon/stars, slow floating hearts.
+   No rain. Elegant silhouettes, dimmed behind messages for readability. */
 .chat-shell{position:relative}
 .chat-scene{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .chat-scene svg{width:100%;height:100%;display:block}
@@ -1490,39 +1490,20 @@ body::before{
 .messages{background-image:none}
 .scene-star{fill:#e0f2fe;opacity:.35;animation:starTwinkle 3.6s ease-in-out infinite}
 @keyframes starTwinkle{0%,100%{opacity:.18}50%{opacity:.95}}
-.scene-rain{
-  stroke:rgba(165,216,245,.5);stroke-width:1.6;stroke-linecap:round;
-  animation-name:rainFall;animation-timing-function:linear;animation-iteration-count:infinite;
-}
-@keyframes rainFall{
-  0%{transform:translateY(0);opacity:0}
-  8%{opacity:.85}
-  88%{opacity:.85}
-  100%{transform:translateY(760px);opacity:0}
-}
 .scene-couple{transform-box:fill-box;transform-origin:50% 100%;animation:coupleSway 7s ease-in-out infinite alternate}
 @keyframes coupleSway{from{transform:rotate(-.55deg)}to{transform:rotate(.55deg)}}
 .scene-umbrella{animation:umbrellaBob 4.6s ease-in-out infinite alternate}
 @keyframes umbrellaBob{from{transform:translateY(0)}to{transform:translateY(-3px)}}
-.scene-ripple{
-  fill:none;stroke:rgba(125,211,245,.55);stroke-width:1.4;
-  transform-box:fill-box;transform-origin:center;
-  animation:rippleGrow 3.8s ease-out infinite;
-}
-@keyframes rippleGrow{
-  0%{transform:scale(.45);opacity:.8}
-  100%{transform:scale(2.1);opacity:0}
-}
-.scene-heart{opacity:0;animation:heartFloat 9s ease-in-out infinite}
+.scene-heart{opacity:0;animation:heartFloat 20s ease-in-out infinite}
 .scene-heart.small{fill:#fda4af}
 @keyframes heartFloat{
   0%{transform:translateY(6px);opacity:0}
-  18%{opacity:.85}
-  70%{opacity:.55}
-  100%{transform:translateY(-118px);opacity:0}
+  22%{opacity:.58}
+  72%{opacity:.38}
+  100%{transform:translateY(-86px);opacity:0}
 }
 @media (prefers-reduced-motion:reduce){
-  .scene-star,.scene-rain,.scene-couple,.scene-umbrella,.scene-ripple,.scene-heart{animation:none}
+  .scene-star,.scene-couple,.scene-umbrella,.scene-heart{animation:none}
   .scene-heart{opacity:.5}
 }
 
