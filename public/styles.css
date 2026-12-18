@@ -180,7 +180,7 @@ button:focus-visible,input:focus-visible{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:13px 18px;border-bottom:1px solid var(--line);background:var(--surface);
 }
-.peer{display:flex;align-items:center;gap:11px;min-width:0}
+.chat-head .peer{display:flex;align-items:center;gap:11px;min-width:0}
 .avatar{
   width:40px;height:40px;flex:none;border-radius:8px;
   display:grid;place-items:center;
@@ -712,7 +712,7 @@ img{max-width:100%}
   /* Header: ONE tidy row, nothing stacks or wraps.
      back · avatar+name (truncates) · Allow pill · Call · Next · Report */
   .chat-head{padding:8px;gap:6px;flex-wrap:nowrap}
-  .peer{gap:7px;flex:1 1 auto;min-width:0}
+  .chat-head .peer{gap:7px;flex:1 1 auto;min-width:0}
   .avatar{display:none}
   .peer-meta{min-width:0}
   .peer-meta strong{font-size:.94rem}
@@ -1027,7 +1027,7 @@ button.row:hover{background:var(--surface);border-radius:12px}
   #screen-chat{padding:0}
   .chat-shell{border:0;border-radius:0;height:calc(100dvh - 54px)}
   .chat-head{padding:6px 8px;gap:4px}
-  .peer{gap:8px}
+  .chat-head .peer{gap:8px}
   .avatar{display:grid;width:36px;height:36px;font-size:.92rem}
   .avatar-dot{width:11px;height:11px}
   .back-btn{width:36px;height:44px}
@@ -1276,3 +1276,15 @@ body{background:var(--bg)}
   .incoming-call-avatar{width:38px;height:38px}
   .incoming-call-accept,.incoming-call-decline{padding:10px 13px}
 }
+
+/* Bubble sizing guard (owner screenshot 2026-12-19): the header rule
+   `.peer{flex:1 1 auto}` also matched `.msg.peer`/`.msg-wrap.peer`,
+   stretching the partner's short message into a tall vertical pill.
+   Header rule is now scoped to .chat-head; these rules make bubble
+   content-sizing explicit so it can never regress. */
+.messages>.msg-wrap,.messages>.msg,.messages>.time-divider,
+.help-messages>.msg-wrap,.help-messages>.msg{flex:0 0 auto}
+.msg-wrap{height:auto;min-height:0}
+.msg{height:auto;min-height:0;flex:0 0 auto;align-self:auto}
+.msg-wrap.me .msg{align-self:flex-end}
+.msg-wrap.peer .msg{align-self:flex-start}
