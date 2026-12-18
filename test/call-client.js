@@ -33,11 +33,11 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=20') && html.includes('styles.css?v=20'),
-  'cache version bumped to v20');
+assert(html.includes('app.js?v=21') && html.includes('styles.css?v=21'),
+  'cache version bumped to v21');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v20') && sw.includes('app.js?v=20') && sw.includes('styles.css?v=20'),
-  'service worker cache v20 everywhere');
+assert(sw.includes('soulmate-v21') && sw.includes('app.js?v=21') && sw.includes('styles.css?v=21'),
+  'service worker cache v21 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -283,3 +283,6 @@ assert(!/<script(?!\s+src=|\s+type="application\/ld\+json")/.test(html),
 assert(serverJs.includes("script-src 'self'") && !serverJs.includes("script-src 'self' 'unsafe-inline'"),
   'CSP script-src stays strict, no unsafe-inline');
 console.log('call-client checks passed');
+/* ---- v21: composer scrollbar hidden ---- */
+assert(css.includes('.composer textarea::-webkit-scrollbar') && css.includes('scrollbar-width:none'),
+  'message box shows no up/down scrollbar arrows beside Send');

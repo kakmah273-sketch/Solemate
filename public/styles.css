@@ -1804,3 +1804,9 @@ button,input,select,textarea{font:inherit}
 .maintenance-card h2{font-family:var(--font-display,inherit);margin:0 0 12px;font-size:1.5rem}
 .maintenance-card p{color:#c3cede;margin:0;line-height:1.6}
 button:disabled{opacity:.5;cursor:not-allowed}
+
+/* v21: no up/down scrollbar arrows in the message box (owner request).
+   Long text still scrolls by touch inside the box; the native
+   scrollbar/stepper beside the Send button is hidden. */
+.composer textarea{overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none}
+.composer textarea::-webkit-scrollbar{width:0;height:0;display:none}
