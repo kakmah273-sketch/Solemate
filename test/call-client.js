@@ -33,11 +33,11 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=18') && html.includes('styles.css?v=18'),
-  'cache version bumped to v18');
+assert(html.includes('app.js?v=19') && html.includes('styles.css?v=19'),
+  'cache version bumped to v19');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v18') && sw.includes('app.js?v=18') && sw.includes('styles.css?v=18'),
-  'service worker cache v18 everywhere');
+assert(sw.includes('soulmate-v19') && sw.includes('app.js?v=19') && sw.includes('styles.css?v=19'),
+  'service worker cache v19 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -261,4 +261,14 @@ assert(serverJs.includes('HttpOnly; SameSite=Strict'), 'signed httpOnly SameSite
 assert(serverJs.includes('admin_login_locked'), 'brute-force lockout logged');
 assert(!serverJs.includes("req.get('x-admin-token')"), 'token-header auth removed server-side');
 assert(serverJs.includes("frame-ancestors 'none'"), 'CSP frame-ancestors set');
+/* ---- v19: hidden owner entry ---- */
+assert(app.includes('hiddenOwnerEntry') && app.includes("typed === 'admin'"),
+  'typing admin opens admin login');
+assert(app.includes("t.tagName === 'INPUT'") && app.includes("t.tagName === 'TEXTAREA'") && app.includes('t.isContentEditable'),
+  'admin typing ignored inside fields/composer');
+assert(app.includes('taps >= 5') && app.includes("querySelectorAll('.brand, .hero-logo')"),
+  'five logo taps open admin');
+assert(app.includes("window.location.hash === '#owner'"), '#owner link opens admin');
+assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html'"),
+  'no visible admin link on public page');
 console.log('call-client checks passed');

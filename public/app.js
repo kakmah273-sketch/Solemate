@@ -6,6 +6,47 @@
    Identity is a random device token in localStorage.
    English UI; chat text in Bangla/Hindi/Arabic renders via font stack. */
 
+/* Hidden owner entry (no visible admin link for visitors):
+   - type "admin" anywhere on the public site (not inside a field)
+   - tap the Soulmate logo 5 times quickly
+   - open a link ending in #owner
+   All three go to the admin login page; login still required. */
+(function hiddenOwnerEntry() {
+  try {
+  const goAdmin = () => { window.location.href = '/admin.html'; };
+  if (window.location && window.location.hash === '#owner') { goAdmin(); return; }
+  window.addEventListener('hashchange', () => {
+    if (window.location && window.location.hash === '#owner') goAdmin();
+  });
+
+  let typed = '';
+  let typedTimer = null;
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (!e.key || e.key.length !== 1 || !/[a-z]/i.test(e.key)) { typed = ''; return; }
+    typed = (typed + e.key.toLowerCase()).slice(-5);
+    clearTimeout(typedTimer);
+    typedTimer = setTimeout(() => { typed = ''; }, 1500);
+    if (typed === 'admin') { typed = ''; goAdmin(); }
+  });
+
+  let taps = 0;
+  let tapTimer = null;
+  const onLogoTap = (e) => {
+    e.preventDefault();
+    taps += 1;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => { taps = 0; }, 2000);
+    if (taps >= 5) { taps = 0; goAdmin(); }
+  };
+  if (document.querySelectorAll) document.querySelectorAll('.brand, .hero-logo').forEach((el) => {
+    el.addEventListener('click', onLogoTap);
+  });
+  } catch { /* hidden entry must never break the site */ }
+})();
+
 const STR = {
   connError: 'Connection problem — please try again.',
   restricted: 'Your access is restricted. Talk to the Help Center to get it back.',
