@@ -26,6 +26,14 @@ const STR = {
   callDeclined: 'Call declined.',
   callEnded: 'Call ended.',
   callRevoked: 'Audio call permission was switched off. Call ended.',
+  callConnecting: 'Connecting call…',
+  callNoAnswer: 'No answer. They may be away — try again in a moment.',
+  callFailed: 'Could not connect the call — check your network and try again.',
+  callBusy: 'They are busy on another call.',
+  callOffline: 'They are offline right now. The call works when both of you are in this chat.',
+  callConsentFail: 'Could not save the call permission — check your connection and try again.',
+  micNotFound: 'No microphone was found on this device.',
+  micInsecure: 'Calls need a secure (https) connection in this browser.',
   micDenied: 'Microphone access was blocked. Allow it in your browser to use voice.',
   mediaTooLarge: 'That file is too large (max 5 MB).',
   mediaInvalid: 'That file type is not supported.',
@@ -61,6 +69,7 @@ let myConsent = false, peerConsent = false;
 let callState = 'idle';
 let pc = null, localStream = null, remoteAudio = null, pendingIce = [], incomingOffer = null;
 let callStartedAt = 0, callTimerInt = null, callMuted = false;
+let callTimeoutInt = null, ringInt = null, callConnected = false;
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 let msgRegistry = new Map();
 let replyTarget = null;
@@ -782,13 +791,31 @@ function finishRecording(send) {
 }
 
 /* ---------------- audio call (mutual consent per conversation) ---------------- */
-const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+/* Multiple STUN + a TURN relay fallback: a single STUN server cannot
+   connect calls across mobile-carrier NAT (CGNAT, common in BD), which
+   made calls ring forever / never connect. Open Relay is a free public
+   TURN service; at production scale Soulmate should run its own TURN. */
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302',
+             'stun:stun2.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+    { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443',
+             'turn:openrelay.metered.ca:443?transport=tcp'],
+      username: 'openrelayproject', credential: 'openrelayproject' },
+  ],
+  iceCandidatePoolSize: 4,
+};
 function updateConsentUI() {
   const toggle = $('callConsentToggle');
   if (toggle) toggle.checked = myConsent;
   const both = myConsent && peerConsent;
-  $('callBtn').disabled = !both || callState !== 'idle' || !inChat ||
-    Boolean(currentConv && currentConv.blocked);
+  const btn = $('callBtn');
+  btn.disabled = false; // a disabled button swallows taps silently;
+  // keep it tappable so startCall() can explain what is missing.
+  btn.classList.toggle('not-ready',
+    !both || callState !== 'idle' || !inChat ||
+    Boolean(currentConv && currentConv.blocked));
+  btn.setAttribute('aria-disabled', String(btn.classList.contains('not-ready')));
   const status = $('callConsentStatus');
   status.textContent = both ? 'Call ready'
     : myConsent ? 'Waiting…'
@@ -812,6 +839,50 @@ function showCallBar(text, actions) {
   $('callBar').classList.remove('hidden');
 }
 function hideCallBar() { const b = $('callBar'); if (b) b.classList.add('hidden'); }
+function clearCallTimeout() {
+  if (callTimeoutInt) { clearTimeout(callTimeoutInt); callTimeoutInt = null; }
+}
+function armCallTimeout(ms, message) {
+  clearCallTimeout();
+  callTimeoutInt = setTimeout(() => {
+    if (callState !== 'idle' && !callConnected) endCallLocal(message, true);
+  }, ms);
+}
+function stopRinging() {
+  if (ringInt) { clearInterval(ringInt); ringInt = null; }
+  if (navigator.vibrate) { try { navigator.vibrate(0); } catch { /* noop */ } }
+}
+function startRinging() {
+  stopRinging();
+  const buzz = () => { if (navigator.vibrate) { try { navigator.vibrate([350, 180, 350]); } catch { /* noop */ } } };
+  buzz();
+  ringInt = setInterval(buzz, 2400);
+}
+/* Incoming call: THIS was missing — call_incoming called an undefined
+   showIncomingCall(), so the callee never saw the call and the caller
+   rang forever with no feedback. */
+function showIncomingCall(data) {
+  if (callState !== 'idle') {
+    if (socket && currentConv) {
+      socket.emit('call_decline', { channelId: currentConv.channelId });
+    }
+    return;
+  }
+  incomingOffer = data.sdp;
+  callState = 'incoming';
+  showCallBar(STR.callIncoming(data.from || currentConv.peerName),
+    ['accept', 'decline']);
+  $('callBar').classList.add('incoming');
+  startRinging();
+  armCallTimeout(45000, STR.callNoAnswer);
+  updateConsentUI();
+}
+function micErrorMessage(err) {
+  if (!window.isSecureContext) return STR.micInsecure;
+  const name = err && err.name;
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return STR.micNotFound;
+  return STR.micDenied;
+}
 function flushPendingIce() {
   const queued = pendingIce;
   pendingIce = [];
@@ -832,11 +903,21 @@ async function openPeerConnection() {
         { channelId: currentConv.channelId, candidate: e.candidate.toJSON() });
     }
   };
-  pc.onconnectionstatechange = () => {
-    if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
+  const onConnState = () => {
+    if (!pc) return;
+    const st = pc.connectionState || pc.iceConnectionState;
+    if (st === 'connected' || st === 'completed') {
+      if (!callConnected && callState !== 'idle') { callConnected = true; setCallActive(); }
+    } else if (st === 'failed') {
+      if (callState !== 'idle') endCallLocal(STR.callFailed, true);
+    } else if (st === 'disconnected') {
+      if (callState === 'active') showCallBar('Connection unstable…', ['mute', 'end']);
+    } else if (st === 'closed') {
       if (callState === 'active' || callState === 'outgoing') endCallLocal(STR.callEnded, true);
     }
   };
+  pc.onconnectionstatechange = onConnState;
+  pc.oniceconnectionstatechange = onConnState;
   return pc;
 }
 function teardownCall(notifyServer) {
@@ -848,6 +929,11 @@ function teardownCall(notifyServer) {
   if (remoteAudio) remoteAudio.srcObject = null;
   pendingIce = [];
   incomingOffer = null;
+  callConnected = false;
+  clearCallTimeout();
+  stopRinging();
+  const bar = $('callBar');
+  if (bar) bar.classList.remove('incoming');
   callState = 'idle';
   callMuted = false;
   clearInterval(callTimerInt);
@@ -861,6 +947,11 @@ function endCallLocal(message, notifyServer = false) {
   if (wasInCall && message) toast(message, 2600);
 }
 function setCallActive() {
+  clearCallTimeout();
+  stopRinging();
+  const bar = $('callBar');
+  if (bar) bar.classList.remove('incoming');
+  if (callState === 'active' && callTimerInt) return;
   callState = 'active';
   callStartedAt = Date.now();
   const tick = () => showCallBar(
@@ -873,7 +964,11 @@ function setCallActive() {
 }
 async function startCall() {
   if (!inChat || !currentConv || callState !== 'idle') return;
-  if (!(myConsent && peerConsent)) { toast(STR.consentNone); return; }
+  if (currentConv.blocked) { toast(STR.blockedBar); return; }
+  if (!myConsent && !peerConsent) { toast(STR.consentNone); return; }
+  if (!myConsent) { toast(STR.consentPeer); return; }
+  if (!peerConsent) { toast(STR.consentYou); return; }
+  if (!window.isSecureContext) { toast(STR.micInsecure); return; }
   if (!navigator.mediaDevices || !window.RTCPeerConnection) { toast(STR.micDenied); return; }
   callState = 'outgoing';
   showCallBar(STR.callOutgoing, ['end']);
@@ -885,13 +980,17 @@ async function startCall() {
     socket.emit('call_offer',
       { channelId: currentConv.channelId, sdp: pc.localDescription }, (res) => {
         if (!res || !res.ok) {
-          endCallLocal(res && res.error === 'busy' ? 'They are busy.'
-            : res && res.error === 'peer_offline' ? 'They are offline right now.'
-            : STR.consentNone);
+          endCallLocal(res && res.error === 'busy' ? STR.callBusy
+            : res && res.error === 'peer_offline' || res && res.error === 'no_partner'
+              ? STR.callOffline
+            : res && res.error === 'consent_required' ? STR.consentNone
+            : STR.callFailed);
+        } else {
+          armCallTimeout(40000, STR.callNoAnswer);
         }
       });
-  } catch {
-    endCallLocal(STR.micDenied);
+  } catch (err) {
+    endCallLocal(micErrorMessage(err));
   }
 }
 async function acceptCall() {
@@ -903,16 +1002,19 @@ async function acceptCall() {
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     incomingOffer = null;
+    callState = 'connecting';
+    stopRinging();
+    showCallBar(STR.callConnecting, ['end']);
     socket.emit('call_answer',
       { channelId: currentConv.channelId, sdp: pc.localDescription }, (res) => {
-        if (res && res.ok) setCallActive();
-        else endCallLocal(STR.callEnded);
+        if (res && res.ok) armCallTimeout(30000, STR.callFailed);
+        else endCallLocal(STR.callFailed);
       });
-  } catch {
+  } catch (err) {
     if (socket && currentConv) {
       socket.emit('call_decline', { channelId: currentConv.channelId });
     }
-    endCallLocal(STR.micDenied);
+    endCallLocal(micErrorMessage(err));
   }
 }
 
@@ -1094,8 +1196,11 @@ function ensureSocket() {
     try {
       await pc.setRemoteDescription(sdp);
       flushPendingIce();
-      setCallActive();
-    } catch { endCallLocal(STR.callEnded); }
+      callState = 'connecting';
+      showCallBar(STR.callConnecting, ['end']);
+      armCallTimeout(30000, STR.callFailed);
+      updateConsentUI();
+    } catch { endCallLocal(STR.callFailed, true); }
   });
   socket.on('call_ice', async ({ candidate } = {}) => {
     if (!candidate) return;
@@ -1283,15 +1388,17 @@ function init() {
   $('recordSendBtn').addEventListener('click', () => finishRecording(true));
 
   $('callConsentToggle').addEventListener('change', (e) => {
-    if (!socket || !currentConv) { e.target.checked = false; return; }
+    if (!socket || !currentConv) { e.target.checked = false; toast(STR.connError); return; }
     const allow = e.target.checked;
     socket.emit('call_consent',
       { channelId: currentConv.channelId, allow }, (res) => {
         if (res && res.ok) {
           myConsent = Boolean(res.you);
           peerConsent = Boolean(res.peer);
-          updateConsentUI();
+        } else {
+          toast(STR.callConsentFail);
         }
+        updateConsentUI();
       });
     if (!allow && callState !== 'idle') endCallLocal(STR.callRevoked);
   });

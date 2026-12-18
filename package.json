@@ -17,8 +17,8 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "test": "node test/homepage-clicks.js && node test/e2e.js"
+    "test": "node test/homepage-clicks.js && node test/call-client.js && node test/e2e.js"
   },
   "type": "commonjs",
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

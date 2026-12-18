@@ -298,7 +298,14 @@ async function main() {
       { channelId: roomId, sdp: FAKE_SDP_OFFER });
     assert.strictEqual(roomEarlyOffer.error, 'consent_required');
     await emitAck(A.socket, 'call_consent', { channelId: roomId, allow: true });
+    const roomOneSide = await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(roomOneSide.error, 'consent_required',
+      'one-side consent cannot call in UID room');
+    const aRoomConsentP = waitEvent(A.socket, 'call_consent_state');
     await emitAck(B.socket, 'call_consent', { channelId: roomId, allow: true });
+    assert.strictEqual((await aRoomConsentP).both, true,
+      'both consent state reaches peer in UID room');
     const bRoomIncomingP = waitEvent(B.socket, 'call_incoming');
     const roomOffer = await emitAck(A.socket, 'call_offer',
       { channelId: roomId, sdp: FAKE_SDP_OFFER });
@@ -308,6 +315,14 @@ async function main() {
     await emitAck(B.socket, 'call_answer',
       { channelId: roomId, sdp: FAKE_SDP_ANSWER });
     await aRoomAnsweredP;
+    const bRoomIceP = waitEvent(B.socket, 'call_ice');
+    await emitAck(A.socket, 'call_ice',
+      { channelId: roomId, candidate: { candidate: 'candidate:room-a' } });
+    assert.strictEqual((await bRoomIceP).candidate.candidate, 'candidate:room-a');
+    const aRoomIceP = waitEvent(A.socket, 'call_ice');
+    await emitAck(B.socket, 'call_ice',
+      { channelId: roomId, candidate: { candidate: 'candidate:room-b' } });
+    assert.strictEqual((await aRoomIceP).candidate.candidate, 'candidate:room-b');
     await emitAck(B.socket, 'call_end', { channelId: roomId });
     ok('UID room: mutual-consent audio call enforced');
 

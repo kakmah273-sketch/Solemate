@@ -807,8 +807,8 @@ img{max-width:100%}
   --muted:#b0b3b8;
   --line:rgba(255,255,255,.09);
   --line-strong:rgba(255,255,255,.16);
-  --accent:#0084ff;
-  --accent-strong:#0084ff;
+  --accent:#29b6e8;
+  --accent-strong:#29b6e8;
   --accent-ink:#ffffff;
   --accent-soft:rgba(0,132,255,.16);
   --ok:#31a24c;
@@ -836,7 +836,7 @@ body{background:var(--bg)}
 .option-card .micro{color:var(--accent)}
 .start-btn{background:var(--accent);border:0;border-radius:999px;color:#fff;
   padding:15px 36px;font-weight:700}
-.start-btn:hover{background:#1a90ff;border-color:transparent}
+.start-btn:hover{background:#4cc4ef;border-color:transparent}
 .plain-btn{background:var(--surface-2);border:0;border-radius:999px;color:var(--ink)}
 .plain-btn:hover{color:#fff;background:#4e4f50}
 .search-row input,.field input{background:var(--surface-2);border:0;border-radius:999px;
@@ -844,14 +844,14 @@ body{background:var(--bg)}
 .search-row input:focus,.field input:focus{box-shadow:0 0 0 2px var(--accent)}
 .search-row input::placeholder{color:var(--muted)}
 .send-btn{background:var(--accent);border:0;border-radius:999px;color:#fff}
-.send-btn:hover{background:#1a90ff}
-.uid-generated{color:#2d88ff}
+.send-btn:hover{background:#4cc4ef}
+.uid-generated{color:#29b6e8}
 .uid-generated-box{background:var(--bg-panel);border:1px solid var(--accent);border-radius:16px}
 .status-strip{background:transparent;border:0;gap:10px;margin-top:18px}
 .status-cell{background:var(--surface);border:0;border-radius:14px;padding:12px 16px}
 .status-cell:first-child{border-left:0}
 .status-cell .v{font-family:var(--font);letter-spacing:0}
-.link-btn{color:#2d88ff}
+.link-btn{color:#29b6e8}
 .recent-uids{border-top:1px solid var(--line)}
 .row{border-top:1px solid var(--line)}
 button.row:hover{background:var(--surface);border-radius:12px}
@@ -873,7 +873,7 @@ button.row:hover{background:var(--surface);border-radius:12px}
 .back-btn:hover{background:var(--surface);color:var(--accent)}
 .avatar-wrap{position:relative;flex:none;display:inline-flex}
 .avatar{width:40px;height:40px;border-radius:50%;border:0;color:#fff;
-  background:linear-gradient(135deg,#0084ff,#a033ff);font-family:var(--font)}
+  background:linear-gradient(135deg,#29b6e8,#0e7ea8);font-family:var(--font)}
 .avatar-dot{position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;
   background:var(--ok);border:2px solid #000}
 .peer-meta strong{font-size:.97rem;font-weight:600}
@@ -905,7 +905,7 @@ button.row:hover{background:var(--surface);border-radius:12px}
 .overflow-item:hover{background:var(--surface-2)}
 .overflow-item.danger{color:#f02849}
 .uid-bar{background:var(--bg-panel);border-bottom:1px solid var(--line)}
-.uid-bar strong{color:#2d88ff;font-family:var(--font)}
+.uid-bar strong{color:#29b6e8;font-family:var(--font)}
 .call-bar{background:var(--surface);border-bottom:1px solid var(--line)}
 .call-accept{background:var(--ok);color:#fff;border-radius:999px}
 .call-decline,.call-end{background:#f02849;color:#fff;border-radius:999px}
@@ -925,7 +925,7 @@ button.row:hover{background:var(--surface);border-radius:12px}
 .msg-wrap.peer.group-next .msg{border-bottom-left-radius:4px}
 .msg-avatar{position:absolute;left:-34px;bottom:0;width:26px;height:26px;border-radius:50%;
   display:grid;place-items:center;color:#fff;font-size:.72rem;font-weight:700;
-  background:linear-gradient(135deg,#0084ff,#a033ff);opacity:0;pointer-events:none}
+  background:linear-gradient(135deg,#29b6e8,#0e7ea8);opacity:0;pointer-events:none}
 .msg-wrap.peer.group-end .msg-avatar{opacity:1}
 .msg.system{color:var(--muted);font-family:var(--font);font-size:.8rem;
   letter-spacing:0;text-transform:none}
@@ -941,11 +941,11 @@ button.row:hover{background:var(--surface);border-radius:12px}
   margin-top:4px;padding-right:2px}
 .seen-avatar{width:15px;height:15px;border-radius:50%;display:grid;place-items:center;
   color:#fff;font-size:.55rem;font-weight:700;
-  background:linear-gradient(135deg,#0084ff,#a033ff)}
+  background:linear-gradient(135deg,#29b6e8,#0e7ea8)}
 .msg-action-btn{background:var(--surface);border:0;color:var(--muted)}
 .msg-menu{background:var(--surface);border:1px solid var(--line);border-radius:18px}
 .msg-menu-reply{border-top:1px solid var(--line)}
-.msg-menu-reply:hover{color:#2d88ff}
+.msg-menu-reply:hover{color:#29b6e8}
 .msg.image-msg{padding:0;background:transparent;border:0;overflow:hidden}
 .msg.image-msg.me{background:transparent;border:0}
 .msg.image-msg img{border-radius:18px}
@@ -960,7 +960,7 @@ button.row:hover{background:var(--surface);border-radius:12px}
 .typing[hidden]{display:none}
 .typing-avatar{width:26px;height:26px;border-radius:50%;flex:none;
   display:grid;place-items:center;color:#fff;font-size:.72rem;font-weight:700;
-  background:linear-gradient(135deg,#0084ff,#a033ff)}
+  background:linear-gradient(135deg,#29b6e8,#0e7ea8)}
 .typing-bubble{display:inline-flex;gap:4px;align-items:center;
   background:var(--surface-2);border-radius:18px;padding:12px 14px}
 .typing-bubble span{width:7px;height:7px;border-radius:50%;background:#bcc0c4;
@@ -1049,3 +1049,194 @@ button.row:hover{background:var(--surface);border-radius:12px}
   background:var(--surface-2);color:var(--ink);padding:0 17px;font-size:16px;outline:none}
 .help-panel .composer input:focus{box-shadow:0 0 0 2px var(--accent)}
 .help-panel .composer .send-btn{height:44px;padding:0 20px;flex:none}
+
+/* ============================================================
+   Soulmate identity (owner request 2026-12-18): Messenger-level
+   ease on any phone, but unmistakably Soulmate — deep navy,
+   cyan accent (#29b6e8 family, never Messenger blue), squared
+   avatar marks, tailed bubbles, branded homepage panel.
+   ============================================================ */
+:root{
+  --bg:#060b16; --bg-panel:#0a1220; --surface:#0d1626; --surface-2:#16233c;
+  --ink:#e9eff8; --ink-soft:#c3cede; --muted:#8fa1ba;
+  --line:#1b2a44; --line-strong:#2a3d5f;
+  --accent:#29b6e8; --accent-strong:#0e7ea8; --accent-ink:#04121d;
+  --accent-soft:rgba(41,182,232,.13); --ok:#2fbf8f;
+}
+body{background:var(--bg)}
+.topbar{background:var(--bg-panel);border-bottom:2px solid var(--accent)}
+.brand-mark svg rect{fill:#0d1626;stroke:#2a3d5f}
+.brand-mark svg path{fill:var(--accent)}
+.brand-text{font-family:var(--font-display);letter-spacing:.01em}
+.brand-tag{background:transparent;border:1px solid var(--line-strong);border-radius:4px;
+  font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.14em}
+.online{background:var(--surface);border:1px solid var(--line);border-radius:6px;
+  font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.1em;font-size:.7rem}
+.online .dot{background:var(--ok)}
+.eyebrow,.micro{color:var(--accent);font-family:var(--font-mono)}
+
+/* Homepage: branded console panel, not a chat-app clone */
+.hero{background:var(--bg-panel);border:1px solid var(--line);border-radius:14px;
+  overflow:hidden;box-shadow:0 24px 60px -30px rgba(0,0,0,.85)}
+.hero-main{padding:clamp(28px,6vw,48px) clamp(20px,5vw,44px) clamp(24px,5vw,38px)}
+.hero .eyebrow{display:flex}
+.hero .eyebrow::after{display:block}
+.hero h1{font-family:var(--font-display)}
+.hero-sub{color:var(--ink-soft)}
+.option-card{background:var(--surface);border:1px solid var(--line);
+  border-left:3px solid var(--accent);border-radius:12px}
+.option-card .micro{display:block;color:var(--accent)}
+.start-btn{background:var(--accent);border:1px solid var(--accent);border-radius:10px;
+  color:var(--accent-ink);font-weight:800}
+.start-btn:hover{background:#4cc4ef}
+.plain-btn{background:var(--surface-2);border:1px solid var(--line-strong);border-radius:10px}
+.plain-btn:hover{background:var(--surface-2);border-color:var(--accent);color:var(--accent)}
+.search-row input,.field input{background:var(--bg-panel);border:1px solid var(--line-strong);
+  border-radius:10px}
+.search-row input:focus,.field input:focus{box-shadow:0 0 0 3px var(--accent-soft);
+  border-color:var(--accent)}
+.send-btn{background:var(--accent);border:1px solid var(--accent);border-radius:10px;
+  color:var(--accent-ink);font-weight:800}
+.send-btn:hover{background:#4cc4ef}
+.uid-generated{color:var(--accent);font-family:var(--font-mono)}
+.uid-generated-box{background:var(--bg-panel);border:1px dashed var(--accent);border-radius:12px}
+.status-strip{display:grid;background:var(--surface);border-top:1px solid var(--line);
+  gap:0;margin-top:0}
+.status-cell{background:transparent;border:0;border-left:1px solid var(--line);border-radius:0}
+.status-cell:first-child{border-left:0}
+.status-cell .v{font-family:var(--font-mono)}
+.link-btn{color:var(--accent)}
+.search-wrap{background:var(--bg-panel);border:1px solid var(--line);border-radius:14px}
+.spinner{border-color:var(--line-strong);border-top-color:var(--accent)}
+.search-stats{background:var(--surface);border:1px solid var(--line);border-radius:6px;
+  font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.1em;font-size:.76rem}
+
+/* Chat: navy panel, cyan accents, squared Soulmate avatar marks */
+.chat-shell{background:var(--bg-panel);border:1px solid var(--line);border-radius:14px}
+.chat-head{background:var(--surface);border-bottom:2px solid var(--accent);box-shadow:none}
+.back-btn{color:var(--accent);border-radius:10px}
+.back-btn:hover{background:var(--accent-soft)}
+.avatar{border-radius:10px;background:var(--accent-soft);color:var(--accent);
+  border:1px solid var(--line-strong);font-family:var(--font-display)}
+.avatar-dot{background:var(--ok);border-color:var(--surface)}
+.peer-meta small{color:var(--muted);font-family:var(--font-mono);font-size:.66rem;
+  letter-spacing:.12em;text-transform:uppercase}
+.consent-pill{background:var(--bg-panel);border:1px solid var(--line-strong);border-radius:999px}
+.consent-pill[data-state="both"]{background:var(--accent-soft);border-color:var(--accent)}
+.switch-track{background:var(--surface-2);border:1px solid var(--line-strong)}
+.switch input:checked + .switch-track{background:var(--accent-soft);border-color:var(--accent)}
+.switch-track::after{background:var(--muted)}
+.switch input:checked + .switch-track::after{background:var(--accent)}
+.consent-status{font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.08em}
+.call-btn{color:var(--accent);border-radius:10px;width:auto;padding:0 12px;gap:6px;
+  border:1px solid var(--accent);background:var(--accent-soft);font-weight:800}
+.call-btn span{display:inline}
+.call-btn:hover{background:rgba(41,182,232,.22)}
+.call-btn.not-ready{color:var(--muted);border-color:var(--line-strong);background:transparent}
+.overflow-btn{color:var(--muted);border-radius:10px}
+.overflow-btn:hover{background:var(--accent-soft);color:var(--accent)}
+.overflow-menu{background:var(--surface);border:1px solid var(--line-strong);border-radius:12px}
+.overflow-item{border-radius:8px}
+.overflow-item:hover{background:var(--surface-2)}
+.uid-bar{background:var(--bg-panel)}
+.uid-bar strong{color:var(--accent);font-family:var(--font-mono)}
+.call-bar{background:var(--accent-soft)}
+.call-bar.incoming{background:rgba(47,191,143,.16);
+  border-bottom:2px solid var(--ok);animation:callPulse 1.6s ease-in-out infinite}
+@keyframes callPulse{50%{background:rgba(47,191,143,.28)}}
+.call-bar.incoming .call-bar-text{font-size:1.05rem}
+.call-accept{background:var(--ok);color:#04150e;border-radius:10px;
+  min-height:52px;padding:12px 30px;font-size:1rem}
+.call-decline,.call-end{background:var(--danger);color:#1d0505;border-radius:10px;
+  min-height:52px;padding:12px 24px}
+.blocked-bar{background:var(--danger-soft)}
+
+/* Bubbles: Soulmate tail shape, cyan own / navy partner */
+.messages{background:var(--bg)}
+.msg{border-radius:16px}
+.msg.me{background:var(--accent-strong);color:#fff;border-bottom-right-radius:3px}
+.msg.peer{background:var(--surface-2);border:1px solid var(--line);
+  color:var(--ink);border-bottom-left-radius:3px}
+.msg-wrap.me.group-prev .msg{border-top-right-radius:6px}
+.msg-wrap.me.group-next .msg{border-bottom-right-radius:6px}
+.msg-wrap.peer.group-prev .msg{border-top-left-radius:6px}
+.msg-wrap.peer.group-next .msg{border-bottom-left-radius:6px}
+.msg-avatar{border-radius:8px;background:var(--accent-soft);color:var(--accent);
+  border:1px solid var(--line-strong);font-family:var(--font-display)}
+.msg-quote{border-left:3px solid var(--accent);border-radius:8px;
+  background:rgba(233,239,248,.08)}
+.msg.me .msg-quote{background:rgba(255,255,255,.16);border-left-color:#fff}
+.reaction-badge{background:var(--surface-2);border:1px solid var(--line-strong)}
+.seen-label{font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.1em}
+.seen-avatar{border-radius:4px;background:var(--accent-soft);color:var(--accent);
+  border:1px solid var(--line-strong)}
+.msg-action-btn{background:var(--surface-2);border:1px solid var(--line-strong)}
+.msg-menu{background:var(--surface-2);border:1px solid var(--line-strong);border-radius:12px}
+.msg-menu-reply:hover{color:var(--accent)}
+.msg.image-msg img{border-radius:14px}
+.voice-play{background:var(--accent);color:var(--accent-ink)}
+.msg.voice-msg.peer .voice-play{background:var(--ink);color:var(--bg)}
+.typing{background:var(--bg)}
+.typing-avatar{border-radius:8px;background:var(--accent-soft);color:var(--accent);
+  border:1px solid var(--line-strong);font-family:var(--font-display)}
+.typing-bubble{background:var(--surface-2);border:1px solid var(--line);
+  border-radius:16px;border-bottom-left-radius:3px}
+.typing-bubble span{background:var(--accent)}
+
+/* Composer: squared Soulmate pill + filled cyan send */
+.composer{background:var(--surface);border-top:1px solid var(--line)}
+.icon-btn{color:var(--muted);border-radius:10px}
+.icon-btn:hover{background:var(--accent-soft);color:var(--accent)}
+.composer-pill{background:var(--bg-panel);border:1px solid var(--line-strong);border-radius:14px}
+.composer-pill:focus-within{border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--accent-soft)}
+#sendBtn{background:var(--accent);color:var(--accent-ink);border-radius:12px;
+  width:46px;opacity:.45}
+#sendBtn:hover{background:#4cc4ef}
+#sendBtn.has-text{opacity:1}
+.attach-bar,.reply-bar{background:var(--surface)}
+.reply-bar{border-left:3px solid var(--accent)}
+.send-btn.small{border-radius:10px}
+
+/* Panels/modals/toast in Soulmate navy */
+.restricted-card{background:var(--bg-panel);border:1px solid var(--line);
+  border-top:3px solid var(--danger);border-radius:14px}
+.restricted-badge{background:var(--danger-soft);color:var(--danger);
+  border:1px solid rgba(240,86,79,.4);border-radius:4px;
+  font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.14em}
+.help-panel{background:var(--bg-panel);border:1px solid var(--line);border-radius:14px}
+.help-head{background:var(--surface)}
+.help-panel .composer{background:var(--surface)}
+.help-panel .composer input{background:var(--bg-panel);border:1px solid var(--line-strong);
+  border-radius:12px}
+.help-panel .composer input:focus{box-shadow:0 0 0 3px var(--accent-soft);
+  border-color:var(--accent)}
+.modal{background:var(--bg-panel);border:1px solid var(--line-strong);border-radius:14px}
+.safety-list li::before{background:var(--accent);border-radius:0}
+.report-reasons button{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.toast{background:var(--surface-2);border:1px solid var(--line-strong);border-radius:10px}
+.warning-card{background:var(--bg-panel);border:1px solid rgba(240,86,79,.45);
+  border-top:3px solid var(--danger);border-radius:14px}
+.warning-card h2{color:var(--danger)}
+.warning-card .start-btn{background:var(--danger);border-color:var(--danger);color:#1d0505}
+.unread-badge{background:var(--accent);color:var(--accent-ink)}
+.presence.on{background:var(--ok)}
+
+@media (max-width:640px){
+  .hero{margin-top:14px}
+  .hero-main{padding:24px 18px 20px}
+  .hero .eyebrow{display:flex}
+  .option-card .micro{display:block}
+  .status-strip{display:grid}
+  .status-cell{padding:11px 10px}
+  .status-cell .v{font-size:.66rem;white-space:normal}
+  .chat-shell{border:0;border-radius:0}
+  .call-btn{width:auto;padding:0 10px;min-height:44px}
+  .call-btn span{display:none}
+  .avatar{display:grid}
+  .call-bar{padding:12px}
+  .call-bar-actions{flex:1;justify-content:flex-end}
+  .call-bar.incoming .call-bar-actions{flex-basis:100%}
+  .call-bar.incoming .call-accept,.call-bar.incoming .call-decline{flex:1}
+  #sendBtn{width:46px}
+}
