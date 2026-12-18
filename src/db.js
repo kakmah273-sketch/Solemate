@@ -143,6 +143,7 @@ const SCHEMA = (blobType, intType) => [
      mime TEXT,
      duration INTEGER,
      reply_to TEXT,
+     meta TEXT,
      ts ${intType} NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS idx_room_messages ON room_messages (room_uid, ts)`,
@@ -196,16 +197,19 @@ class Db {
      per-member call consent + seen pointer (rooms.consent_a/b and
      seen_a/b remain as legacy mirrors for the first two members). */
   async migrate() {
-    for (const col of [
-      'consent INTEGER NOT NULL DEFAULT 0',
-      'seen_message_id TEXT',
+    for (const [table, col] of [
+      ['room_members', 'consent INTEGER NOT NULL DEFAULT 0'],
+      ['room_members', 'seen_message_id TEXT'],
+      // Structured message payloads: sticker/gif
+      // details and view-once state (JSON).
+      ['room_messages', 'meta TEXT'],
     ]) {
       try {
         if (this.kind === 'postgres') {
           await this.pool.query(
-            `ALTER TABLE room_members ADD COLUMN IF NOT EXISTS ${col}`);
+            `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${col}`);
         } else {
-          this.sqlite.exec(`ALTER TABLE room_members ADD COLUMN ${col}`);
+          this.sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
         }
       } catch { /* column already exists */ }
     }
@@ -627,11 +631,12 @@ class Db {
   }
   async addRoomMessage(m) {
     await this.q(
-      `INSERT INTO room_messages (id, room_uid, from_side, from_device, kind, text, media, mime, duration, reply_to, ts)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO room_messages (id, room_uid, from_side, from_device, kind, text, media, mime, duration, reply_to, meta, ts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [m.id, m.roomUid, m.fromSide, m.fromDevice, m.kind, m.text || null,
        m.media || null, m.mime || null, m.duration || null,
-       m.replyTo ? JSON.stringify(m.replyTo) : null, m.ts]);
+       m.replyTo ? JSON.stringify(m.replyTo) : null,
+       m.meta ? JSON.stringify(m.meta) : null, m.ts]);
     await this.q('UPDATE rooms SET last_ts = ? WHERE uid = ?', [m.ts, m.roomUid]);
   }
   async getRoomMessage(id) {
@@ -651,9 +656,11 @@ class Db {
       media: r.media ? Buffer.from(r.media) : null,
       mime: r.mime, duration: r.duration === null ? null : num(r.duration),
       replyTo: r.reply_to ? JSON.parse(r.reply_to) : null,
+      meta: r.meta ? JSON.parse(r.meta) : null,
       ts: num(r.ts),
     };
   }
+
   async setRoomReaction(messageId, side, emoji) {
     await this.q('DELETE FROM room_reactions WHERE message_id = ? AND side = ?',
       [messageId, side]);

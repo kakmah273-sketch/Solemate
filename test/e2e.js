@@ -547,6 +547,84 @@ async function main() {
     for (const dev of [...fillers, extra]) dev.socket.disconnect();
     await sleep(150);
 
+    /* ---------- sticker / GIF / video message ---------- */
+    const P = await connectDevice();
+    const Q = await connectDevice();
+    const featUid = 'features-room-14';
+    await emitAck(P.socket, 'room_join', { uid: featUid });
+    const qJoin = await emitAck(Q.socket, 'room_join', { uid: featUid });
+    const featId = qJoin.channelId;
+    const qStickerP = waitEvent(Q.socket, 'message');
+    const stickerSend = await emitAck(P.socket, 'sticker',
+      { channelId: featId, kind: 'sticker', stickerId: 'heart' });
+    assert.strictEqual(stickerSend.ok, true);
+    const qSticker = await qStickerP;
+    assert.strictEqual(qSticker.kind, 'sticker');
+    assert.strictEqual(qSticker.meta.stickerId, 'heart');
+    const qGifP = waitEvent(Q.socket, 'message');
+    const gifSend = await emitAck(P.socket, 'sticker',
+      { channelId: featId, kind: 'gif', stickerId: 'hearts' });
+    assert.strictEqual(gifSend.ok, true);
+    assert.strictEqual((await qGifP).kind, 'gif');
+    const badSticker = await emitAck(P.socket, 'sticker',
+      { channelId: featId, kind: 'sticker', stickerId: 'not-real' });
+    assert.strictEqual(badSticker.error, 'invalid_sticker');
+    ok('UID group: sticker + GIF broadcast, invalid sticker rejected');
+
+    const VIDEO_WEBM = Buffer.concat([
+      Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(2048, 7)]);
+    const qVideoP = waitEvent(Q.socket, 'video');
+    const videoSend = await emitAck(P.socket, 'video',
+      { channelId: featId, data: VIDEO_WEBM, duration: 12 });
+    assert.strictEqual(videoSend.ok, true, 'video message accepted');
+    const qVideo = await qVideoP;
+    assert.strictEqual(qVideo.kind, 'video');
+    assert.strictEqual(qVideo.mime, 'video/webm');
+    assert.strictEqual(qVideo.duration, 12);
+    assert.ok(Buffer.from(qVideo.data).equals(VIDEO_WEBM), 'video bytes broadcast');
+    assert.ok(qVideo.fromNickname, 'video carries sender name (group)');
+    const fakeVideo = await emitAck(P.socket, 'video',
+      { channelId: featId, data: Buffer.from('not a video at all....'), duration: 5 });
+    assert.strictEqual(fakeVideo.error, 'invalid_type', 'fake video rejected');
+    const longVideo = await emitAck(P.socket, 'video',
+      { channelId: featId, data: VIDEO_WEBM, duration: 90 });
+    assert.strictEqual(longVideo.error, 'invalid_duration', 'over-60s video rejected');
+    const qRejoin = await emitAck(Q.socket, 'room_join', { uid: featUid });
+    const histVideo = qRejoin.messages.find((m) => m.id === videoSend.id);
+    assert.ok(histVideo && histVideo.kind === 'video' && histVideo.data &&
+      histVideo.duration === 12, 'history: video message persisted');
+    assert.ok(qRejoin.messages.some((m) => m.kind === 'sticker') &&
+      qRejoin.messages.some((m) => m.kind === 'gif'),
+      'history: sticker/GIF persisted');
+    ok('UID group: video message broadcast, validated, persisted');
+    P.socket.disconnect(); Q.socket.disconnect();
+    await sleep(150);
+
+    // Live chat: sticker + video message too.
+    const R = await connectDevice();
+    const S = await connectDevice();
+    await emitAck(R.socket, 'live_join', {});
+    const rMatchedP = waitEvent(R.socket, 'live_matched');
+    const sJoin = await emitAck(S.socket, 'live_join', {});
+    const rMatched = await rMatchedP;
+    const sStickerP = waitEvent(S.socket, 'message');
+    await emitAck(R.socket, 'sticker',
+      { channelId: rMatched.channelId, kind: 'gif', stickerId: 'laughing' });
+    assert.strictEqual((await sStickerP).kind, 'gif');
+    const MP4 = Buffer.concat([
+      Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(1024, 3)]);
+    const sVideoP = waitEvent(S.socket, 'video');
+    const liveVideo = await emitAck(R.socket, 'video',
+      { channelId: rMatched.channelId, data: MP4, duration: 8 });
+    assert.strictEqual(liveVideo.ok, true);
+    const sVideo = await sVideoP;
+    assert.strictEqual(sVideo.kind, 'video');
+    assert.strictEqual(sVideo.mime, 'video/mp4', 'Safari MP4 video accepted');
+    assert.strictEqual(sVideo.duration, 8);
+    ok('live: GIF + video message');
+    R.socket.disconnect(); S.socket.disconnect();
+    await sleep(150);
+
     /* ---------- admin: stats, rooms, member reset ---------- */
     const stats = (await adminApi('/api/admin/stats')).data;
     assert.ok(stats.rooms >= 1, 'stats count rooms');

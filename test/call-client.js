@@ -33,8 +33,8 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=13') && html.includes('styles.css?v=13'),
-  'cache version bumped to v13');
+assert(html.includes('app.js?v=15') && html.includes('styles.css?v=15'),
+  'cache version bumped to v15');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -88,5 +88,35 @@ assert(css.includes('.chat-scene{position:absolute') && css.includes('pointer-ev
 assert(css.includes('prefers-reduced-motion'), 'backdrop drift respects reduced motion');
 assert(css.includes('.msg.system,.time-divider') && css.includes('rgba(5,10,24,.55)'),
   'system/time labels on dark pill, readable over backdrop');
+assert(html.includes('id="attachSheet"') && html.includes('attachGifBtn') &&
+  html.includes('attachStickerBtn') && html.includes('id="emojiBtn"'),
+  'attachment sheet (+): Photo / GIF / Sticker + emoji picker button');
+assert(html.includes('Built-in animated set'), 'GIF honestly labelled built-in set');
+assert(!html.includes('attachDocBtn') && !html.includes('attachContactBtn'),
+  'document/contact excluded by owner');
+assert(app.includes('function formatMessageHtml') && app.includes('escapeHtml(text)'),
+  'formatting escapes HTML before applying markers');
+const fmtSrc = app.slice(app.indexOf('function escapeHtml'),
+  app.indexOf('function showScreen'));
+const formatMessageHtml = eval(fmtSrc + '; formatMessageHtml');
+assert.strictEqual(formatMessageHtml('*bold* _it_ ~gone~ `code`'),
+  '<strong>bold</strong> <em>it</em> <s>gone</s> <code>code</code>');
+assert.strictEqual(formatMessageHtml('<script>alert(1)</script> *x*'),
+  '&lt;script&gt;alert(1)&lt;/script&gt; <strong>x</strong>',
+  'formatting cannot inject HTML');
+assert(!app.includes('mymemory') && !html.includes('msgMenuTranslate'),
+  'translation removed (not in owner final list)');
+assert(!html.includes('viewOnceToggle') && !app.includes('view_once'),
+  'view-once removed (not in owner final list)');
+assert(html.includes('id="attachVideoBtn"') && html.includes('id="videoPanel"') &&
+  html.includes('max 60s') && html.includes('max 8 MB'),
+  'attachment sheet has Video Message, caps stated in UI');
+assert(app.includes("facingMode: 'user'") && app.includes('MAX_VIDEO_SECONDS = 60') &&
+  app.includes('MAX_VIDEO_BYTES = 8 * 1024 * 1024') &&
+  app.includes('videoBitsPerSecond: 800000'),
+  'video record: front camera, 60s/8MB caps, bitrate-capped');
+assert(app.includes('function addVideoMessage') && app.includes("socket.on('video'") &&
+  app.includes('STR.cameraDenied'),
+  'inline video bubble + graceful camera-denied handling');
 console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');

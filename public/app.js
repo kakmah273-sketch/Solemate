@@ -37,6 +37,9 @@ const STR = {
   micInsecure: 'Calls need a secure (https) connection in this browser.',
   micDenied: 'Microphone access was blocked. Allow it in your browser to use voice.',
   mediaTooLarge: 'That file is too large (max 5 MB).',
+  videoTooLarge: 'That video is too large (max 8 MB). Record a shorter one.',
+  cameraDenied: 'Camera access was blocked. Allow it in your browser to record a video message.',
+  cameraNotFound: 'No camera was found on this device.',
   mediaInvalid: 'That file type is not supported.',
   mediaFailed: 'Could not send. Please try again.',
   copied: 'UID copied. Share it with your people — they enter the same UID.',
@@ -69,6 +72,10 @@ let typers = new Map();      // slot/nickname -> {nickname, timer}
 let seenBy = new Map();      // messageId -> Map(slot -> nickname)
 let pendingImage = null;
 let recorder = null, recordChunks = [], recordStartedAt = 0, recordTimerInt = null, recordStream = null;
+let videoStream = null, videoRecorder = null, videoChunks = [], videoStartedAt = 0;
+let videoTimerInt = null, pendingVideo = null; // {blob,url,duration}
+const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 60;
 let myConsent = false, peerConsent = false;
 let callState = 'idle';
 let pc = null, localStream = null, remoteAudio = null, pendingIce = [], incomingOffer = null;
@@ -78,6 +85,42 @@ let activeCallChannelId = null;
 let callStartedAt = 0, callTimerInt = null, callMuted = false;
 let callTimeoutInt = null, ringInt = null, callConnected = false;
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+/* Built-in sticker set (large, no bubble) + animated GIF-style set
+   (CSS-animated expressions; no external GIF API/key). IDs are
+   whitelisted server-side too. */
+const STICKERS = [
+  ['heart','❤️'],['love','😍'],['hug','🤗'],['kiss','😘'],['rose','🌹'],
+  ['smile','😊'],['laugh','😂'],['wink','😉'],['cry','😢'],['wow','😮'],
+  ['cool','😎'],['party','🥳'],['cat','🐱'],['bear','🧸'],['moon','🌙'],
+  ['rain','☔'],['coffee','☕'],['thumbs','👍'],['fire','🔥'],['star','⭐'],
+];
+const GIFS = [
+  ['hearts','💕','Hearts'],['laughing','🤣','Laughing'],['in-love','🥰','In love'],
+  ['rain-love','☔','Rain love'],['dancing','💃','Dancing'],['waving','👋','Hello'],
+  ['crying','😭','Crying'],['celebrate','🎉','Celebrate'],['sleepy','😴','Sleepy'],
+  ['angry','😡','Angry'],
+];
+const EMOJI_PICKER = ['😊','😂','🤣','😍','🥰','😘','😉','😎','🤗','🥳','😢','😭','😮','😡','👍','👏','🙏','❤️','💕','💔','🔥','⭐','🌹','🌙','☔','☕','🎉','🐱','🧸','💯','✅','❌','🤔','😴','👋','🫶'];
+function escapeHtml(t) {
+  return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+/* WhatsApp-style formatting, injection-safe: HTML is escaped FIRST,
+   then *bold* _italic_ ~strike~ `code` markers are applied. */
+function formatMessageHtml(text) {
+  let html = escapeHtml(text);
+  const codes = [];
+  html = html.replace(/`([^`\n]+)`/g, (m, c) => {
+    codes.push(c); return '\u0001' + (codes.length - 1) + '\u0001';
+  });
+  html = html
+    .replace(/\*([^\*\n]+)\*/g, '<strong>$1</strong>')
+    .replace(/_([^_\n]+)_/g, '<em>$1</em>')
+    .replace(/~([^~\n]+)~/g, '<s>$1</s>');
+  html = html.replace(/\u0001(\d+)\u0001/g,
+    (m, i) => '<code>' + codes[Number(i)] + '</code>');
+  return html;
+}
 let msgRegistry = new Map();
 let replyTarget = null;
 let menuTargetId = null;
@@ -247,6 +290,7 @@ function startLiveChat() {
 function nextLiveChat() {
   teardownCall(false);
   cancelRecording();
+  closeVideoRecorder();
   clearPendingImage();
   resetInteractions();
   currentConv = null;
@@ -339,9 +383,10 @@ function addMessage(text, kind, opts = {}) {
   bubble.className = 'msg ' + kind;
   appendQuote(bubble, opts.replyTo);
   const body = document.createElement('span');
-  body.textContent = text;
+  body.className = 'msg-body';
+  body.innerHTML = formatMessageHtml(text);
   bubble.appendChild(body);
-  return wrapMessage(bubble, { ...opts, side: kind, snippet: text });
+  return wrapMessage(bubble, { ...opts, side: kind, snippet: text, text });
 }
 function normalizeReactions(reactions) {
   if (reactions && Array.isArray(reactions.list)) {
@@ -354,7 +399,7 @@ function normalizeReactions(reactions) {
   return { list, me: (reactions && reactions.me) || null,
            peer: (reactions && reactions.peer) || null };
 }
-function wrapMessage(bubble, { id, side, snippet, reactions, ts, senderName, senderSlot }) {
+function wrapMessage(bubble, { id, side, snippet, reactions, ts, senderName, senderSlot, text, msgKind, meta }) {
   const box = $('messages');
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + side;
@@ -401,6 +446,7 @@ function wrapMessage(bubble, { id, side, snippet, reactions, ts, senderName, sen
     wrap, bubble, side,
     snippet: String(snippet || '').slice(0, 120),
     sender, senderSlot: wrap.dataset.senderSlot, ts: msgTs,
+    text: text || null, msgKind: msgKind || 'text', meta: meta || null,
     reactions: normalizeReactions(reactions),
   });
   attachMsgGestures(wrap, bubble, id);
@@ -507,7 +553,7 @@ function attachMsgGestures(wrap, bubble, id) {
   bubble.addEventListener('click', (e) => {
     if (suppressClick) { suppressClick = false; return; }
     if (longPressed) { longPressed = false; return; }
-    if (e.target.closest('img, .voice-play, .reaction-badge')) return;
+    if (e.target.closest('img, video, .voice-play, .reaction-badge, button, a')) return;
     openMsgMenu(id, bubble);
   });
 }
@@ -528,6 +574,7 @@ function openMsgMenu(id, anchorEl) {
     btn.addEventListener('click', () => sendReaction(id, emoji));
     row.appendChild(btn);
   }
+  const entry = msgRegistry.get(id);
   menu.classList.remove('hidden');
   const rect = anchorEl.getBoundingClientRect();
   const menuRect = menu.getBoundingClientRect();
@@ -691,8 +738,13 @@ function renderTyping() {
 }
 function renderHistoryMessage(m) {
   const side = m.mine ? 'me' : 'peer';
-  const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions, ts: m.ts, senderName: m.fromNickname, senderSlot: m.fromSlot };
-  if (m.kind === 'image' && m.data) {
+  const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions, ts: m.ts, senderName: m.fromNickname, senderSlot: m.fromSlot, meta: m.meta };
+  if ((m.kind === 'sticker' || m.kind === 'gif') && m.meta) {
+    addStickerMessage(m.kind, m.meta.stickerId, side, opts);
+  } else if (m.kind === 'video' && m.data) {
+    const url = URL.createObjectURL(new Blob([m.data], { type: m.mime || 'video/webm' }));
+    addVideoMessage(url, m.duration || 0, side, opts);
+  } else if (m.kind === 'image' && m.data) {
     const url = URL.createObjectURL(new Blob([m.data], { type: m.mime || 'image/jpeg' }));
     addImageMessage(url, side, opts);
   } else if (m.kind === 'voice' && m.data) {
@@ -773,6 +825,7 @@ function enterChat(res, opts = {}) {
   if (!opts.preserveIncomingCall) teardownCall(false);
   clearPendingImage();
   cancelRecording();
+  closeVideoRecorder();
   $('messages').innerHTML = '';
   $('typingRow').hidden = true;
   $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
@@ -809,6 +862,7 @@ function updateBlockedBar() {
 function backHome() {
   teardownCall(true);
   cancelRecording();
+  closeVideoRecorder();
   clearPendingImage();
   if (socket && currentConv) {
     socket.emit(currentConv.mode === 'live' ? 'live_leave' : 'room_leave', {});
@@ -881,6 +935,207 @@ async function sendPendingImage() {
         URL.revokeObjectURL(url);
         toast(res && res.error === 'too_large' ? STR.mediaTooLarge
           : res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
+      }
+    });
+}
+/* ---- sticker / GIF (built-in animated set) ---- */
+function stickerEmoji(kind, stickerId) {
+  const list = kind === 'gif' ? GIFS : STICKERS;
+  const found = list.find((x) => x[0] === stickerId);
+  return found ? found[1] : '❤️';
+}
+function addStickerMessage(kind, stickerId, side, opts = {}) {
+  const div = document.createElement('div');
+  div.className = 'msg sticker-msg ' + side + (kind === 'gif' ? ' gif-msg' : '');
+  appendQuote(div, opts.replyTo);
+  const art = document.createElement('span');
+  art.className = 'sticker-art' + (kind === 'gif' ? ' gif-anim gif-' + stickerId : '');
+  art.textContent = stickerEmoji(kind, stickerId);
+  div.appendChild(art);
+  if (kind === 'gif') {
+    const tag = document.createElement('span');
+    tag.className = 'gif-tag'; tag.textContent = 'GIF';
+    div.appendChild(tag);
+  }
+  return wrapMessage(div, { ...opts, side, msgKind: kind,
+    snippet: kind === 'gif' ? '[GIF]' : '[sticker]' });
+}
+function sendSticker(kind, stickerId) {
+  if (!socket || !currentConv) return;
+  socket.emit('sticker',
+    { channelId: currentConv.channelId, kind, stickerId, ...replyPayload() },
+    (res) => {
+      if (res && res.ok) {
+        addStickerMessage(kind, stickerId, 'me', { id: res.id, replyTo: res.replyTo });
+        clearReplyTarget();
+      } else toast(res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
+    });
+}
+
+/* ---- video message (record with camera, max 60s / 8 MB) ---- */
+function addVideoMessage(url, duration, kind, opts = {}) {
+  const div = document.createElement('div');
+  div.className = 'msg video-msg ' + kind;
+  appendQuote(div, opts.replyTo);
+  const video = document.createElement('video');
+  video.src = url;
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = 'metadata';
+  video.setAttribute('aria-label',
+    kind === 'me' ? 'Video message you sent' : 'Video message you received');
+  div.appendChild(video);
+  if (duration) {
+    const badge = document.createElement('span');
+    badge.className = 'video-duration';
+    badge.textContent = '🎥 ' + fmtDur(duration);
+    div.appendChild(badge);
+  }
+  return wrapMessage(div, { ...opts, side: kind, msgKind: 'video',
+    snippet: '[video message]' });
+}
+function setVideoPanelState(state) {
+  // state: 'live' (camera preview) | 'recording' | 'preview' (recorded)
+  $('videoRecordBtn').classList.toggle('hidden', state !== 'live');
+  $('videoStopBtn').classList.toggle('hidden', state !== 'recording');
+  $('videoRetakeBtn').classList.toggle('hidden', state !== 'preview');
+  $('videoSendBtn').classList.toggle('hidden', state !== 'preview');
+  $('videoRecDot').classList.toggle('hidden', state !== 'recording');
+  $('videoPanelHint').textContent = state === 'recording'
+    ? 'Recording… tap Stop when you are done.'
+    : state === 'preview'
+      ? 'Preview your video message, then send or retake.'
+      : 'Video message — up to 60 seconds, max 8 MB.';
+}
+function stopVideoStream() {
+  if (videoStream) videoStream.getTracks().forEach((t) => t.stop());
+  videoStream = null;
+  clearInterval(videoTimerInt);
+  videoTimerInt = null;
+}
+function closeVideoRecorder() {
+  if (videoRecorder && videoRecorder.state !== 'inactive') {
+    videoRecorder.onstop = null;
+    try { videoRecorder.stop(); } catch { /* already stopped */ }
+  }
+  videoRecorder = null;
+  videoChunks = [];
+  stopVideoStream();
+  if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
+  pendingVideo = null;
+  const panel = $('videoPanel');
+  if (panel) panel.classList.add('hidden');
+  const preview = $('videoPreview');
+  if (preview) { preview.pause(); preview.removeAttribute('src'); preview.srcObject = null; }
+}
+async function openVideoRecorder() {
+  if (!inChat || videoStream || pendingVideo) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
+      !window.MediaRecorder) { toast(STR.cameraDenied); return; }
+  try {
+    videoStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: true,
+    });
+  } catch (err) {
+    // Some devices/browsers refuse audio+video together: try video only.
+    try {
+      videoStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+    } catch {
+      toast(err && err.name === 'NotFoundError' ? STR.cameraNotFound : STR.cameraDenied, 5000);
+      return;
+    }
+  }
+  const preview = $('videoPreview');
+  preview.removeAttribute('src');
+  preview.srcObject = videoStream;
+  preview.muted = true;
+  preview.controls = false;
+  preview.classList.add('mirrored');
+  preview.play().catch(() => {});
+  $('videoTimer').textContent = '0:00 / 1:00';
+  $('videoPanel').classList.remove('hidden');
+  setVideoPanelState('live');
+}
+function startVideoRecording() {
+  if (!videoStream || videoRecorder) return;
+  const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus',
+    'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+  try {
+    videoRecorder = new MediaRecorder(videoStream, {
+      ...(mime ? { mimeType: mime } : {}),
+      videoBitsPerSecond: 800000, audioBitsPerSecond: 64000,
+    });
+  } catch { toast(STR.cameraDenied); return; }
+  videoChunks = [];
+  let bytes = 0;
+  videoRecorder.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    videoChunks.push(e.data);
+    bytes += e.data.size;
+    if (bytes > MAX_VIDEO_BYTES) stopVideoRecording();
+  };
+  videoRecorder.start(250);
+  videoStartedAt = Date.now();
+  setVideoPanelState('recording');
+  clearInterval(videoTimerInt);
+  videoTimerInt = setInterval(() => {
+    const sec = (Date.now() - videoStartedAt) / 1000;
+    $('videoTimer').textContent = fmtDur(sec) + ' / 1:00';
+    if (sec >= MAX_VIDEO_SECONDS) stopVideoRecording();
+  }, 200);
+}
+function stopVideoRecording() {
+  if (!videoRecorder || videoRecorder.state === 'inactive') return;
+  const rec = videoRecorder;
+  const duration = Math.max(1, Math.min(MAX_VIDEO_SECONDS,
+    Math.round((Date.now() - videoStartedAt) / 1000)));
+  videoRecorder = null;
+  rec.onstop = () => {
+    stopVideoStream();
+    const blob = new Blob(videoChunks, { type: rec.mimeType || 'video/webm' });
+    videoChunks = [];
+    if (!blob.size) { closeVideoRecorder(); toast(STR.mediaFailed); return; }
+    if (blob.size > MAX_VIDEO_BYTES) {
+      closeVideoRecorder(); toast(STR.videoTooLarge, 5000); return;
+    }
+    pendingVideo = { blob, url: URL.createObjectURL(blob), duration };
+    const preview = $('videoPreview');
+    preview.srcObject = null;
+    preview.src = pendingVideo.url;
+    preview.muted = false;
+    preview.controls = true;
+    preview.classList.remove('mirrored');
+    $('videoTimer').textContent = fmtDur(duration);
+    setVideoPanelState('preview');
+  };
+  try { rec.stop(); } catch { stopVideoStream(); }
+}
+async function retakeVideo() {
+  if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
+  pendingVideo = null;
+  await openVideoRecorder();
+}
+async function sendPendingVideo() {
+  if (!pendingVideo || !socket || !currentConv) return;
+  const { blob, url, duration } = pendingVideo;
+  pendingVideo = null;
+  $('videoPanel').classList.add('hidden');
+  const preview = $('videoPreview');
+  preview.pause(); preview.removeAttribute('src');
+  const data = await blob.arrayBuffer();
+  socket.emit('video',
+    { channelId: currentConv.channelId, data, duration, ...replyPayload() },
+    (res) => {
+      if (res && res.ok) {
+        addVideoMessage(url, duration, 'me', { id: res.id, replyTo: res.replyTo });
+        clearReplyTarget();
+      } else {
+        URL.revokeObjectURL(url);
+        toast(res && res.error === 'too_large' ? STR.videoTooLarge
+          : res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed, 5000);
       }
     });
 }
@@ -1315,6 +1570,7 @@ function showRestricted(helpMessages) {
   currentConv = null;
   teardownCall(false);
   cancelRecording();
+  closeVideoRecorder();
   if (Array.isArray(helpMessages)) renderHelpMessages(helpMessages);
   if (helpMessages && helpMessages.length) $('helpPanel').classList.remove('hidden');
   showScreen('restricted');
@@ -1430,8 +1686,12 @@ function ensureSocket() {
       return;
     }
     clearTyper(msg.fromSlot || msg.fromNickname);
-    addMessage(msg.text, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot });
-
+    const opts = { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot, meta: msg.meta };
+    if ((msg.kind === 'sticker' || msg.kind === 'gif') && msg.meta) {
+      addStickerMessage(msg.kind, msg.meta.stickerId, 'peer', opts);
+    } else {
+      addMessage(msg.text, 'peer', opts);
+    }
   });
   socket.on('image', (msg) => {
     if (!inThisChat(msg) || !msg.data) return;
@@ -1439,6 +1699,12 @@ function ensureSocket() {
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'image/jpeg' }));
     addImageMessage(url, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot });
 
+  });
+  socket.on('video', (msg) => {
+    if (!inThisChat(msg) || !msg.data) return;
+    clearTyper(msg.fromSlot || msg.fromNickname);
+    const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'video/webm' }));
+    addVideoMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot });
   });
   socket.on('voice', (msg) => {
     if (!inThisChat(msg) || !msg.data) return;
@@ -1684,7 +1950,88 @@ function init() {
     setTimeout(() => $('helpInput').focus(), 60);
   });
 
-  $('attachBtn').addEventListener('click', () => $('imageInput').click());
+  /* Attachment sheet (+ button): Photo / GIF / Sticker. */
+  const closePanels = () => {
+    $('attachSheet').classList.add('hidden');
+    $('stickerPanel').classList.add('hidden');
+    $('emojiPanel').classList.add('hidden');
+    $('attachBtn').setAttribute('aria-expanded', 'false');
+    $('emojiBtn').setAttribute('aria-expanded', 'false');
+  };
+  $('attachBtn').addEventListener('click', () => {
+    const opening = $('attachSheet').classList.contains('hidden');
+    closePanels();
+    if (opening) {
+      $('attachSheet').classList.remove('hidden');
+      $('attachBtn').setAttribute('aria-expanded', 'true');
+    }
+  });
+  $('attachPhotoBtn').addEventListener('click', () => {
+    closePanels(); $('imageInput').click();
+  });
+  function openStickerPanel(kind) {
+    closePanels();
+    const panel = $('stickerPanel');
+    panel.innerHTML = '';
+    const title = document.createElement('p');
+    title.className = 'picker-title';
+    title.textContent = kind === 'gif'
+      ? 'GIF — built-in animated set' : 'Stickers';
+    panel.appendChild(title);
+    const grid = document.createElement('div');
+    grid.className = 'picker-grid';
+    for (const item of (kind === 'gif' ? GIFS : STICKERS)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'picker-item' + (kind === 'gif' ? ' gif-anim gif-' + item[0] : '');
+      btn.textContent = item[1];
+      btn.title = item[2] || item[0];
+      btn.setAttribute('aria-label', 'Send ' + (item[2] || item[0]));
+      btn.addEventListener('click', () => { closePanels(); sendSticker(kind, item[0]); });
+      grid.appendChild(btn);
+    }
+    panel.appendChild(grid);
+    panel.classList.remove('hidden');
+  }
+  $('attachVideoBtn').addEventListener('click', () => {
+    closePanels(); openVideoRecorder();
+  });
+  $('videoRecordBtn').addEventListener('click', startVideoRecording);
+  $('videoStopBtn').addEventListener('click', stopVideoRecording);
+  $('videoRetakeBtn').addEventListener('click', retakeVideo);
+  $('videoCancelBtn').addEventListener('click', closeVideoRecorder);
+  $('videoSendBtn').addEventListener('click', sendPendingVideo);
+  $('attachGifBtn').addEventListener('click', () => openStickerPanel('gif'));
+  $('attachStickerBtn').addEventListener('click', () => openStickerPanel('sticker'));
+  /* Emoji picker inserts into the composer. */
+  $('emojiBtn').addEventListener('click', () => {
+    const opening = $('emojiPanel').classList.contains('hidden');
+    closePanels();
+    if (!opening) return;
+    const panel = $('emojiPanel');
+    if (!panel.children.length) {
+      const grid = document.createElement('div');
+      grid.className = 'picker-grid emoji-grid';
+      for (const emoji of EMOJI_PICKER) {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'picker-item small';
+        btn.textContent = emoji;
+        btn.setAttribute('aria-label', 'Insert ' + emoji);
+        btn.addEventListener('click', () => {
+          const input = $('messageInput');
+          const start = input.selectionStart ?? input.value.length;
+          input.value = input.value.slice(0, start) + emoji +
+            input.value.slice(input.selectionEnd ?? start);
+          input.focus();
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        grid.appendChild(btn);
+      }
+      panel.appendChild(grid);
+    }
+    panel.classList.remove('hidden');
+    $('emojiBtn').setAttribute('aria-expanded', 'true');
+  });
   $('imageInput').addEventListener('change', (e) => {
     onImagePicked(e.target.files[0]);
     e.target.value = '';

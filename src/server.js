@@ -30,6 +30,10 @@ const { cleanMessage } = require('./filter');
 const MAX_MESSAGE_LEN = 1000;
 const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP || 30);
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 60;
+const STICKER_IDS = new Set(['heart','love','hug','kiss','rose','smile','laugh','wink','cry','wow','cool','party','cat','bear','moon','rain','coffee','thumbs','fire','star']);
+const GIF_IDS = new Set(['hearts','laughing','in-love','rain-love','dancing','waving','crying','celebrate','sleepy','angry']);
 const MAX_VOICE_SECONDS = 120;
 const MAX_SDP_LEN = 64 * 1024;
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
@@ -71,6 +75,14 @@ function detectImageType(buf) {
   if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
   if (buf.toString('ascii', 0, 4) === 'GIF8') return 'image/gif';
   if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+function detectVideoType(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // WebM / Matroska (Chrome/Android MediaRecorder)
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  // MP4 / MOV family (Safari MediaRecorder): ftyp box
+  if (buf.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
   return null;
 }
 function detectAudioType(buf) {
@@ -302,7 +314,7 @@ function createServer(options = {}) {
   const httpServer = http.createServer(app);
   const io = new Server(httpServer, {
     cors: { origin: false },
-    maxHttpBufferSize: MAX_MEDIA_BYTES + 1024 * 1024,
+    maxHttpBufferSize: MAX_VIDEO_BYTES + 1024 * 1024,
     pingInterval: 20000,
     pingTimeout: 25000,
   });
@@ -361,14 +373,16 @@ function createServer(options = {}) {
 
   /* Present a message to one recipient (mine / peer relative). */
   function presentMessage(m, recipientHash, channelId, reactions) {
+    const meta = m.meta || null;
     return {
       id: m.id, channelId,
       mine: m.fromDevice === recipientHash,
       fromNickname: m.fromNickname || null,
       fromSlot: m.fromSlot || m.fromSide || null,
       kind: m.kind, text: m.text,
+      ...(meta ? { meta } : {}),
       ...(m.media ? { data: m.media, mime: m.mime } : {}),
-      ...(m.kind === 'voice' ? { duration: m.duration } : {}),
+      ...(m.kind === 'voice' || m.kind === 'video' ? { duration: m.duration } : {}),
       ...(m.replyTo ? {
         replyTo: {
           id: m.replyTo.id,
@@ -383,7 +397,11 @@ function createServer(options = {}) {
   }
   function snippetOf(m) {
     return (m.kind === 'text' ? (m.text || '')
-      : m.kind === 'image' ? '[image]' : '[voice message]')
+      : m.kind === 'image' ? '[image]'
+      : m.kind === 'video' ? '[video message]'
+      : m.kind === 'sticker' ? '[sticker]'
+      : m.kind === 'gif' ? '[GIF]'
+      : '[voice message]')
       .slice(0, MAX_SNIPPET_LEN);
   }
 
@@ -965,7 +983,7 @@ function createServer(options = {}) {
         id: msg.id, roomUid: ch.uid, fromSide: ch.side,
         fromDevice: msg.fromDevice, kind: msg.kind, text: msg.text,
         media: msg.media, mime: msg.mime, duration: msg.duration,
-        replyTo: msg.replyTo, ts: msg.ts,
+        replyTo: msg.replyTo, meta: msg.meta || null, ts: msg.ts,
       });
     }
 
@@ -1006,16 +1024,19 @@ function createServer(options = {}) {
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
       const buf = toBuffer(payload.data);
       if (!buf || buf.length === 0) return done({ ok: false, error: 'empty' });
-      if (buf.length > MAX_MEDIA_BYTES) return done({ ok: false, error: 'too_large' });
-      const mime = kind === 'image' ? detectImageType(buf) : detectAudioType(buf);
+      const cap = kind === 'video' ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES;
+      if (buf.length > cap) return done({ ok: false, error: 'too_large' });
+      const mime = kind === 'image' ? detectImageType(buf)
+        : kind === 'video' ? detectVideoType(buf) : detectAudioType(buf);
       if (!mime) return done({ ok: false, error: 'invalid_type' });
       let duration = null;
-      if (kind === 'voice') {
+      if (kind === 'voice' || kind === 'video') {
+        const maxSec = kind === 'video' ? MAX_VIDEO_SECONDS : MAX_VOICE_SECONDS;
         duration = Number(payload.duration);
-        if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_VOICE_SECONDS + 5) {
+        if (!Number.isFinite(duration) || duration <= 0 || duration > maxSec + 5) {
           return done({ ok: false, error: 'invalid_duration' });
         }
-        duration = Math.min(Math.round(duration), MAX_VOICE_SECONDS);
+        duration = Math.min(Math.round(duration), maxSec);
       }
       const { replyTo, error: replyError } = await resolveReply(ch, payload);
       if (replyError) return done({ ok: false, error: replyError });
@@ -1025,7 +1046,7 @@ function createServer(options = {}) {
       const msg = {
         id: crypto.randomUUID(), fromDevice: device.id,
         fromNickname: device.nickname, fromSlot: ch.side || null,
-        kind, media: buf, mime, duration, replyTo, ts: Date.now(),
+        kind, media: buf, mime, duration, replyTo, ts: Date.now(), meta: null,
       };
       if (ch.type === 'room') await storeRoom(ch, msg);
       else rememberLive(ch, msg);
@@ -1034,11 +1055,47 @@ function createServer(options = {}) {
         { filterBlocked: true });
       done({
         ok: true, id: msg.id, delivered,
+        ...(msg.meta ? { meta: msg.meta } : {}),
         ...(replyTo ? { replyTo: presentMessage(msg, device.id, ch.id).replyTo } : {}),
       });
     }
     socket.on('image', guard((p, d) => relayMedia('image', p, d)));
     socket.on('voice', guard((p, d) => relayMedia('voice', p, d)));
+    socket.on('video', guard((p, d) => relayMedia('video', p, d)));
+
+    /* ---- structured messages: sticker / GIF ----
+       Delivered on the 'message' event with their kind; persisted in
+       UID rooms (meta JSON), ephemeral in live chat. ---- */
+    async function sendStructured(msg, done, replyTo) {
+      const ch = channel();
+      if (ch.type === 'room') await storeRoom(ch, msg);
+      else rememberLive(ch, msg);
+      const delivered = await deliverToOthers('message',
+        (r) => presentMessage(msg, r.deviceHash, ch.id),
+        { filterBlocked: true });
+      done({
+        ok: true, id: msg.id, delivered,
+        ...(replyTo ? { replyTo: presentMessage(msg, msg.fromDevice, ch.id).replyTo } : {}),
+      });
+    }
+    socket.on('sticker', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      const kind = payload.kind === 'gif' ? 'gif' : 'sticker';
+      const stickerId = String(payload.stickerId || '');
+      const allowed = kind === 'gif' ? GIF_IDS : STICKER_IDS;
+      if (!allowed.has(stickerId)) return done({ ok: false, error: 'invalid_sticker' });
+      if (!takeToken(`${device.id}:msg`, 5, 400)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const { replyTo, error: replyError } = await resolveReply(ch, payload);
+      if (replyError) return done({ ok: false, error: replyError });
+      await sendStructured({
+        id: crypto.randomUUID(), fromDevice: device.id,
+        fromNickname: device.nickname, fromSlot: ch.side || null,
+        kind, replyTo, ts: Date.now(), meta: { stickerId },
+      }, done, replyTo);
+    }));
 
     socket.on('reaction', guard(async (payload, done) => {
       const { device, ch, error } = await channelGate(payload);

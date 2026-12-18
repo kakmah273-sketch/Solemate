@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=13" />
+  <link rel="stylesheet" href="/styles.css?v=15" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -239,6 +239,31 @@
           <button class="send-btn small" id="recordSendBtn" type="button">Send voice</button>
         </div>
 
+        <div class="video-panel hidden" id="videoPanel" aria-label="Record a video message">
+          <video id="videoPreview" playsinline muted aria-label="Camera preview"></video>
+          <div class="video-panel-row">
+            <span class="record-dot hidden" id="videoRecDot" aria-hidden="true"></span>
+            <span class="video-timer" id="videoTimer">0:00 / 1:00</span>
+            <span class="video-panel-hint" id="videoPanelHint">Video message — up to 60 seconds, max 8 MB.</span>
+          </div>
+          <div class="video-panel-actions">
+            <button class="plain-btn small" id="videoCancelBtn" type="button">Cancel</button>
+            <button class="plain-btn small hidden" id="videoRetakeBtn" type="button">Retake</button>
+            <button class="send-btn small" id="videoRecordBtn" type="button">● Record</button>
+            <button class="send-btn small hidden" id="videoStopBtn" type="button">Stop</button>
+            <button class="send-btn small hidden" id="videoSendBtn" type="button">Send video</button>
+          </div>
+        </div>
+
+        <div class="attach-sheet hidden" id="attachSheet" role="menu" aria-label="Send attachment">
+          <button type="button" class="attach-option" id="attachPhotoBtn"><span aria-hidden="true">🖼️</span>Photo</button>
+          <button type="button" class="attach-option" id="attachVideoBtn"><span aria-hidden="true">🎥</span>Video<small>Record · max 60s</small></button>
+          <button type="button" class="attach-option" id="attachGifBtn"><span aria-hidden="true">🎞️</span>GIF<small>Built-in animated set</small></button>
+          <button type="button" class="attach-option" id="attachStickerBtn"><span aria-hidden="true">💟</span>Sticker</button>
+        </div>
+        <div class="picker-panel hidden" id="stickerPanel" aria-label="Stickers"></div>
+        <div class="picker-panel hidden" id="emojiPanel" aria-label="Emoji"></div>
+
         <div class="reply-bar hidden" id="replyBar">
           <span class="reply-bar-text">
             <strong id="replyBarTitle">Replying</strong>
@@ -248,14 +273,15 @@
         </div>
 
         <form class="composer" id="composer">
-          <button class="icon-btn" id="attachBtn" type="button" title="Send an image" aria-label="Send an image">
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+          <button class="icon-btn attach-plus" id="attachBtn" type="button" title="Send photo, video, GIF or sticker" aria-label="Open attachment menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
           </button>
           <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
           <button class="icon-btn" id="voiceBtn" type="button" title="Send a voice message" aria-label="Record a voice message">
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
           </button>
           <span class="composer-pill">
+            <button class="emoji-btn" id="emojiBtn" type="button" title="Emoji" aria-label="Insert emoji" aria-expanded="false">😊</button>
             <textarea id="messageInput" rows="1" maxlength="1000" placeholder="Write a message…" autocomplete="off" enterkeyhint="send" aria-label="Write a message"></textarea>
           </span>
           <button class="send-btn" id="sendBtn" type="button" aria-label="Send message" title="Send">
@@ -362,6 +388,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=13"></script>
+  <script src="/app.js?v=15"></script>
 </body>
 </html>

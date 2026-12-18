@@ -1525,3 +1525,78 @@ body::before{
   .scene-star,.scene-rain,.scene-couple,.scene-umbrella,.scene-ripple,.scene-heart{animation:none}
   .scene-heart{opacity:.5}
 }
+
+/* Attachment sheet, sticker/GIF, emoji picker, formatting, video
+   message. Composer stays one clean row. */
+.attach-plus{font-size:22px}
+.composer-pill{display:flex;align-items:flex-end;gap:2px}
+.emoji-btn{background:none;border:0;font-size:20px;line-height:1;padding:8px 2px 10px 8px;cursor:pointer}
+.attach-sheet,.picker-panel{
+  margin:0 10px 8px;padding:12px;border-radius:16px;position:relative;z-index:4;
+  background:rgba(13,22,38,.94);border:1px solid rgba(41,182,232,.25);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+.attach-sheet{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.attach-sheet.hidden,.picker-panel.hidden{display:none}
+.attach-option{
+  display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 6px;
+  border-radius:14px;border:1px solid rgba(133,148,171,.22);
+  background:rgba(20,32,56,.9);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;
+}
+.attach-option span{font-size:26px}
+.attach-option small{font-weight:400;font-size:11px;color:#9fb3cc;text-align:center}
+.picker-title{margin:0 0 8px;font-size:13px;color:#9fb3cc}
+.picker-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.picker-item{
+  font-size:34px;padding:8px 2px;border:0;border-radius:12px;background:transparent;cursor:pointer;
+}
+.picker-item:hover{background:rgba(41,182,232,.14)}
+.picker-item.small{font-size:24px}
+.emoji-grid{grid-template-columns:repeat(6,1fr)}
+.msg.sticker-msg{background:transparent!important;border:0!important;box-shadow:none!important;padding:2px 4px}
+.sticker-art{font-size:84px;line-height:1.15;display:block;filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
+.gif-tag{font-size:10px;font-weight:800;letter-spacing:.08em;color:#7dd3f5}
+.gif-anim{animation:gifBounce 1.1s ease-in-out infinite;display:inline-block}
+.gif-hearts,.gif-in-love,.gif-rain-love{animation:gifPulse 1.2s ease-in-out infinite}
+.gif-laughing{animation:gifShake .5s ease-in-out infinite}
+.gif-dancing{animation:gifDance .8s ease-in-out infinite}
+.gif-waving{animation:gifWave 1s ease-in-out infinite;transform-origin:70% 80%}
+.gif-crying{animation:gifBob 1s ease-in-out infinite}
+.gif-celebrate{animation:gifSpin 1.6s ease-in-out infinite}
+.gif-sleepy{animation:gifBob 2.2s ease-in-out infinite}
+.gif-angry{animation:gifShake .35s ease-in-out infinite}
+@keyframes gifBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes gifPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@keyframes gifShake{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+@keyframes gifDance{0%,100%{transform:rotate(-8deg) translateY(0)}50%{transform:rotate(8deg) translateY(-7px)}}
+@keyframes gifWave{0%,100%{transform:rotate(0)}50%{transform:rotate(22deg)}}
+@keyframes gifBob{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
+@keyframes gifSpin{0%,100%{transform:rotate(0) scale(1)}50%{transform:rotate(14deg) scale(1.12)}}
+@media (prefers-reduced-motion:reduce){.gif-anim{animation:none}}
+.msg-body code{font-family:ui-monospace,Menlo,Consolas,monospace;background:rgba(0,0,0,.28);padding:1px 5px;border-radius:6px;font-size:.92em}
+.msg.video-msg{padding:5px;max-width:min(300px,80vw)}
+.msg.video-msg video{display:block;width:100%;max-height:380px;border-radius:13px;background:#000}
+.video-duration{display:inline-block;margin:5px 4px 2px;font-size:12px;font-weight:600;opacity:.9}
+.video-panel{
+  margin:0 10px 8px;padding:12px;border-radius:16px;position:relative;z-index:4;
+  background:rgba(13,22,38,.95);border:1px solid rgba(41,182,232,.3);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+.video-panel.hidden{display:none}
+#videoPreview{
+  display:block;width:100%;max-height:42dvh;aspect-ratio:4/3;object-fit:cover;
+  border-radius:13px;background:#000;
+}
+#videoPreview.mirrored{transform:scaleX(-1)}
+.video-panel-row{display:flex;align-items:center;gap:8px;margin-top:10px}
+.video-timer{font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-weight:700;font-size:13px;white-space:nowrap}
+.video-panel-hint{font-size:13px;color:#c3cede}
+.video-panel-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap}
+@media (max-width:640px){
+  .attach-sheet{grid-template-columns:repeat(4,1fr);gap:6px}
+  .attach-option{padding:11px 2px;font-size:13px}
+  .attach-option span{font-size:22px}
+  #videoPreview{max-height:38dvh}
+}
+.field-label{display:block;margin:12px 0;font-size:14px;color:#c3cede}
+.field-label input{width:100%;margin-top:6px;padding:12px;border-radius:12px;border:1px solid rgba(133,148,171,.35);background:rgba(20,32,56,.9);color:var(--ink);font:inherit}
