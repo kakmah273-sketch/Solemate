@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -145,13 +145,26 @@
             </div>
           </div>
           <div class="chat-actions">
+            <label class="consent-pill" id="consentPill" for="callConsentToggle"
+              title="Allow audio call — both of you must allow it before either can call">
+              <span class="switch">
+                <input type="checkbox" id="callConsentToggle" aria-label="Allow audio call" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+              <span class="consent-pill-label">Allow<span class="consent-pill-long"> audio call</span></span>
+              <span class="consent-dot" aria-hidden="true"></span>
+              <span class="consent-status" id="callConsentStatus">Call off</span>
+            </label>
             <button class="call-btn" id="callBtn" type="button" disabled
               title="Audio call — both of you must allow it first" aria-label="Start audio call">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.4 21 3 13.6 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
               <span>Call</span>
             </button>
-            <button class="next-btn hidden" id="nextBtn" type="button">Next</button>
-            <button class="report-btn" id="reportBtn" type="button">Report</button>
+            <button class="next-btn hidden" id="nextBtn" type="button" title="Next person">Next</button>
+            <button class="report-btn" id="reportBtn" type="button" title="Report" aria-label="Report">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>
+              <span class="report-label">Report</span>
+            </button>
           </div>
         </div>
 
@@ -160,17 +173,6 @@
           <strong id="uidBarText"></strong>
           <button class="plain-btn small" id="uidBarCopyBtn" type="button">Copy</button>
           <span class="panel-sub">Give this UID to your person — they enter the same UID to join this chat.</span>
-        </div>
-
-        <div class="consent-bar">
-          <label class="switch-label" for="callConsentToggle">
-            <span class="switch">
-              <input type="checkbox" id="callConsentToggle" />
-              <span class="switch-track" aria-hidden="true"></span>
-            </span>
-            Allow audio call
-          </label>
-          <span class="consent-status" id="callConsentStatus">Both of you must allow audio calls before either can call.</span>
         </div>
 
         <div class="call-bar hidden" id="callBar" role="status">
@@ -308,6 +310,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

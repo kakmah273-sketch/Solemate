@@ -746,10 +746,19 @@ function updateConsentUI() {
   const both = myConsent && peerConsent;
   $('callBtn').disabled = !both || callState !== 'idle' || !inChat ||
     Boolean(currentConv && currentConv.blocked);
-  $('callConsentStatus').textContent = both ? STR.consentBoth
-    : myConsent ? STR.consentYou
-    : peerConsent ? STR.consentPeer
-    : STR.consentNone;
+  const status = $('callConsentStatus');
+  status.textContent = both ? 'Call ready'
+    : myConsent ? 'Waiting…'
+    : peerConsent ? 'Partner on'
+    : 'Call off';
+  const pill = $('consentPill');
+  if (pill) {
+    pill.dataset.state = both ? 'both' : myConsent ? 'you' : peerConsent ? 'peer' : 'off';
+    pill.title = both ? STR.consentBoth
+      : myConsent ? STR.consentYou
+      : peerConsent ? STR.consentPeer
+      : STR.consentNone;
+  }
 }
 function showCallBar(text, actions) {
   $('callBarText').textContent = text;

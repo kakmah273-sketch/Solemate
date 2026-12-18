@@ -200,6 +200,7 @@ button:focus-visible,input:focus-visible{
   font-variant-numeric:tabular-nums;letter-spacing:.06em;
 }
 .report-btn{
+  display:inline-flex;align-items:center;gap:6px;
   background:none;border:1px solid var(--line-strong);color:var(--muted);
   border-radius:8px;padding:8px 15px;font-size:.88rem;font-weight:600;
   transition:color .15s ease,border-color .15s ease;
@@ -356,12 +357,18 @@ button:focus-visible,input:focus-visible{
 .call-btn:not(:disabled){color:var(--accent);border-color:var(--accent)}
 .call-btn:not(:disabled):hover{background:var(--accent-soft)}
 .call-btn:disabled{opacity:.5;cursor:not-allowed}
-.consent-bar{
-  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
-  padding:11px 18px;border-bottom:1px solid var(--line);background:var(--bg-panel);
+/* Compact consent pill sits in the chat header, next to Call.
+   One tidy row: tiny switch + label + status dot + micro status. */
+.consent-pill{
+  display:inline-flex;align-items:center;gap:7px;flex:none;cursor:pointer;
+  border:1px solid var(--line-strong);border-radius:999px;
+  padding:5px 11px 5px 7px;background:var(--bg-panel);
+  font-weight:700;font-size:.84rem;white-space:nowrap;
+  transition:border-color .15s ease,background .15s ease;
 }
-.switch-label{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:.93rem;cursor:pointer}
-.switch{position:relative;display:inline-block;width:44px;height:25px;flex:none}
+.consent-pill[data-state="both"]{border-color:var(--accent);background:var(--accent-soft)}
+.consent-pill[data-state="peer"]{border-color:var(--ok)}
+.switch{position:relative;display:inline-block;width:36px;height:21px;flex:none}
 .switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
 .switch-track{
   position:absolute;inset:0;border-radius:999px;
@@ -369,13 +376,21 @@ button:focus-visible,input:focus-visible{
   transition:background .15s ease,border-color .15s ease;
 }
 .switch-track::after{
-  content:"";position:absolute;top:2px;left:3px;width:19px;height:19px;border-radius:50%;
+  content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
   background:var(--muted);transition:left .15s ease,background .15s ease;
 }
 .switch input:checked + .switch-track{background:var(--accent-soft);border-color:var(--accent)}
-.switch input:checked + .switch-track::after{left:20px;background:var(--accent)}
+.switch input:checked + .switch-track::after{left:17px;background:var(--accent)}
 .switch input:focus-visible + .switch-track{outline:2px solid var(--accent);outline-offset:2px}
-.consent-status{color:var(--muted);font-size:.87rem}
+.consent-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#54657d}
+.consent-pill[data-state="you"] .consent-dot{background:var(--accent)}
+.consent-pill[data-state="peer"] .consent-dot{background:var(--ok)}
+.consent-pill[data-state="both"] .consent-dot{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18)}
+.consent-status{
+  color:var(--muted);font-family:var(--font-mono);font-size:.62rem;font-weight:600;
+  letter-spacing:.09em;text-transform:uppercase;white-space:nowrap;
+}
+.consent-pill[data-state="both"] .consent-status{color:var(--accent)}
 
 /* Call bar (incoming / outgoing / in call) */
 .call-bar{
@@ -694,22 +709,36 @@ img{max-width:100%}
   #screen-chat{padding:0}
   .chat-shell{margin:0;height:calc(100dvh - 54px);min-height:0;
     border-left:0;border-right:0;border-bottom:0;border-radius:0}
-  .chat-head{padding:9px 12px;gap:8px}
-  .peer{gap:9px}
-  .avatar{width:37px;height:37px;font-size:.95rem}
-  .peer-meta strong{font-size:.97rem}
-  .back-btn{width:44px;height:44px;padding:0;font-size:1.05rem}
-  .chat-actions{gap:7px}
+  /* Header: ONE tidy row, nothing stacks or wraps.
+     back · avatar+name (truncates) · Allow pill · Call · Next · Report */
+  .chat-head{padding:8px;gap:6px;flex-wrap:nowrap}
+  .peer{gap:7px;flex:1 1 auto;min-width:0}
+  .avatar{display:none}
+  .peer-meta{min-width:0}
+  .peer-meta strong{font-size:.94rem}
+  .peer-meta small{font-size:.58rem;letter-spacing:.1em;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .back-btn{width:38px;height:44px;padding:0;font-size:1.05rem;flex:none}
+  .chat-actions{gap:4px;flex:none}
+  .consent-pill{min-height:44px;padding:4px 8px 4px 5px;gap:4px;font-size:.8rem}
+  .consent-pill .switch{width:34px;height:20px}
+  .consent-pill .switch-track::after{width:14px;height:14px}
+  .consent-pill .switch input:checked + .switch-track::after{left:16px}
+  .consent-pill-long{display:none}
+  .consent-status{display:none}
   .call-btn,.report-btn,.next-btn{min-height:44px}
-  .call-btn{padding:8px 12px}
-  .report-btn{padding:8px 13px;font-size:.9rem}
-  .next-btn{padding:8px 17px}
-  .uid-bar{padding:9px 12px;gap:8px}
-  .uid-bar .panel-sub{flex-basis:100%;font-size:.83rem;line-height:1.5}
-  .uid-bar .plain-btn.small{min-height:44px;padding:8px 16px}
-  .consent-bar{padding:8px 12px;gap:6px 12px}
-  .switch-label{min-height:44px;font-size:.94rem}
-  .consent-status{flex-basis:100%;font-size:.84rem;line-height:1.5}
+  .call-btn{padding:0;width:40px;justify-content:center}
+  .call-btn span{display:none}
+  .report-btn{padding:0;width:38px;justify-content:center}
+  .report-label{display:none}
+  .next-btn{padding:8px 9px;font-size:.82rem}
+  /* UID bar: one slim row, helper text hidden on phones */
+  .uid-bar{padding:7px 12px;gap:8px;flex-wrap:nowrap}
+  .uid-bar .micro{flex:none}
+  .uid-bar strong{min-width:0;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;font-size:.92rem}
+  .uid-bar .panel-sub{display:none}
+  .uid-bar .plain-btn.small{min-height:40px;padding:6px 13px;flex:none}
   .call-bar{padding:11px 12px}
   .call-bar-actions{flex-wrap:wrap}
   .call-accept,.call-decline,.call-end{min-height:46px;padding:10px 18px}
