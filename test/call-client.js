@@ -33,8 +33,8 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=11') && html.includes('styles.css?v=11'),
-  'cache version bumped to v11');
+assert(html.includes('app.js?v=12') && html.includes('styles.css?v=12'),
+  'cache version bumped to v12');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -70,5 +70,12 @@ assert(css.includes('.swipe-reply-icon'), 'reply icon reveals during swipe');
 assert(app.includes('room_member_joined'), 'group join events handled');
 assert(app.includes('Audio calls work in 2-person chats.'), 'group call explanation present');
 assert(app.includes('msg-sender') || css.includes('.msg-sender'), 'group sender name label');
+assert(!app.includes('msg-action-btn') && !css.includes('msg-action-btn'),
+  'no always-visible emoji/react button beside message bubbles');
+assert(!app.includes("textContent = '😊'"), 'no automatic emoji beside every message');
+assert(app.includes('openMsgMenu(id, bubble)') && app.includes('REACTION_EMOJIS'),
+  'reactions still available via tap/long-press message menu');
+assert(app.includes('reaction-badge') && css.includes('.reaction-badge'),
+  'actual reactions still show as small badge on bubble corner');
 console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');

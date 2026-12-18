@@ -392,17 +392,10 @@ function wrapMessage(bubble, { id, side, snippet, reactions, ts, senderName, sen
   swipeIcon.setAttribute('aria-hidden', 'true');
   swipeIcon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M10 9V5L3 12l7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg>';
   wrap.appendChild(swipeIcon);
-  const actionBtn = document.createElement('button');
-  actionBtn.type = 'button';
-  actionBtn.className = 'msg-action-btn';
-  actionBtn.textContent = '😊';
-  actionBtn.title = 'React or reply';
-  actionBtn.setAttribute('aria-label', 'React or reply to this message');
-  actionBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openMsgMenu(id, bubble);
-  });
-  wrap.append(bubble, actionBtn);
+  // No always-visible emoji/react button beside bubbles (owner request):
+  // reactions/reply live in the tap / long-press message menu, and
+  // swipe-right replies. Actual reactions show as a corner badge.
+  wrap.append(bubble);
   box.appendChild(wrap);
   msgRegistry.set(id, {
     wrap, bubble, side,
