@@ -760,7 +760,7 @@ img{max-width:100%}
   .composer{gap:7px;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
   .composer input{height:48px;font-size:16px;padding:10px 13px}
   .icon-btn{width:48px;height:48px}
-  .composer .send-btn{height:48px;padding:0 17px;font-size:.97rem}
+  #sendBtn{height:48px;padding:0 17px;font-size:.97rem}
   .msg-menu{width:min(302px,calc(100vw - 24px));min-width:0}
   .msg-menu-reactions button{padding:8px 6px;font-size:1.38rem}
   .msg-menu-reply{min-height:46px}
@@ -789,3 +789,263 @@ img{max-width:100%}
   .row{min-height:54px}
   .row-actions .plain-btn.small,.row-actions .accept-btn{min-height:44px}
 }
+
+/* ============================================================
+   Messenger-style redesign (owner request 2026-12-18): clean,
+   familiar chat feel on any phone — round bubbles, blue own
+   messages, grey partner messages, pill composer, decluttered
+   header. Dark theme kept. Not a copy: Soulmate name, UID
+   model and Allow-call pill stay.
+   ============================================================ */
+:root{
+  --bg:#000000;
+  --bg-panel:#161617;
+  --surface:#242526;
+  --surface-2:#3a3b3c;
+  --ink:#e4e6eb;
+  --ink-soft:#d8dadf;
+  --muted:#b0b3b8;
+  --line:rgba(255,255,255,.09);
+  --line-strong:rgba(255,255,255,.16);
+  --accent:#0084ff;
+  --accent-strong:#0084ff;
+  --accent-ink:#ffffff;
+  --accent-soft:rgba(0,132,255,.16);
+  --ok:#31a24c;
+  --radius:18px;
+}
+body{background:var(--bg)}
+.eyebrow,.micro{color:var(--muted);letter-spacing:.1em}
+
+/* Top bar — flat, like a chat app header */
+.topbar{background:#000;border-bottom:1px solid var(--line);padding:10px clamp(14px,4vw,28px)}
+.brand-mark svg rect{fill:#242526;stroke:none}
+.brand-mark svg path{fill:var(--accent)}
+.brand-tag{border:0;background:var(--surface);border-radius:999px;color:var(--muted)}
+.online{background:var(--surface);border:0;border-radius:999px;
+  font-family:var(--font);font-size:.82rem;letter-spacing:0;text-transform:none;
+  padding:7px 13px;color:var(--muted)}
+.online .dot{background:var(--ok)}
+
+/* Homepage — airy, big rounded cards, clear hierarchy */
+.hero{background:transparent;border:0;border-radius:0;overflow:visible}
+.hero .eyebrow::after{display:none}
+.hero h1{font-size:clamp(2.6rem,10vw,4rem)}
+.hero-sub{color:var(--muted)}
+.option-card{background:var(--surface);border:0;border-radius:20px;padding:24px}
+.option-card .micro{color:var(--accent)}
+.start-btn{background:var(--accent);border:0;border-radius:999px;color:#fff;
+  padding:15px 36px;font-weight:700}
+.start-btn:hover{background:#1a90ff;border-color:transparent}
+.plain-btn{background:var(--surface-2);border:0;border-radius:999px;color:var(--ink)}
+.plain-btn:hover{color:#fff;background:#4e4f50}
+.search-row input,.field input{background:var(--surface-2);border:0;border-radius:999px;
+  padding:0 18px;color:var(--ink)}
+.search-row input:focus,.field input:focus{box-shadow:0 0 0 2px var(--accent)}
+.search-row input::placeholder{color:var(--muted)}
+.send-btn{background:var(--accent);border:0;border-radius:999px;color:#fff}
+.send-btn:hover{background:#1a90ff}
+.uid-generated{color:#2d88ff}
+.uid-generated-box{background:var(--bg-panel);border:1px solid var(--accent);border-radius:16px}
+.status-strip{background:transparent;border:0;gap:10px;margin-top:18px}
+.status-cell{background:var(--surface);border:0;border-radius:14px;padding:12px 16px}
+.status-cell:first-child{border-left:0}
+.status-cell .v{font-family:var(--font);letter-spacing:0}
+.link-btn{color:#2d88ff}
+.recent-uids{border-top:1px solid var(--line)}
+.row{border-top:1px solid var(--line)}
+button.row:hover{background:var(--surface);border-radius:12px}
+.unread-badge{background:var(--accent);color:#fff}
+.presence.on{background:var(--ok)}
+
+/* Waiting */
+.search-wrap{background:var(--surface);border:0;border-radius:24px}
+.spinner{border-color:var(--surface-2);border-top-color:var(--accent)}
+.search-stats{background:var(--bg-panel);border:0;border-radius:999px;
+  font-family:var(--font);letter-spacing:0;text-transform:none;font-size:.9rem}
+
+/* Chat shell + Messenger header */
+.chat-shell{background:#000;border:1px solid var(--line);border-radius:20px}
+.chat-head{background:#000;border-bottom:1px solid var(--line);
+  padding:8px 10px;box-shadow:0 1px 8px rgba(0,0,0,.45);position:relative;z-index:5}
+.back-btn{background:transparent;border:0;border-radius:50%;color:var(--accent);
+  width:40px;height:40px;padding:0;display:grid;place-items:center}
+.back-btn:hover{background:var(--surface);color:var(--accent)}
+.avatar-wrap{position:relative;flex:none;display:inline-flex}
+.avatar{width:40px;height:40px;border-radius:50%;border:0;color:#fff;
+  background:linear-gradient(135deg,#0084ff,#a033ff);font-family:var(--font)}
+.avatar-dot{position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;
+  background:var(--ok);border:2px solid #000}
+.peer-meta strong{font-size:.97rem;font-weight:600}
+.peer-meta small{color:var(--muted);font-family:var(--font);font-size:.78rem;
+  letter-spacing:0;text-transform:none;font-weight:400}
+.consent-pill{background:var(--surface);border:1px solid var(--line-strong)}
+.consent-pill[data-state="both"]{background:var(--accent-soft);border-color:var(--accent)}
+.switch-track{background:#4e4f50;border:0}
+.switch input:checked + .switch-track{background:var(--accent)}
+.switch-track::after{background:#fff}
+.switch input:checked + .switch-track::after{background:#fff}
+.consent-status{font-family:var(--font);letter-spacing:0;text-transform:none;font-size:.74rem}
+.call-btn{background:transparent;border:0;border-radius:50%;color:var(--accent);
+  width:42px;height:42px;padding:0;justify-content:center}
+.call-btn span{display:none}
+.call-btn:not(:disabled){color:var(--accent);border-color:transparent}
+.call-btn:not(:disabled):hover{background:var(--surface)}
+.call-btn:disabled{color:#65676b;opacity:1}
+.overflow-wrap{position:relative;flex:none;display:inline-flex}
+.overflow-btn{background:transparent;border:0;border-radius:50%;color:var(--accent);
+  width:42px;height:42px;padding:0;display:grid;place-items:center}
+.overflow-btn:hover{background:var(--surface)}
+.overflow-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:30;
+  min-width:190px;background:var(--surface);border:1px solid var(--line);
+  border-radius:14px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.6);
+  display:flex;flex-direction:column}
+.overflow-item{background:transparent;border:0;border-radius:9px;color:var(--ink);
+  text-align:left;padding:12px 14px;font-size:.95rem;font-weight:600;min-height:44px}
+.overflow-item:hover{background:var(--surface-2)}
+.overflow-item.danger{color:#f02849}
+.uid-bar{background:var(--bg-panel);border-bottom:1px solid var(--line)}
+.uid-bar strong{color:#2d88ff;font-family:var(--font)}
+.call-bar{background:var(--surface);border-bottom:1px solid var(--line)}
+.call-accept{background:var(--ok);color:#fff;border-radius:999px}
+.call-decline,.call-end{background:#f02849;color:#fff;border-radius:999px}
+.blocked-bar{background:rgba(240,40,73,.14)}
+
+/* Messages — Messenger bubbles */
+.messages{background:#000;gap:2px;padding:18px 14px}
+.msg{border-radius:18px;padding:8px 13px;font-size:.97rem;line-height:1.45}
+.msg.me{background:var(--accent);color:#fff}
+.msg.peer{background:var(--surface-2);border:0;color:var(--ink)}
+.msg-wrap{margin-top:10px;max-width:78%}
+.msg-wrap.group-prev{margin-top:2px}
+.msg-wrap.me.group-prev .msg{border-top-right-radius:4px}
+.msg-wrap.me.group-next .msg{border-bottom-right-radius:4px}
+.msg-wrap.peer{margin-left:34px}
+.msg-wrap.peer.group-prev .msg{border-top-left-radius:4px}
+.msg-wrap.peer.group-next .msg{border-bottom-left-radius:4px}
+.msg-avatar{position:absolute;left:-34px;bottom:0;width:26px;height:26px;border-radius:50%;
+  display:grid;place-items:center;color:#fff;font-size:.72rem;font-weight:700;
+  background:linear-gradient(135deg,#0084ff,#a033ff);opacity:0;pointer-events:none}
+.msg-wrap.peer.group-end .msg-avatar{opacity:1}
+.msg.system{color:var(--muted);font-family:var(--font);font-size:.8rem;
+  letter-spacing:0;text-transform:none}
+.time-divider{align-self:center;color:var(--muted);font-size:.76rem;font-weight:600;
+  margin:14px 0 6px;text-align:center}
+.msg-quote{border-left:0;border-radius:12px;background:rgba(255,255,255,.1)}
+.msg.me .msg-quote{background:rgba(0,0,0,.2);border-left-color:transparent}
+.reaction-badge{background:var(--surface);border:1px solid var(--line-strong);
+  box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.reaction-badge .reaction-count{color:var(--muted)}
+.seen-label{display:flex;align-items:center;gap:5px;color:var(--muted);
+  font-family:var(--font);font-size:.72rem;letter-spacing:0;text-transform:none;
+  margin-top:4px;padding-right:2px}
+.seen-avatar{width:15px;height:15px;border-radius:50%;display:grid;place-items:center;
+  color:#fff;font-size:.55rem;font-weight:700;
+  background:linear-gradient(135deg,#0084ff,#a033ff)}
+.msg-action-btn{background:var(--surface);border:0;color:var(--muted)}
+.msg-menu{background:var(--surface);border:1px solid var(--line);border-radius:18px}
+.msg-menu-reply{border-top:1px solid var(--line)}
+.msg-menu-reply:hover{color:#2d88ff}
+.msg.image-msg{padding:0;background:transparent;border:0;overflow:hidden}
+.msg.image-msg.me{background:transparent;border:0}
+.msg.image-msg img{border-radius:18px}
+.msg.image-msg .msg-quote{margin:0 0 5px}
+.voice-play{background:#fff;color:var(--accent)}
+.msg.voice-msg.peer .voice-play{background:#fff;color:#242526}
+.voice-track{background:rgba(255,255,255,.28)}
+
+/* Typing — three animated dots in a peer bubble */
+.typing{display:flex;align-items:flex-end;gap:8px;padding:4px 14px 10px;
+  background:#000;font-family:var(--font)}
+.typing[hidden]{display:none}
+.typing-avatar{width:26px;height:26px;border-radius:50%;flex:none;
+  display:grid;place-items:center;color:#fff;font-size:.72rem;font-weight:700;
+  background:linear-gradient(135deg,#0084ff,#a033ff)}
+.typing-bubble{display:inline-flex;gap:4px;align-items:center;
+  background:var(--surface-2);border-radius:18px;padding:12px 14px}
+.typing-bubble span{width:7px;height:7px;border-radius:50%;background:#bcc0c4;
+  animation:typingBounce 1.2s infinite}
+.typing-bubble span:nth-child(2){animation-delay:.15s}
+.typing-bubble span:nth-child(3){animation-delay:.3s}
+@keyframes typingBounce{0%,60%,100%{transform:translateY(0);opacity:.5}
+  30%{transform:translateY(-4px);opacity:1}}
+
+/* Composer — Messenger pill */
+.composer{background:#000;border-top:1px solid var(--line);gap:4px;
+  padding:8px 8px calc(8px + env(safe-area-inset-bottom));align-items:flex-end}
+.icon-btn{background:transparent;border:0;border-radius:50%;color:var(--accent);
+  width:40px;height:40px}
+.icon-btn:hover{background:var(--surface);color:var(--accent)}
+.composer-pill{flex:1;min-width:0;display:flex;background:var(--surface-2);
+  border-radius:20px;padding:2px 6px}
+.composer textarea{flex:1;min-width:0;border:0;background:transparent;resize:none;
+  color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.4;
+  padding:8px 10px;max-height:120px;outline:none}
+.composer textarea::placeholder{color:var(--muted)}
+#sendBtn{background:transparent;border:0;border-radius:50%;
+  color:var(--accent);width:40px;height:40px;padding:0;flex:none;
+  display:grid;place-items:center;opacity:.35;transition:opacity .15s ease,transform .15s ease}
+#sendBtn:hover{background:var(--surface)}
+#sendBtn.has-text{opacity:1}
+#sendBtn:active{transform:scale(.92)}
+#sendBtn:disabled{opacity:.25}
+.attach-bar,.reply-bar{background:var(--surface);border-top:1px solid var(--line)}
+.reply-bar{border-left:3px solid var(--accent)}
+.attach-bar img{border-radius:12px;border:0}
+.send-btn.small{border-radius:999px;padding:9px 18px}
+
+/* Restricted / Help / modals / toast — same rounded clean style */
+.restricted-card{background:var(--surface);border:0;border-top:0;border-radius:24px}
+.restricted-badge{background:rgba(240,40,73,.16);color:#f02849;border:0;border-radius:999px;
+  font-family:var(--font);letter-spacing:0;text-transform:none;font-weight:700}
+.help-panel{background:#000;border:1px solid var(--line);border-radius:20px}
+.help-head{background:var(--surface);border-bottom:1px solid var(--line)}
+.help-composer,.help-panel .composer{background:#000}
+.modal-backdrop,.warning-alert{background:rgba(0,0,0,.72)}
+.modal{background:var(--surface);border:0;border-radius:22px}
+.safety-list li::before{background:var(--accent);border-radius:50%}
+.report-reasons button{background:var(--surface-2);border:0;border-radius:14px}
+.report-reasons button:hover{color:#f02849}
+.toast{background:var(--surface-2);border:0;border-radius:999px;color:var(--ink)}
+.warning-card{background:var(--surface);border:0;border-radius:22px}
+.warning-card h2{color:#f02849}
+.warning-card .start-btn{background:#f02849;border:0;color:#fff}
+.warning-card .start-btn:hover{background:#ff3355}
+
+/* Phones: declutter — no technical micro-labels, one-row header */
+@media (max-width:640px){
+  .hero{margin-top:8px}
+  .hero-main{padding:18px 4px 8px}
+  .hero .eyebrow{display:none}
+  .hero h1{font-size:2.5rem}
+  .hero-sub{margin:10px 0 18px;font-size:1rem}
+  .option-card{padding:20px 18px;margin-top:14px}
+  .option-card .micro{display:none}
+  .status-strip{display:none}
+  .search-row input{height:52px;border-radius:999px}
+  .search-row .send-btn{height:52px}
+  #screen-chat{padding:0}
+  .chat-shell{border:0;border-radius:0;height:calc(100dvh - 54px)}
+  .chat-head{padding:6px 8px;gap:4px}
+  .peer{gap:8px}
+  .avatar{display:grid;width:36px;height:36px;font-size:.92rem}
+  .avatar-dot{width:11px;height:11px}
+  .back-btn{width:36px;height:44px}
+  .consent-pill{min-height:40px}
+  .call-btn{width:38px;height:44px}
+  .overflow-btn{width:38px;height:44px}
+  .messages{padding:14px 10px}
+  .msg{max-width:100%}
+  .msg-wrap{max-width:80%}
+  .composer{gap:2px;padding:7px 6px calc(7px + env(safe-area-inset-bottom))}
+  .icon-btn{width:40px;height:44px}
+  #sendBtn{width:40px;height:44px}
+  .typing{padding:4px 10px 8px}
+  .search-wrap{border-radius:24px}
+}
+
+/* Help Center composer: pill input + pill Send (text button) */
+.help-panel .composer input{flex:1;min-width:0;height:44px;border:0;border-radius:999px;
+  background:var(--surface-2);color:var(--ink);padding:0 17px;font-size:16px;outline:none}
+.help-panel .composer input:focus{box-shadow:0 0 0 2px var(--accent)}
+.help-panel .composer .send-btn{height:44px;padding:0 20px;flex:none}

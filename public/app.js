@@ -68,6 +68,7 @@ let menuTargetId = null;
 let myLatestMsgId = null;
 let lastPeerMsgId = null;
 let lastSeenSentId = null;
+let lastDividerTs = 0;
 
 function showScreen(name) {
   for (const s of ['home', 'waiting', 'chat', 'restricted']) {
@@ -307,11 +308,28 @@ function addMessage(text, kind, opts = {}) {
   bubble.appendChild(body);
   return wrapMessage(bubble, { ...opts, side: kind, snippet: text });
 }
-function wrapMessage(bubble, { id, side, snippet, reactions }) {
+function wrapMessage(bubble, { id, side, snippet, reactions, ts }) {
   const box = $('messages');
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + side;
   wrap.dataset.messageId = id;
+  wrap.dataset.side = side;
+  const msgTs = ts || Date.now();
+  wrap.dataset.ts = msgTs;
+  if (msgTs - lastDividerTs > 15 * 60 * 1000) {
+    lastDividerTs = msgTs;
+    const divider = document.createElement('div');
+    divider.className = 'time-divider';
+    divider.textContent = fmtTime(msgTs);
+    box.appendChild(divider);
+  }
+  if (side === 'peer') {
+    const mini = document.createElement('span');
+    mini.className = 'msg-avatar';
+    mini.setAttribute('aria-hidden', 'true');
+    mini.textContent = ([...(currentConv ? currentConv.peerName : 'S')][0] || 'S').toUpperCase();
+    wrap.appendChild(mini);
+  }
   const actionBtn = document.createElement('button');
   actionBtn.type = 'button';
   actionBtn.className = 'msg-action-btn';
@@ -331,6 +349,7 @@ function wrapMessage(bubble, { id, side, snippet, reactions }) {
     reactions: reactions || { me: null, peer: null },
   });
   attachMsgGestures(wrap, bubble, id);
+  refreshGrouping();
   renderReactions(id);
   if (side === 'me') {
     myLatestMsgId = id;
@@ -341,6 +360,21 @@ function wrapMessage(bubble, { id, side, snippet, reactions }) {
   }
   box.scrollTop = box.scrollHeight;
   return wrap;
+}
+/* Messenger-style grouping: consecutive messages from the same
+   person sit tight together with squared inner corners; the peer
+   mini-avatar shows beside the last bubble of a group. */
+function refreshGrouping() {
+  const wraps = [...document.querySelectorAll('#messages .msg-wrap')];
+  wraps.forEach((w, i) => {
+    const prev = wraps[i - 1];
+    const next = wraps[i + 1];
+    const near = (a, b) => a && b && a.dataset.side === b.dataset.side &&
+      Math.abs(Number(a.dataset.ts) - Number(b.dataset.ts)) < 5 * 60 * 1000;
+    w.classList.toggle('group-prev', near(prev, w));
+    w.classList.toggle('group-next', near(w, next));
+    w.classList.toggle('group-end', !near(w, next));
+  });
 }
 function attachMsgGestures(wrap, bubble, id) {
   let pressTimer = null;
@@ -471,7 +505,12 @@ function showSeen(messageId) {
   clearSeenLabel();
   const label = document.createElement('div');
   label.className = 'seen-label';
-  label.textContent = 'Seen';
+  label.title = 'Seen';
+  const seenAvatar = document.createElement('span');
+  seenAvatar.className = 'seen-avatar';
+  seenAvatar.textContent =
+    ([...(currentConv ? currentConv.peerName : 'S')][0] || 'S').toUpperCase();
+  label.append(seenAvatar, document.createTextNode('Seen'));
   entry.wrap.appendChild(label);
   const box = $('messages');
   box.scrollTop = box.scrollHeight;
@@ -490,13 +529,14 @@ function resetInteractions() {
   myLatestMsgId = null;
   lastPeerMsgId = null;
   lastSeenSentId = null;
+  lastDividerTs = 0;
   clearReplyTarget();
   closeMsgMenu();
 }
 
 function renderHistoryMessage(m) {
   const side = m.mine ? 'me' : 'peer';
-  const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions };
+  const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions, ts: m.ts };
   if (m.kind === 'image' && m.data) {
     const url = URL.createObjectURL(new Blob([m.data], { type: m.mime || 'image/jpeg' }));
     addImageMessage(url, side, opts);
@@ -528,9 +568,12 @@ function enterChat(res) {
   $('peerAvatar').textContent =
     ([...currentConv.peerName][0] || 'S').toUpperCase();
   $('peerStatus').textContent = res.mode === 'live'
-    ? 'Live · connected'
+    ? 'Active now'
     : !currentConv.peerJoined ? STR.waitingPartner
-    : res.peerOnline ? 'Online' : 'Offline — messages are saved';
+    : res.peerOnline ? 'Active now' : 'Offline — messages are saved';
+  $('peerOnlineDot').classList.toggle('hidden',
+    !(res.mode === 'live' || res.peerOnline));
+  $('typingAvatar').textContent = $('peerAvatar').textContent;
   $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
   $('uidBar').classList.toggle('hidden', res.mode !== 'room');
   if (res.mode === 'room') $('uidBarText').textContent = res.uid;
@@ -949,6 +992,7 @@ function ensureSocket() {
     teardownCall(false);
     addMessage(STR.partnerLeft + ' Tap Next to meet someone new, or go back.', 'system');
     $('peerStatus').textContent = 'Disconnected';
+    $('peerOnlineDot').classList.add('hidden');
     currentConv.blocked = true; // composer off until Next / back
     updateBlockedBar();
     $('blockedBar').classList.add('hidden');
@@ -961,7 +1005,9 @@ function ensureSocket() {
       $('peerName').textContent = data.peerNickname;
       $('peerAvatar').textContent = ([...data.peerNickname][0] || 'S').toUpperCase();
     }
-    $('peerStatus').textContent = 'Online';
+    $('peerStatus').textContent = 'Active now';
+    $('peerOnlineDot').classList.remove('hidden');
+    $('typingAvatar').textContent = $('peerAvatar').textContent;
     addMessage(STR.partnerJoined, 'system');
   });
   socket.on('room_reset', ({ channelId } = {}) => {
@@ -994,21 +1040,21 @@ function ensureSocket() {
       return;
     }
     $('typingRow').hidden = true;
-    addMessage(msg.text, 'peer', { id: msg.id, replyTo: msg.replyTo });
+    addMessage(msg.text, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts });
 
   });
   socket.on('image', (msg) => {
     if (!inThisChat(msg) || !msg.data) return;
     $('typingRow').hidden = true;
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'image/jpeg' }));
-    addImageMessage(url, 'peer', { id: msg.id, replyTo: msg.replyTo });
+    addImageMessage(url, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts });
 
   });
   socket.on('voice', (msg) => {
     if (!inThisChat(msg) || !msg.data) return;
     $('typingRow').hidden = true;
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'audio/webm' }));
-    addVoiceMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo });
+    addVoiceMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts });
 
   });
   socket.on('reaction', (event) => {
@@ -1025,7 +1071,7 @@ function ensureSocket() {
   socket.on('typing', (event) => {
     if (!inThisChat(event)) return;
     $('typingRow').hidden = !event.isTyping;
-    $('typingRow').textContent = `${currentConv.peerName} is typing…`;
+    $('typingRow').setAttribute('aria-label', `${currentConv.peerName} is typing`);
     clearTimeout(peerTypingTimer);
     if (event.isTyping) {
       peerTypingTimer = setTimeout(() => { $('typingRow').hidden = true; }, 3500);
@@ -1124,7 +1170,21 @@ function init() {
   $('uidBarCopyBtn').addEventListener('click', () => {
     if (currentConv && currentConv.uid) copyText(currentConv.uid);
   });
-  $('nextBtn').addEventListener('click', nextLiveChat);
+  $('nextBtn').addEventListener('click', () => { closeOverflowMenu(); nextLiveChat(); });
+  function closeOverflowMenu() {
+    $('overflowMenu').classList.add('hidden');
+    $('overflowBtn').setAttribute('aria-expanded', 'false');
+  }
+  $('overflowBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const menu = $('overflowMenu');
+    const opening = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !opening);
+    $('overflowBtn').setAttribute('aria-expanded', String(opening));
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.overflow-wrap')) closeOverflowMenu();
+  });
   renderRecentUids();
 
   $('backBtn').addEventListener('click', backHome);
@@ -1137,6 +1197,8 @@ function init() {
     const text = input.value.trim();
     if (!text || !socket || !currentConv) return;
     input.value = '';
+    input.style.height = 'auto';
+    $('sendBtn').classList.remove('has-text');
     socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
     socket.emit('message',
       { channelId: currentConv.channelId, text, ...replyPayload() }, (res) => {
@@ -1156,8 +1218,15 @@ function init() {
   }
   $('sendBtn').addEventListener('click', sendChatMessage);
   $('messageInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); sendChatMessage(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
   });
+  function syncComposer() {
+    const input = $('messageInput');
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+    $('sendBtn').classList.toggle('has-text', input.value.trim().length > 0);
+  }
+  $('messageInput').addEventListener('input', syncComposer);
   $('composer').addEventListener('submit', (e) => { e.preventDefault(); sendChatMessage(); });
   $('messageInput').addEventListener('input', () => {
     if (!socket || !currentConv) return;
@@ -1269,7 +1338,7 @@ function init() {
   $('safetyModal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
   });
-  $('reportBtn').addEventListener('click', () => $('reportModal').classList.remove('hidden'));
+  $('reportBtn').addEventListener('click', () => { $('overflowMenu').classList.add('hidden'); $('reportModal').classList.remove('hidden'); });
   $('closeReport').addEventListener('click', () => $('reportModal').classList.add('hidden'));
   $('reportModal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
