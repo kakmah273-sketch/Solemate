@@ -124,12 +124,12 @@
 <div class="wrap">
   <p class="eyebrow">Security Dashboard</p>
   <h1>Soulmate — Moderation</h1>
-  <p class="muted">Reports, Help Center appeals, blocks and restricted users.
+  <p class="muted">UID rooms, live chat, reports, Help Center appeals, blocks and restricted devices.
      Enter the admin token (set as <code>ADMIN_TOKEN</code> on the server);
      it is kept only in this tab's session storage.</p>
   <div class="auth-panel">
     <p class="row" style="margin:0">
-      <input id="token" type="password" placeholder="Admin token" autocomplete="off" />
+      <input id="token" type="text" placeholder="Admin token" autocomplete="off" style="-webkit-text-security:disc" />
       <button id="load">Load dashboard</button>
       <span id="status" class="muted small"></span>
     </p>
@@ -140,9 +140,16 @@
     <div class="stat"><span class="k">Reports</span><span class="v" id="statReports">—</span></div>
     <div class="stat"><span class="k">Blocks</span><span class="v" id="statBlocks">—</span></div>
     <div class="stat alert"><span class="k">Restricted</span><span class="v" id="statBanned">—</span></div>
-    <div class="stat"><span class="k">Users</span><span class="v" id="statUsers">—</span></div>
-    <div class="stat"><span class="k">Conversations</span><span class="v" id="statConversations">—</span></div>
+    <div class="stat"><span class="k">UID Rooms</span><span class="v" id="statRooms">—</span></div>
+    <div class="stat"><span class="k">Live Online</span><span class="v" id="statLiveOnline">—</span></div>
   </div>
+
+  <h2>UID rooms</h2>
+  <p class="muted small">Private chats opened with a shared UID. Each room holds
+     exactly two devices. Resetting members lets two (new) devices claim the
+     room again — for example after a phone change — without deleting the
+     conversation history.</p>
+  <div id="rooms"></div>
 
   <h2>Help Center appeals</h2>
   <p class="muted small">Restricted users talk to you here. Reply, and unban them
@@ -154,11 +161,11 @@
   <div id="reports"></div>
 
   <h2>Blocks</h2>
-  <p class="muted small">Friends who blocked each other. Removing a block lets
-     them message each other again.</p>
+  <p class="muted small">Device pairs who blocked each other. Removing a block lets
+     them message / be matched again.</p>
   <div id="blocks"></div>
 
-  <h2>Restricted (banned) users</h2>
+  <h2>Restricted (banned) devices</h2>
   <p class="muted small">They can still enter the site but cannot chat until unbanned.</p>
   <div id="banned"></div>
 </div>
@@ -251,6 +258,34 @@
     $('appealThread').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
+
+  function renderRooms(rooms) {
+    $('rooms').innerHTML = rooms.map((r) => `
+      <div class="card">
+        <div class="row">
+          <b>${esc(r.uid)}</b>
+          <span class="badge ${r.memberCount >= 2 ? 'ok' : ''}">${r.memberCount} / 2 people</span>
+          <span class="muted small">${r.messageCount} message(s)</span>
+          <span class="spacer"></span>
+          <span class="muted small">last activity ${when(r.lastTs)}</span>
+        </div>
+        <div class="muted small">${(r.members || []).map((m) =>
+          'Side ' + esc(m.side.toUpperCase()) + ': ' + esc(m.nickname) +
+          ' (joined ' + when(m.joinedAt) + ')').join(' · ') || 'No members yet'}</div>
+        <p><button class="plain" data-reset-room="${esc(r.uid)}">Reset members (keep history)</button></p>
+      </div>`).join('') || '<p class="muted">No UID rooms yet.</p>';
+    document.querySelectorAll('[data-reset-room]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!confirm('Reset members of UID "' + b.dataset.resetRoom +
+          '"? The two current devices lose their places and two devices can claim the room again. History is kept.')) return;
+        await api('/api/admin/rooms/reset-members', {
+          method: 'POST', body: JSON.stringify({ uid: b.dataset.resetRoom }),
+        });
+        await loadLists();
+      });
+    });
+  }
+
   function renderReports(reports) {
     $('reports').innerHTML = reports.map((r) => `
       <div class="card">
@@ -328,13 +363,15 @@
   }
 
   async function loadLists() {
-    const [appeals, reports, blocks, banned, stats] = await Promise.all([
+    const [rooms, appeals, reports, blocks, banned, stats] = await Promise.all([
+      api('/api/admin/rooms'),
       api('/api/admin/appeals'),
       api('/api/admin/reports'),
       api('/api/admin/blocks'),
       api('/api/admin/banned'),
       api('/api/admin/stats'),
     ]);
+    renderRooms(rooms.rooms);
     renderAppeals(appeals.appeals);
     renderReports(reports.reports);
     renderBlocks(blocks.blocks);
@@ -343,8 +380,8 @@
     $('statReports').textContent = reports.reports.length;
     $('statBlocks').textContent = blocks.blocks.length;
     $('statBanned').textContent = banned.banned.length;
-    $('statUsers').textContent = stats.users;
-    $('statConversations').textContent = stats.conversations;
+    $('statRooms').textContent = stats.rooms;
+    $('statLiveOnline').textContent = stats.liveOnline;
     const unread = appeals.appeals.reduce((n, a) => n + (a.unread || 0), 0);
     $('status').textContent =
       `${appeals.appeals.length} appeal(s)${unread ? ' · ' + unread + ' new message(s)' : ''}` +

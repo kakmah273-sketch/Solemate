@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Soulmate — Private Chat by ID</title>
-  <meta name="description" content="Soulmate is a private one-to-one chat by ID. Create your ID, share it with the person you want to talk to, and chat — text, images, voice messages and consent-based audio calls. No email, no phone number." />
-  <meta name="keywords" content="private chat, chat by ID, Soulmate" />
+  <title>Soulmate — Live Chat & Private UID Chat</title>
+  <meta name="description" content="Soulmate: tap Direct Live Chat to talk one-to-one with someone online now, or enter the same UID as your person for a private chat that is always saved. No sign-up." />
+  <meta name="keywords" content="live chat, private chat, chat by UID, Soulmate" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#060b16" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Soulmate" />
-  <meta property="og:title" content="Soulmate — Private Chat by ID" />
-  <meta property="og:description" content="Create your ID, share it, and chat privately — text, images, voice and audio calls." />
+  <meta property="og:title" content="Soulmate — Live Chat & Private UID Chat" />
+  <meta property="og:description" content="Direct live chat with someone online now, or a private saved chat by shared UID." />
   <meta property="og:image" content="/icon.svg" />
   <meta property="og:locale" content="en_US" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Soulmate — Private Chat by ID" />
-  <meta name="twitter:description" content="Private one-to-one chat with the people you choose, by ID." />
+  <meta name="twitter:title" content="Soulmate — Live Chat & Private UID Chat" />
+  <meta name="twitter:description" content="Live one-to-one chat, or private chat by shared UID." />
   <meta name="twitter:image" content="/icon.svg" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon.svg" />
@@ -35,7 +35,7 @@
     "applicationCategory": "CommunicationApplication",
     "operatingSystem": "Web",
     "inLanguage": "en",
-    "description": "Private one-to-one chat by ID. No email or phone number needed.",
+    "description": "Direct live chat and private shared-UID chat. No sign-up needed.",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
   }
   </script>
@@ -56,32 +56,40 @@
   </header>
 
   <main>
-    <!-- Landing: name, one line, create ID / log in -->
+    <!-- Landing: exactly two options -->
     <section id="screen-home" class="screen">
       <div class="hero">
         <div class="hero-main">
-          <p class="eyebrow">Private · One-to-one · Moderated</p>
+          <p class="eyebrow">Anonymous · One-to-one · Moderated</p>
           <h1>Soulmate</h1>
-          <p class="hero-sub">Create your ID, share it with the person you want to talk to, and chat privately.</p>
+          <p class="hero-sub">Talk to someone right now, or open your private chat with one shared UID.</p>
 
-          <div class="auth-card" id="authCard">
-            <div class="auth-tabs" role="tablist" aria-label="Create ID or log in">
-              <button type="button" id="tabRegister" class="auth-tab active" role="tab" aria-selected="true">Create ID</button>
-              <button type="button" id="tabLogin" class="auth-tab" role="tab" aria-selected="false">Log in</button>
+          <div class="option-card">
+            <span class="micro">Option 1</span>
+            <h2 class="option-title">Direct Live Chat</h2>
+            <p class="panel-sub">Tap and connect one-to-one with another person who enters at the same time. You both appear with a random user ID.</p>
+            <button class="start-btn" id="liveChatBtn" type="button">Start Live Chat</button>
+          </div>
+
+          <div class="option-card">
+            <span class="micro">Option 2</span>
+            <h2 class="option-title">Search UID</h2>
+            <p class="panel-sub">Both of you enter the <strong>same UID</strong> and you land in the same private chat. Your conversation is saved — come back with the same UID anytime, it is never lost.</p>
+            <div class="search-row">
+              <input id="uidInput" type="text" maxlength="40" placeholder="Enter your shared UID"
+                     autocapitalize="none" spellcheck="false" autocomplete="off" />
+              <button class="send-btn" id="uidEnterBtn" type="button">Enter</button>
             </div>
-            <label class="field">
-              <span class="micro">Your ID</span>
-              <input id="authId" type="text" maxlength="24" autocomplete="username"
-                     placeholder="e.g. blue_sky_7" autocapitalize="none" spellcheck="false" />
-            </label>
-            <label class="field">
-              <span class="micro">Password</span>
-              <input id="authPassword" type="password" maxlength="128"
-                     autocomplete="new-password" placeholder="At least 6 characters" />
-            </label>
-            <p class="auth-error hidden" id="authError" role="alert"></p>
-            <button class="start-btn auth-submit" id="authSubmit" type="button">Create my ID</button>
-            <p class="auth-note" id="authNote">No email, no phone number. Your ID is how people find you — choose one you can share.</p>
+            <div class="uid-gen-row">
+              <button class="plain-btn small" id="uidGenerateBtn" type="button">Generate UID</button>
+              <span class="uid-generated hidden" id="uidGenerated"></span>
+              <button class="plain-btn small hidden" id="uidCopyBtn" type="button">Copy</button>
+            </div>
+            <p class="auth-error hidden" id="uidError" role="alert"></p>
+            <div class="recent-uids hidden" id="recentUids">
+              <span class="micro">Your UID chats on this device</span>
+              <div id="recentUidList" class="rows"></div>
+            </div>
           </div>
         </div>
         <div class="status-strip" aria-label="Service status">
@@ -91,11 +99,11 @@
           </div>
           <div class="status-cell">
             <span class="k">Mode</span>
-            <span class="v">1-to-1 private</span>
+            <span class="v">Live + UID private</span>
           </div>
           <div class="status-cell">
             <span class="k">Access</span>
-            <span class="v">ID + password</span>
+            <span class="v">No sign-up</span>
           </div>
         </div>
       </div>
@@ -106,53 +114,26 @@
       </footer>
     </section>
 
-    <!-- Inbox: my ID, search by ID, requests, friends -->
-    <section id="screen-inbox" class="screen hidden">
-      <div class="inbox-wrap">
-        <div class="panel myid-panel">
-          <div class="myid-main">
-            <span class="micro">My ID — share this</span>
-            <div class="myid-row">
-              <strong id="myIdText">—</strong>
-              <button class="plain-btn small" id="copyIdBtn" type="button">Copy</button>
-            </div>
-            <p class="panel-sub">Give this ID to the person you want to talk to. When they search it and you accept, you become friends.</p>
-          </div>
-          <button class="plain-btn small" id="logoutBtn" type="button">Log out</button>
-        </div>
-
-        <div class="panel">
-          <span class="micro">Add a friend by ID</span>
-          <div class="search-row">
-            <input id="searchInput" type="text" maxlength="24" placeholder="Enter their ID"
-                   autocapitalize="none" spellcheck="false" autocomplete="off" />
-            <button class="send-btn" id="searchBtn" type="button">Search</button>
-          </div>
-          <div class="search-result hidden" id="searchResult" aria-live="polite"></div>
-        </div>
-
-        <div class="panel hidden" id="requestsPanel">
-          <span class="micro">Connect requests</span>
-          <div id="requestsList" class="rows"></div>
-        </div>
-
-        <div class="panel">
-          <span class="micro">Friends</span>
-          <div id="friendsList" class="rows"></div>
-          <p class="panel-sub empty-note" id="friendsEmpty">No friends yet. Search someone's ID above, or share your ID and wait for their request.</p>
-        </div>
+    <!-- Waiting for a live partner -->
+    <section id="screen-waiting" class="screen hidden">
+      <div class="search-wrap">
+        <div class="spinner" aria-hidden="true"></div>
+        <h2>Finding someone for you…</h2>
+        <p class="search-sub">You will connect automatically as soon as another person enters Direct Live Chat.</p>
+        <p class="search-stats"><span id="waitingOnline">—</span> people online</p>
+        <button class="plain-btn" id="waitingCancelBtn" type="button">Cancel</button>
       </div>
     </section>
 
-    <!-- Chat with a friend -->
+    <!-- Chat (live partner or UID room) -->
     <section id="screen-chat" class="screen hidden">
       <div class="chat-shell">
         <div class="chat-head">
           <div class="peer">
-            <button class="plain-btn small back-btn" id="backBtn" type="button" aria-label="Back to friends">←</button>
+            <button class="plain-btn small back-btn" id="backBtn" type="button" aria-label="Back to home">←</button>
             <span class="avatar" id="peerAvatar" aria-hidden="true">S</span>
             <div class="peer-meta">
-              <strong id="peerName">Friend</strong>
+              <strong id="peerName">Partner</strong>
               <small id="peerStatus">Connected</small>
             </div>
           </div>
@@ -162,9 +143,16 @@
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.4 21 3 13.6 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
               <span>Call</span>
             </button>
+            <button class="next-btn hidden" id="nextBtn" type="button">Next</button>
             <button class="report-btn" id="reportBtn" type="button">Report</button>
-            <button class="plain-btn small" id="unfriendBtn" type="button">Unfriend</button>
           </div>
+        </div>
+
+        <div class="uid-bar hidden" id="uidBar">
+          <span class="micro">Shared UID</span>
+          <strong id="uidBarText"></strong>
+          <button class="plain-btn small" id="uidBarCopyBtn" type="button">Copy</button>
+          <span class="panel-sub">Give this UID to your person — they enter the same UID to join this chat.</span>
         </div>
 
         <div class="consent-bar">
@@ -250,7 +238,6 @@
              If you promise to follow the rules, they can restore
              your access.</p>
           <button class="start-btn" id="helpOpenBtn" type="button">Talk to Help Center</button>
-          <button class="plain-btn" id="restrictedLogoutBtn" type="button">Log out</button>
         </div>
 
         <div class="help-panel hidden" id="helpPanel">
@@ -274,10 +261,10 @@
       <h2 id="safetyTitle">Safety rules</h2>
       <ul class="safety-list">
         <li>Soulmate is for adults aged 18 and over only.</li>
-        <li>Only share your ID with people you want to talk to. Never share your password, phone number, address, email or payment details.</li>
+        <li>Only share your UID with the one person you want in that chat. Never share your phone number, address, email or payment details.</li>
         <li>Abusive, harassing or threatening behaviour is not allowed. Reports can lead to restricted access; you would then need to talk to the Help Center to get it back.</li>
         <li>Anyone asking for money or pushing links and offers is running a scam — report them.</li>
-        <li>Your conversations are saved so you and your friend can always come back to them. The other person can keep anything you send.</li>
+        <li>UID chats are saved so both of you can always come back to them with the same UID. Direct Live Chat is not saved. The other person can keep anything you send.</li>
         <li>Audio calls only work when both people switch on "Allow audio call". Either person can switch it off at any time.</li>
       </ul>
       <button class="start-btn" id="closeSafety" type="button">I understand</button>
@@ -288,7 +275,7 @@
   <div class="modal-backdrop hidden" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
     <div class="modal">
       <h2 id="reportTitle">Report this person</h2>
-      <p class="modal-sub">What happened? They will be blocked and cannot message you.</p>
+      <p class="modal-sub">What happened? In live chat they are disconnected and you will never be matched again. In a UID chat they are blocked from messaging you.</p>
       <div class="report-reasons" id="reportReasons">
         <button type="button" data-reason="abuse">Abuse or harassment</button>
         <button type="button" data-reason="sexual">Sexual behaviour</button>

@@ -1,7 +1,10 @@
 'use strict';
 /**
- * End-to-end tests for the Soulmate ID model with real Socket.IO clients
- * against the real server (SQLite in-memory storage).
+ * End-to-end tests for Soulmate's two-option model with real Socket.IO
+ * clients against the real server (SQLite in-memory storage):
+ *  1) Direct Live Chat — auto-pairing, waiting, Next, block/no-rematch.
+ *  2) Search UID — both enter the SAME UID into one persistent private
+ *     chat; exactly two devices, third rejected; history never lost.
  * Run: npm test
  */
 const assert = require('assert');
@@ -35,6 +38,9 @@ const WEBM = Buffer.concat([
 ]);
 const FAKE_SDP_OFFER = { type: 'offer', sdp: 'v=0 fake-offer' };
 const FAKE_SDP_ANSWER = { type: 'answer', sdp: 'v=0 fake-answer' };
+let deviceSeq = 0;
+const newDeviceToken = () =>
+  'device-token-' + (++deviceSeq) + '-' + 'x'.repeat(24);
 
 async function main() {
   const { httpServer, io, db } = createServer({
@@ -58,360 +64,385 @@ async function main() {
     });
     return { status: res.status, data: await res.json().catch(() => ({})) };
   }
-  const register = (id, password) =>
-    api('/api/auth/register', { method: 'POST', body: JSON.stringify({ id, password }) });
-  const login = (id, password) =>
-    api('/api/auth/login', { method: 'POST', body: JSON.stringify({ id, password }) });
-  async function connectAs(token) {
+  const adminApi = (path, opts = {}) => api(path, {
+    ...opts, headers: { 'x-admin-token': ADMIN_TOKEN, ...(opts.headers || {}) },
+  });
+  async function connectDevice(token = newDeviceToken()) {
     const s = newClient();
     await waitEvent(s, 'connect');
-    const res = await emitAck(s, 'auth', { token });
-    assert.strictEqual(res.ok, true, `auth failed: ${JSON.stringify(res)}`);
-    return { socket: s, auth: res };
+    const hello = await emitAck(s, 'hello', { deviceId: token });
+    assert.strictEqual(hello.ok, true, `hello failed: ${JSON.stringify(hello)}`);
+    return { socket: s, token, hello };
   }
 
   try {
     const health = (await api('/api/health')).data;
     assert.strictEqual(health.ok, true);
-    assert.strictEqual(health.mode, 'id');
-    ok('GET /api/health ok (ID mode)');
+    assert.strictEqual(health.mode, 'live+uid');
+    ok('GET /api/health ok (live+uid mode)');
 
     const home = await (await fetch(`${base}/`)).text();
-    assert.ok(home.includes('Create my ID'), 'homepage offers Create ID');
-    assert.ok(home.includes('Log in'), 'homepage offers Log in');
-    assert.ok(!home.includes('Start Chatting'), 'random-stranger entry is gone');
-    assert.ok(!/[ঀ-৿]/.test(home), 'homepage has no Bengali text');
-    assert.ok(home.includes('My ID'), 'my-ID panel present');
-    assert.ok(home.includes('Friends'), 'friends list present');
-    assert.ok(home.includes('Your access is restricted'), 'restricted screen present');
+    assert.ok(home.includes('Direct Live Chat'), 'option 1 present');
+    assert.ok(home.includes('Search UID'), 'option 2 present');
+    assert.ok(home.includes('Generate UID'), 'Generate UID visible before entering');
+    assert.ok(home.includes('same UID'), 'same-UID rule explained');
+    assert.ok(!/password/i.test(home), 'no password anywhere on homepage');
+    assert.ok(!home.includes('Create my ID'), 'no account creation');
+    assert.ok(!/[ঀ-৿]/.test(home), 'homepage has no Bengali text (English UI)');
     assert.ok(home.includes('Hind+Siliguri'), 'Bengali chat font loaded');
     assert.ok(home.includes('warningAlert'), 'abuse warning alert present');
-    ok('homepage serves ID entry + friends inbox + restricted/Help Center + fonts');
+    const appJs = await (await fetch(`${base}/app.js`)).text();
+    assert.ok(!/password/i.test(appJs), 'no password in client code');
+    ok('homepage: exactly two options, Generate UID upfront, no sign-up');
 
-    for (const p of ['/robots.txt', '/sitemap.xml', '/manifest.webmanifest',
-                     '/sw.js', '/icon-512.png', '/og-image.png', '/admin']) {
-      const r = await fetch(base + p);
-      assert.strictEqual(r.status, 200, `${p} should be 200`);
-    }
-    ok('static assets + admin page served');
+    /* ---------- option 1: direct live chat ---------- */
+    const A = await connectDevice();
+    const B = await connectDevice();
+    assert.ok(A.hello.nickname && B.hello.nickname, 'random pseudonym user IDs');
+    assert.strictEqual(A.hello.restricted, false);
 
-    const bad = await register('no spaces!', 'secret1');
-    assert.strictEqual(bad.data.error, 'invalid_id');
-    const weak = await register('valid_id', '123');
-    assert.strictEqual(weak.data.error, 'weak_password');
-    ok('invalid ID and weak password rejected with clear errors');
+    const aJoin = await emitAck(A.socket, 'live_join', {});
+    assert.strictEqual(aJoin.state, 'waiting', 'first person waits');
+    ok('live: first entrant is in waiting state');
 
-    const aReg = await register('blue_sky', 'secret-a');
-    assert.strictEqual(aReg.data.ok, true);
-    assert.ok(aReg.data.token);
-    const dup = await register('BLUE_SKY', 'secret-x');
-    assert.strictEqual(dup.status, 409);
-    assert.strictEqual(dup.data.error, 'id_taken');
-    ok('create ID works; duplicate ID (any case) rejected');
+    const aMatchedP = waitEvent(A.socket, 'live_matched');
+    const bJoin = await emitAck(B.socket, 'live_join', {});
+    assert.strictEqual(bJoin.state, 'matched');
+    const aMatched = await aMatchedP;
+    assert.strictEqual(aMatched.channelId, bJoin.channelId, 'same live channel');
+    assert.strictEqual(bJoin.peerNickname, A.hello.nickname);
+    assert.strictEqual(aMatched.peerNickname, B.hello.nickname);
+    const liveId = bJoin.channelId;
+    ok('live: second entrant auto-connects one-to-one, pseudonyms shown');
 
-    const wrong = await login('blue_sky', 'wrong-pass');
-    assert.strictEqual(wrong.status, 401);
-    assert.strictEqual(wrong.data.error, 'invalid_credentials');
-    const aLogin = await login('Blue_Sky', 'secret-a');
-    assert.strictEqual(aLogin.data.ok, true);
-    assert.strictEqual(aLogin.data.userId, 'blue_sky');
-    ok('wrong password rejected; right password logs in (ID case-insensitive)');
+    const bMsgP = waitEvent(B.socket, 'message');
+    const aSend = await emitAck(A.socket, 'message',
+      { channelId: liveId, text: 'হ্যালো! কেমন আছো?' });
+    assert.strictEqual(aSend.ok, true);
+    const bMsg = await bMsgP;
+    assert.strictEqual(bMsg.text, 'হ্যালো! কেমন আছো?', 'Bangla message intact');
+    assert.strictEqual(bMsg.mine, false);
+    const aMsgP = waitEvent(A.socket, 'message');
+    const bSend = await emitAck(B.socket, 'message',
+      { channelId: liveId, text: 'ভালো আছি!', replyTo: { id: bMsg.id } });
+    assert.strictEqual(bSend.ok, true);
+    const aMsg = await aMsgP;
+    assert.strictEqual(aMsg.replyTo.id, bMsg.id, 'reply quotes original');
+    assert.strictEqual(aMsg.replyTo.from, 'me', 'quote sender relative to recipient');
+    ok('live: messages both ways, Bangla, reply/quote');
 
-    const bReg = await register('night_owl', 'secret-b');
-    const cReg = await register('river_song', 'secret-c');
-    assert.ok(bReg.data.ok && cReg.data.ok);
-
-    const A = await connectAs(aLogin.data.token);
-    const B = await connectAs(bReg.data.token);
-    assert.strictEqual(A.auth.friends.length, 0);
-    ok('authenticated sockets start with empty friends list');
-
-    const anon = newClient();
-    await waitEvent(anon, 'connect');
-    const anonRes = await emitAck(anon, 'auth', { token: 'bogus' });
-    assert.strictEqual(anonRes.ok, false);
-    anon.disconnect();
-    ok('bogus session token rejected');
-
-    const notFound = await emitAck(A.socket, 'search_id', { id: 'nobody_here' });
-    assert.deepStrictEqual(
-      { ok: notFound.ok, found: notFound.found }, { ok: true, found: false });
-    const selfSearch = await emitAck(A.socket, 'search_id', { id: 'blue_sky' });
-    assert.strictEqual(selfSearch.relation, 'self');
-    const foundB = await emitAck(A.socket, 'search_id', { id: 'Night_Owl' });
-    assert.strictEqual(foundB.found, true);
-    assert.strictEqual(foundB.userId, 'night_owl');
-    assert.strictEqual(foundB.relation, 'none');
-    assert.strictEqual(foundB.online, true);
-    ok('search by ID: not found / self / found with relation');
-
-    const selfReq = await emitAck(A.socket, 'send_request', { id: 'blue_sky' });
-    assert.strictEqual(selfReq.error, 'self');
-    const ghostReq = await emitAck(A.socket, 'send_request', { id: 'nobody_here' });
-    assert.strictEqual(ghostReq.error, 'not_found');
-    ok('request to self / unknown ID rejected');
-
-    const bGotRequest = waitEvent(B.socket, 'request_received');
-    const req1 = await emitAck(A.socket, 'send_request', { id: 'night_owl' });
-    assert.strictEqual(req1.ok, true);
-    const received = await bGotRequest;
-    assert.strictEqual(received.request.fromId, 'blue_sky');
-    const dupReq = await emitAck(A.socket, 'send_request', { id: 'night_owl' });
-    assert.strictEqual(dupReq.alreadyPending, true);
-    ok('connect request delivered; duplicate request is a no-op');
-
-    const declined = await emitAck(B.socket, 'respond_request',
-      { requestId: req1.request.id, accept: false });
-    assert.strictEqual(declined.ok, true);
-    const req2 = await emitAck(A.socket, 'send_request', { id: 'night_owl' });
-    assert.strictEqual(req2.ok, true);
-    assert.notStrictEqual(req2.request.id, req1.request.id);
-    ok('decline works and re-request after decline works');
-
-    const aAccepted = waitEvent(A.socket, 'request_accepted');
-    const acceptRes = await emitAck(B.socket, 'respond_request',
-      { requestId: req2.request.id, accept: true });
-    assert.strictEqual(acceptRes.ok, true);
-    const convId = acceptRes.conversationId;
-    assert.ok(convId);
-    const aNote = await aAccepted;
-    assert.strictEqual(aNote.friendId, 'night_owl');
-    ok('accept creates the conversation and notifies both sides');
-
-    const aSync = await emitAck(A.socket, 'sync', {});
-    const bSync = await emitAck(B.socket, 'sync', {});
-    assert.strictEqual(aSync.friends.length, 1);
-    assert.strictEqual(aSync.friends[0].friendId, 'night_owl');
-    assert.strictEqual(bSync.friends.length, 1);
-    assert.strictEqual(bSync.friends[0].friendId, 'blue_sky');
-    assert.strictEqual(
-      aSync.requests.incoming.length + aSync.requests.outgoing.length, 0);
-    ok('after accept both see each other in friends list without searching');
-
-    const again = await emitAck(A.socket, 'send_request', { id: 'night_owl' });
-    assert.strictEqual(again.alreadyFriends, true);
-    assert.strictEqual(again.conversationId, convId);
-    ok('searching an existing friend opens the same conversation');
-
-    const bMsg = waitEvent(B.socket, 'message');
-    const sent = await emitAck(A.socket, 'message',
-      { conversationId: convId, text: 'হ্যালো! আমি ঢাকা থেকে বলছি 😊' });
-    assert.strictEqual(sent.ok, true);
-    const got = await bMsg;
-    assert.strictEqual(got.text, 'হ্যালো! আমি ঢাকা থেকে বলছি 😊');
-    assert.strictEqual(got.fromId, 'blue_sky');
-    ok('Bangla text message delivered in real time');
-
-    const aSeen = waitEvent(A.socket, 'seen');
-    const seenRes = await emitAck(B.socket, 'seen',
-      { conversationId: convId, messageId: sent.id });
-    assert.strictEqual(seenRes.ok, true);
-    assert.strictEqual((await aSeen).messageId, sent.id);
-    ok('Seen tick relayed');
-
-    const reply = await emitAck(B.socket, 'message', {
-      conversationId: convId, text: 'Nice to meet you!',
-      replyTo: { id: sent.id },
-    });
-    assert.strictEqual(reply.ok, true);
-    assert.strictEqual(reply.replyTo.snippet, 'হ্যালো! আমি ঢাকা থেকে বলছি 😊');
-    const badReply = await emitAck(B.socket, 'message', {
-      conversationId: convId, text: 'x', replyTo: { id: 'no-such-message' },
-    });
-    assert.strictEqual(badReply.error, 'invalid_reply');
-    await emitAck(A.socket, 'seen', { conversationId: convId, messageId: reply.id });
-    ok('reply/quote validated against conversation history');
-
+    const aReactP = waitEvent(A.socket, 'reaction');
     const react = await emitAck(B.socket, 'reaction',
-      { conversationId: convId, messageId: sent.id, emoji: '❤️' });
-    assert.strictEqual(react.emoji, '❤️');
-    const unreact = await emitAck(B.socket, 'reaction',
-      { conversationId: convId, messageId: sent.id, emoji: '❤️' });
-    assert.strictEqual(unreact.emoji, null);
-    await emitAck(B.socket, 'reaction',
-      { conversationId: convId, messageId: sent.id, emoji: '👍' });
-    const badEmoji = await emitAck(B.socket, 'reaction',
-      { conversationId: convId, messageId: sent.id, emoji: '🔥' });
-    assert.strictEqual(badEmoji.error, 'invalid_emoji');
-    ok('reactions set/remove, whitelist enforced');
+      { channelId: liveId, messageId: bMsg.id, emoji: '❤️' });
+    assert.strictEqual(react.ok, true);
+    assert.strictEqual((await aReactP).emoji, '❤️');
+    const aSeenP = waitEvent(A.socket, 'seen');
+    const seen = await emitAck(B.socket, 'seen',
+      { channelId: liveId, messageId: bMsg.id });
+    assert.strictEqual(seen.ok, true);
+    assert.strictEqual((await aSeenP).messageId, bMsg.id);
+    ok('live: reaction + Seen delivered');
 
-    const bImg = waitEvent(B.socket, 'image');
-    const imgSent = await emitAck(A.socket, 'image',
-      { conversationId: convId, data: PNG });
-    assert.strictEqual(imgSent.ok, true);
-    assert.ok(Buffer.from((await bImg).data).equals(PNG));
+    const bImgP = waitEvent(B.socket, 'image');
+    const imgSend = await emitAck(A.socket, 'image',
+      { channelId: liveId, data: PNG });
+    assert.strictEqual(imgSend.ok, true);
+    assert.ok(Buffer.from((await bImgP).data).equals(PNG));
     const fakeImg = await emitAck(A.socket, 'image',
-      { conversationId: convId, data: Buffer.from('not an image at all......') });
-    assert.strictEqual(fakeImg.error, 'invalid_type');
-    const bVoice = waitEvent(B.socket, 'voice');
-    const voiceSent = await emitAck(A.socket, 'voice',
-      { conversationId: convId, data: WEBM, duration: 4 });
-    assert.strictEqual(voiceSent.ok, true);
-    assert.strictEqual((await bVoice).duration, 4);
-    ok('image + voice messages delivered, fake media rejected');
+      { channelId: liveId, data: Buffer.from('not an image at all......') });
+    assert.strictEqual(fakeImg.ok, false, 'fake image rejected');
+    const bVoiceP = waitEvent(B.socket, 'voice');
+    const voiceSend = await emitAck(A.socket, 'voice',
+      { channelId: liveId, data: WEBM, duration: 3 });
+    assert.strictEqual(voiceSend.ok, true);
+    assert.strictEqual((await bVoiceP).duration, 3);
+    ok('live: image + voice relayed, fake media rejected');
 
-    B.socket.disconnect();
+    // Call consent: neither allowed -> offer never reaches peer.
+    let incoming = null;
+    B.socket.once('call_incoming', (d) => { incoming = d; });
+    const earlyOffer = await emitAck(A.socket, 'call_offer',
+      { channelId: liveId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(earlyOffer.ok, false);
+    assert.strictEqual(earlyOffer.error, 'consent_required');
     await sleep(150);
-    const offlineSent = await emitAck(A.socket, 'message',
-      { conversationId: convId, text: 'Are you there?' });
-    assert.strictEqual(offlineSent.ok, true);
-    assert.strictEqual(offlineSent.delivered, false);
-    ok('message to offline friend is stored, not lost');
-
-    const bLogin = await login('night_owl', 'secret-b');
-    const B2 = await connectAs(bLogin.data.token);
-    assert.strictEqual(B2.auth.friends.length, 1);
-    assert.strictEqual(B2.auth.friends[0].friendId, 'blue_sky');
-    assert.ok(B2.auth.friends[0].unread >= 1, 'unread count present');
-    assert.strictEqual(B2.auth.friends[0].lastMessage.text, 'Are you there?');
-    ok('friend + unread + last message persist across re-login');
-
-    const opened = await emitAck(B2.socket, 'open_conversation',
-      { conversationId: convId });
-    assert.strictEqual(opened.ok, true);
-    const texts = opened.messages.map((m) => m.text || m.kind);
-    assert.ok(texts.includes('হ্যালো! আমি ঢাকা থেকে বলছি 😊'));
-    assert.ok(texts.includes('Are you there?'));
-    const imgInHistory = opened.messages.find((m) => m.kind === 'image');
-    assert.ok(imgInHistory && Buffer.from(imgInHistory.data).equals(PNG),
-      'image stored with history');
-    const voiceInHistory = opened.messages.find((m) => m.kind === 'voice');
-    assert.ok(voiceInHistory && voiceInHistory.duration === 4);
-    const reacted = opened.messages.find((m) => m.id === sent.id);
-    assert.strictEqual(reacted.reactions.me, '👍');
-    assert.strictEqual(opened.peerSeenMessageId, reply.id);
-    ok('full history reloads: text, image, voice, reactions, seen');
-
-    await emitAck(B2.socket, 'seen',
-      { conversationId: convId, messageId: offlineSent.id });
-    const bSync2 = await emitAck(B2.socket, 'sync', {});
-    assert.strictEqual(bSync2.friends[0].unread, 0);
-    ok('unread clears once seen');
-
-    const noConsent = await emitAck(A.socket, 'call_offer',
-      { conversationId: convId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(noConsent.error, 'consent_required');
-    await emitAck(A.socket, 'call_consent', { conversationId: convId, allow: true });
-    const oneSide = await emitAck(A.socket, 'call_offer',
-      { conversationId: convId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(oneSide.error, 'consent_required');
-    await emitAck(B2.socket, 'call_consent', { conversationId: convId, allow: true });
-    const incoming = waitEvent(B2.socket, 'call_incoming');
+    assert.strictEqual(incoming, null, 'call did not reach peer without consent');
+    await emitAck(A.socket, 'call_consent', { channelId: liveId, allow: true });
+    const stillNo = await emitAck(A.socket, 'call_offer',
+      { channelId: liveId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(stillNo.error, 'consent_required', 'one-sided consent is not enough');
+    const aConsentP = waitEvent(A.socket, 'call_consent_state');
+    await emitAck(B.socket, 'call_consent', { channelId: liveId, allow: true });
+    assert.strictEqual((await aConsentP).both, true);
+    const bIncomingP = waitEvent(B.socket, 'call_incoming');
     const offer = await emitAck(A.socket, 'call_offer',
-      { conversationId: convId, sdp: FAKE_SDP_OFFER });
+      { channelId: liveId, sdp: FAKE_SDP_OFFER });
     assert.strictEqual(offer.ok, true);
-    assert.strictEqual((await incoming).from, 'blue_sky');
-    const answered = waitEvent(A.socket, 'call_answered');
-    const ans = await emitAck(B2.socket, 'call_answer',
-      { conversationId: convId, sdp: FAKE_SDP_ANSWER });
-    assert.strictEqual(ans.ok, true);
-    await answered;
-    await emitAck(A.socket, 'call_end', { conversationId: convId });
-    ok('audio call blocked without mutual consent, works with it');
+    assert.strictEqual((await bIncomingP).sdp.sdp, FAKE_SDP_OFFER.sdp);
+    const aAnsweredP = waitEvent(A.socket, 'call_answered');
+    const answer = await emitAck(B.socket, 'call_answer',
+      { channelId: liveId, sdp: FAKE_SDP_ANSWER });
+    assert.strictEqual(answer.ok, true);
+    await aAnsweredP;
+    const bIceP = waitEvent(B.socket, 'call_ice');
+    await emitAck(A.socket, 'call_ice',
+      { channelId: liveId, candidate: { candidate: 'candidate:1' } });
+    await bIceP;
+    const bEndedP = waitEvent(B.socket, 'call_ended');
+    await emitAck(A.socket, 'call_end', { channelId: liveId });
+    await bEndedP;
+    ok('live: mutual-consent audio call enforced (offer/answer/ICE/end)');
 
-    const C = await connectAs(cReg.data.token);
-    const cReq = await emitAck(C.socket, 'send_request', { id: 'blue_sky' });
-    const cAccept = await emitAck(A.socket, 'respond_request',
-      { requestId: cReq.request.id, accept: true });
-    const convAC = cAccept.conversationId;
+    // Next: B leaves A, waits; C enters and matches B.
+    const aLeftP = waitEvent(A.socket, 'partner_left');
+    const bNext = await emitAck(B.socket, 'live_next', {});
+    assert.strictEqual(bNext.state, 'waiting');
+    await aLeftP;
+    const C = await connectDevice();
+    const bMatched2P = waitEvent(B.socket, 'live_matched');
+    const cJoin = await emitAck(C.socket, 'live_join', {});
+    assert.strictEqual(cJoin.state, 'matched');
+    const bMatched2 = await bMatched2P;
+    assert.strictEqual(bMatched2.channelId, cJoin.channelId);
+    assert.notStrictEqual(cJoin.channelId, liveId);
+    ok('live: Next disconnects partner and rematches with next entrant');
+
+    // Block in live: disconnect + never rematch that device pair.
+    const bLeftP = waitEvent(B.socket, 'partner_left');
+    const cBlock = await emitAck(C.socket, 'block',
+      { channelId: cJoin.channelId });
+    assert.strictEqual(cBlock.ok, true);
+    assert.strictEqual(cBlock.disconnected, true);
+    await bLeftP;
+    const bRejoin = await emitAck(B.socket, 'live_join', {});
+    assert.strictEqual(bRejoin.state, 'waiting');
+    const cRejoin = await emitAck(C.socket, 'live_join', {});
+    assert.strictEqual(cRejoin.state, 'waiting',
+      'blocked pair is never rematched (both keep waiting)');
+    const D = await connectDevice();
+    const bMatched3P = waitEvent(B.socket, 'live_matched');
+    const dJoin = await emitAck(D.socket, 'live_join', {});
+    assert.strictEqual(dJoin.state, 'matched', 'D matches B, skipping blocked C');
+    await bMatched3P;
+    await emitAck(B.socket, 'live_leave', {});
+    await emitAck(D.socket, 'live_leave', {});
+    await emitAck(C.socket, 'live_leave', {});
+    await emitAck(A.socket, 'live_leave', {});
+    ok('live: block disconnects and prevents rematch of that pair');
+
+    /* ---------- option 2: shared-UID room ---------- */
+    const gen = await emitAck(A.socket, 'generate_uid', {});
+    assert.strictEqual(gen.ok, true);
+    assert.match(gen.uid, /^[a-z]+-[a-z]+-\d{4}$/, 'generated UID format');
+    const uid = gen.uid;
+    ok('UID: Generate UID returns shareable word-word-1234 UID');
+
+    const aRoom = await emitAck(A.socket, 'room_join', { uid });
+    assert.strictEqual(aRoom.ok, true);
+    assert.strictEqual(aRoom.side, 'a');
+    assert.strictEqual(aRoom.peerJoined, false, 'waiting for the other person');
+    assert.deepStrictEqual(aRoom.messages, []);
+    const roomId = aRoom.channelId;
+    const aRoomMsg = await emitAck(A.socket, 'message',
+      { channelId: roomId, text: 'আমি এসে গেছি, তুমি একই UID দিয়ে ঢোকো।' });
+    assert.strictEqual(aRoomMsg.ok, true);
+    assert.strictEqual(aRoomMsg.delivered, false, 'stored while partner away');
+    ok('UID room: first person enters with UID, message stored offline');
+
+    const aPeerJoinedP = waitEvent(A.socket, 'room_peer_joined');
+    const bRoom = await emitAck(B.socket, 'room_join', { uid: uid.toUpperCase() });
+    assert.strictEqual(bRoom.ok, true, 'same UID (any case) enters same room');
+    assert.strictEqual(bRoom.side, 'b');
+    assert.strictEqual(bRoom.channelId, roomId);
+    assert.strictEqual(bRoom.messages.length, 1, 'history waiting for partner');
+    assert.strictEqual(bRoom.messages[0].mine, false);
+    await aPeerJoinedP;
+    ok('UID room: second person with SAME UID lands in same chat + history');
+
+    // Strictly one-to-one: third distinct device never gets in.
+    const cRoom = await emitAck(C.socket, 'room_join', { uid });
+    assert.strictEqual(cRoom.ok, false);
+    assert.strictEqual(cRoom.error, 'room_full');
+    assert.strictEqual(cRoom.message, 'This UID already has two people.');
+    const dRoom = await emitAck(D.socket, 'room_join', { uid });
+    assert.strictEqual(dRoom.error, 'room_full', 'fourth device also rejected');
+    ok('UID room: third (and fourth) device rejected — strictly one-to-one');
+
+    const aRoomMsgP = waitEvent(A.socket, 'message');
+    const bRoomSend = await emitAck(B.socket, 'message', {
+      channelId: roomId, text: 'পেয়ে গেছি!',
+      replyTo: { id: bRoom.messages[0].id },
+    });
+    assert.strictEqual(bRoomSend.ok, true);
+    const aGot = await aRoomMsgP;
+    assert.strictEqual(aGot.replyTo.snippet.includes('আমি এসে গেছি'), true);
+    const aRoomReactP = waitEvent(A.socket, 'reaction');
+    await emitAck(B.socket, 'reaction',
+      { channelId: roomId, messageId: bRoom.messages[0].id, emoji: '👍' });
+    assert.strictEqual((await aRoomReactP).emoji, '👍');
+    const aRoomSeenP = waitEvent(A.socket, 'seen');
+    await emitAck(B.socket, 'seen',
+      { channelId: roomId, messageId: bRoom.messages[0].id });
+    assert.strictEqual((await aRoomSeenP).messageId, bRoom.messages[0].id);
+    const bRoomImgP = waitEvent(B.socket, 'image');
+    await emitAck(A.socket, 'image', { channelId: roomId, data: PNG });
+    await bRoomImgP;
+    const aRoomVoiceP = waitEvent(A.socket, 'voice');
+    await emitAck(B.socket, 'voice',
+      { channelId: roomId, data: WEBM, duration: 5 });
+    assert.strictEqual((await aRoomVoiceP).duration, 5);
+    ok('UID room: message/reply/reaction/Seen/image/voice both ways');
+
+    // Call consent in room.
+    const roomEarlyOffer = await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(roomEarlyOffer.error, 'consent_required');
+    await emitAck(A.socket, 'call_consent', { channelId: roomId, allow: true });
+    await emitAck(B.socket, 'call_consent', { channelId: roomId, allow: true });
+    const bRoomIncomingP = waitEvent(B.socket, 'call_incoming');
+    const roomOffer = await emitAck(A.socket, 'call_offer',
+      { channelId: roomId, sdp: FAKE_SDP_OFFER });
+    assert.strictEqual(roomOffer.ok, true);
+    await bRoomIncomingP;
+    const aRoomAnsweredP = waitEvent(A.socket, 'call_answered');
+    await emitAck(B.socket, 'call_answer',
+      { channelId: roomId, sdp: FAKE_SDP_ANSWER });
+    await aRoomAnsweredP;
+    await emitAck(B.socket, 'call_end', { channelId: roomId });
+    ok('UID room: mutual-consent audio call enforced');
+
+    // History persists across disconnect + re-entry on same device.
+    A.socket.disconnect();
+    await sleep(120);
+    const A2 = await connectDevice(A.token);
+    assert.strictEqual(A2.hello.nickname, A.hello.nickname, 'same device, same ID');
+    const aRoom2 = await emitAck(A2.socket, 'room_join', { uid });
+    assert.strictEqual(aRoom2.ok, true);
+    assert.strictEqual(aRoom2.side, 'a', 'resumes own side');
+    assert.strictEqual(aRoom2.messages.length, 4, 'full history reloads');
+    const imgInHistory = aRoom2.messages.find((m) => m.kind === 'image');
+    assert.ok(imgInHistory && Buffer.from(imgInHistory.data).equals(PNG),
+      'image history reloads complete');
+    const voiceInHistory = aRoom2.messages.find((m) => m.kind === 'voice');
+    assert.ok(voiceInHistory && voiceInHistory.duration === 5);
+    assert.strictEqual(aRoom2.messages[0].reactions.peer, '👍',
+      'reactions persist');
+    assert.ok(aRoom2.peerSeenMessageId, 'Seen state persists');
+    assert.strictEqual(aRoom2.consent.both, true, 'call consent persists');
+    ok('UID room: re-entering same UID restores side + full history, never lost');
+
+    // Invalid UID rejected clearly.
+    const badUid = await emitAck(C.socket, 'room_join', { uid: 'x!' });
+    assert.strictEqual(badUid.ok, false);
+    assert.strictEqual(badUid.error, 'invalid_uid');
+    ok('UID room: invalid UID rejected with clear error');
+
+    /* ---------- admin: stats, rooms, member reset ---------- */
+    const stats = (await adminApi('/api/admin/stats')).data;
+    assert.ok(stats.rooms >= 1, 'stats count rooms');
+    assert.ok(typeof stats.liveOnline === 'number', 'stats count live online');
+    assert.ok(stats.devices >= 4, 'stats count devices');
+    const rooms = (await adminApi('/api/admin/rooms')).data.rooms;
+    const roomRow = rooms.find((r) => r.uid === uid);
+    assert.ok(roomRow, 'room listed for admin');
+    assert.strictEqual(roomRow.memberCount, 2);
+    assert.strictEqual(roomRow.messageCount, 4);
+    ok('admin: stats (rooms/live/devices) + room list');
+
+    const reset = await adminApi('/api/admin/rooms/reset-members', {
+      method: 'POST', body: JSON.stringify({ uid }),
+    });
+    assert.strictEqual(reset.data.ok, true);
+    assert.strictEqual(reset.data.resetMembers, 2);
+    const cRoom2 = await emitAck(C.socket, 'room_join', { uid });
+    assert.strictEqual(cRoom2.ok, true, 'new device can claim after reset');
+    assert.strictEqual(cRoom2.side, 'a');
+    assert.strictEqual(cRoom2.messages.length, 4, 'history kept after reset');
+    const dRoom2 = await emitAck(D.socket, 'room_join', { uid });
+    assert.strictEqual(dRoom2.ok, true);
+    assert.strictEqual(dRoom2.side, 'b');
+    const aRoom3 = await emitAck(A2.socket, 'room_join', { uid });
+    assert.strictEqual(aRoom3.error, 'room_full',
+      'previous member is now the third device and is rejected');
+    ok('admin: member reset keeps history, two new devices claim room');
+
+    // Report in UID room -> admin report + block stops messaging.
+    const dBlockedP = waitEvent(D.socket, 'blocked_state');
+    const report = await emitAck(C.socket, 'report',
+      { channelId: roomId, reason: 'abuse' });
+    assert.strictEqual(report.ok, true);
+    assert.strictEqual((await dBlockedP).blocked, true);
+    const dMsgAfterBlock = await emitAck(D.socket, 'message',
+      { channelId: roomId, text: 'hello?' });
+    assert.strictEqual(dMsgAfterBlock.ok, false);
+    assert.strictEqual(dMsgAfterBlock.error, 'blocked');
+    const reports1 = (await adminApi('/api/admin/reports')).data.reports;
+    assert.ok(reports1.some((r) => r.id === report.reportId && r.uid === uid),
+      'room report reaches admin with UID');
+    ok('UID room: report reaches admin and blocks messaging');
+
+    /* ---------- abuse: warning, auto-report, restriction, appeal ---------- */
+    const E = await connectDevice();
+    const F = await connectDevice();
+    await emitAck(E.socket, 'live_join', {});
+    const eMatchedP = waitEvent(E.socket, 'live_matched');
+    const fJoin = await emitAck(F.socket, 'live_join', {});
+    assert.strictEqual(fJoin.state, 'matched');
+    const eMatched = await eMatchedP;
     let lastAbuse = null;
     for (let i = 0; i < 3; i++) {
-      lastAbuse = await emitAck(C.socket, 'message',
-        { conversationId: convAC, text: 'fuck you bitch' });
+      lastAbuse = await emitAck(E.socket, 'message',
+        { channelId: eMatched.channelId, text: 'fuck you bitch' });
       assert.strictEqual(lastAbuse.error, 'abuse_blocked');
       assert.strictEqual(lastAbuse.abuse.strike, i + 1);
     }
     assert.strictEqual(lastAbuse.abuse.restricted, true);
-    await sleep(200);
-    const cSync = await emitAck(C.socket, 'sync', {});
-    assert.strictEqual(cSync.restricted, true);
-    const cMsg = await emitAck(C.socket, 'message',
-      { conversationId: convAC, text: 'hello?' });
-    assert.strictEqual(cMsg.error, 'restricted');
-    ok('serious abuse blocked + strike each time; 3rd strike auto-restricts');
+    await sleep(200); // restriction applies
+    const eRejoin = await emitAck(E.socket, 'live_join', {});
+    assert.strictEqual(eRejoin.ok, false);
+    assert.strictEqual(eRejoin.error, 'restricted');
+    const eRoomJoin = await emitAck(E.socket, 'room_join', { uid: 'some-uid-1234' });
+    assert.strictEqual(eRoomJoin.error, 'restricted');
+    const reports2 = (await adminApi('/api/admin/reports')).data.reports;
+    const autoReports = reports2.filter((r) => r.auto);
+    assert.ok(autoReports.length >= 3, 'auto-reports filed for each strike');
+    ok('abuse: serious blocked + strike + auto-report; 3rd restricts device');
 
-    const adminHeaders = { 'x-admin-token': ADMIN_TOKEN };
-    const reports = (await api('/api/admin/reports', { headers: adminHeaders })).data;
-    const autos = reports.reports.filter(
-      (r) => r.auto && r.reportedId === 'river_song');
-    assert.strictEqual(autos.length, 3);
-    const stats = (await api('/api/admin/stats', { headers: adminHeaders })).data;
-    assert.strictEqual(stats.users, 3);
-    assert.strictEqual(stats.conversations, 2);
-    assert.strictEqual(stats.restricted, 1);
-    ok('auto-reports in admin inbox; admin stats count users/conversations');
-
-    const helpSent = await emitAck(C.socket, 'help_message',
-      { text: 'Sorry, I will not do it again.' });
-    assert.strictEqual(helpSent.ok, true);
-    const cHelp = waitEvent(C.socket, 'help_message');
-    const replyRes = await api('/api/admin/appeals/reply', {
-      method: 'POST', headers: adminHeaders,
-      body: JSON.stringify({ userId: 'river_song', text: 'OK, one more chance.' }),
+    const helpSend = await emitAck(E.socket, 'help_message',
+      { text: 'Sorry, I will not do it again. Please unban me.' });
+    assert.strictEqual(helpSend.ok, true);
+    const appeals = (await adminApi('/api/admin/appeals')).data.appeals;
+    assert.strictEqual(appeals.length, 1);
+    const appealId = appeals[0].userId;
+    const eHelpP = waitEvent(E.socket, 'help_message');
+    const reply = await adminApi('/api/admin/appeals/reply', {
+      method: 'POST',
+      body: JSON.stringify({ userId: appealId, text: 'OK, access restored.' }),
     });
-    assert.strictEqual(replyRes.data.ok, true);
-    assert.strictEqual((await cHelp).text, 'OK, one more chance.');
-    const cUnbanned = waitEvent(C.socket, 'unbanned');
-    await api('/api/admin/unban', {
-      method: 'POST', headers: adminHeaders,
-      body: JSON.stringify({ userId: 'river_song' }),
+    assert.strictEqual(reply.data.ok, true);
+    assert.strictEqual((await eHelpP).text, 'OK, access restored.');
+    const eUnbannedP = waitEvent(E.socket, 'unbanned');
+    const unban = await adminApi('/api/admin/unban', {
+      method: 'POST', body: JSON.stringify({ userId: appealId }),
     });
-    await cUnbanned;
-    const cMsg2 = await emitAck(C.socket, 'message',
-      { conversationId: convAC, text: 'Thank you, I will behave.' });
-    assert.strictEqual(cMsg2.ok, true);
-    ok('Help Center appeal, admin reply and unban restore chat');
-
-    const blocked = await emitAck(A.socket, 'block', { conversationId: convId });
-    assert.strictEqual(blocked.ok, true);
-    const bBlockedMsg = await emitAck(B2.socket, 'message',
-      { conversationId: convId, text: 'hello?' });
-    assert.strictEqual(bBlockedMsg.error, 'blocked');
-    const aBlockedMsg = await emitAck(A.socket, 'message',
-      { conversationId: convId, text: 'hello?' });
-    assert.strictEqual(aBlockedMsg.error, 'blocked');
-    const blocks = (await api('/api/admin/blocks', { headers: adminHeaders })).data;
-    assert.strictEqual(blocks.blocks.length, 1);
-    assert.strictEqual(blocks.blocks[0].blockerId, 'blue_sky');
-    await api('/api/admin/blocks/remove', {
-      method: 'POST', headers: adminHeaders,
-      body: JSON.stringify({ id: blocks.blocks[0].id }),
-    });
-    const afterUnblock = await emitAck(B2.socket, 'message',
-      { conversationId: convId, text: 'We can talk again' });
-    assert.strictEqual(afterUnblock.ok, true);
-    ok('block stops messaging both ways; admin removal restores it');
-
-    const unfriended = await emitAck(A.socket, 'unfriend',
-      { conversationId: convAC });
-    assert.strictEqual(unfriended.ok, true);
-    const aSync2 = await emitAck(A.socket, 'sync', {});
-    assert.ok(!aSync2.friends.some((f) => f.friendId === 'river_song'));
-    const cSync2 = await emitAck(C.socket, 'sync', {});
-    assert.ok(!cSync2.friends.some((f) => f.friendId === 'blue_sky'));
-    const goneMsg = await emitAck(C.socket, 'message',
-      { conversationId: convAC, text: 'still there?' });
-    assert.strictEqual(goneMsg.error, 'not_found');
-    ok('unfriend removes the friendship and conversation for both');
-
-    const friendly = await emitAck(A.socket, 'message', {
-      conversationId: convId,
-      text: 'Hello! Class was fun, photo pathao please, tumi kemon acho?',
-    });
-    assert.strictEqual(friendly.ok, true);
-    assert.ok(friendly.text.includes('Hello'));
-    ok('friendly Bangla/Roman/English message passes untouched');
+    assert.strictEqual(unban.data.ok, true);
+    await eUnbannedP;
+    const eJoinAgain = await emitAck(E.socket, 'live_join', {});
+    assert.strictEqual(eJoinAgain.ok, true, 'can chat again after unban');
+    await emitAck(E.socket, 'live_leave', {});
+    await emitAck(F.socket, 'live_leave', {});
+    ok('Help Center: appeal, admin reply, unban restores chat');
 
     console.log(`\nALL ${passed} CHECKS PASSED`);
   } finally {
     for (const s of clients) s.disconnect();
     io.close();
-    httpServer.close();
+    await new Promise((r) => httpServer.close(r));
     await db.close();
   }
 }
 
 main().catch((e) => {
-  console.error('TEST FAILED:', e);
+  console.error('\nTEST FAILED:', e);
   process.exit(1);
 });

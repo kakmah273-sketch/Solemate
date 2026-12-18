@@ -608,3 +608,23 @@ button.row:hover{background:var(--surface)}
   .auth-card{padding:18px}
   .row-actions .plain-btn.small,.row-actions .accept-btn{padding:8px 12px}
 }
+
+/* ---- two-option home: Direct Live Chat + Search UID ---- */
+.option-card{margin-top:22px;background:var(--surface);
+  border:1px solid var(--line);border-radius:10px;padding:22px}
+.option-card .micro{display:block;margin-bottom:8px}
+.option-title{font-family:var(--font-display);font-size:1.45rem;font-weight:700;
+  margin:0 0 8px;letter-spacing:.01em}
+.option-card .panel-sub{margin:0 0 16px}
+.option-card .start-btn{width:100%}
+.uid-gen-row{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.uid-generated{font-family:var(--font-mono);font-size:1rem;font-weight:600;
+  color:var(--accent);letter-spacing:.02em;word-break:break-all}
+.recent-uids{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.recent-uids .micro{display:block;margin-bottom:6px}
+.uid-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:11px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
+.uid-bar strong{font-family:var(--font-mono);font-size:.98rem;color:var(--accent);
+  word-break:break-all}
+.uid-bar .panel-sub{font-size:.82rem}
+@media (max-width:560px){.option-card{padding:18px}}

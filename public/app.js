@@ -1,7 +1,9 @@
 'use strict';
-/* Soulmate client — ID-based private chat.
-   Create your ID, share it, search a friend's ID, accept the request,
-   and you are friends forever: the conversation is always there.
+/* Soulmate client — two options, no sign-up:
+   1) Direct Live Chat: auto-connect one-to-one with someone online now.
+   2) Search UID: both people enter the SAME UID and land in the same
+      private chat; history is saved and always there on re-entry.
+   Identity is a random device token in localStorage.
    English UI; chat text in Bangla/Hindi/Arabic renders via font stack. */
 
 const STR = {
@@ -15,8 +17,8 @@ const STR = {
   abuseBlocked: 'Your message was not sent.',
   slowDown: 'Please slow down a little.',
   consentNone: 'Both of you must allow audio calls before either can call.',
-  consentYou: 'You allowed audio calls. Waiting for your friend to allow too.',
-  consentPeer: 'Your friend allowed audio calls. Switch yours on to enable calling.',
+  consentYou: 'You allowed audio calls. Waiting for the other person to allow too.',
+  consentPeer: 'The other person allowed audio calls. Switch yours on to enable calling.',
   consentBoth: 'Audio calls are allowed. Either of you can call now.',
   callIncoming: (name) => `${name} is calling you…`,
   callOutgoing: 'Calling…',
@@ -28,14 +30,14 @@ const STR = {
   mediaTooLarge: 'That file is too large (max 5 MB).',
   mediaInvalid: 'That file type is not supported.',
   mediaFailed: 'Could not send. Please try again.',
-  copied: 'Your ID is copied. Share it with your friend.',
-  requestSent: (id) => `Request sent to ${id}. When they accept, you become friends.`,
-  requestReceived: (id) => `${id} wants to connect with you.`,
-  nowFriends: (id) => `You and ${id} are now friends.`,
-  blockedMsg: 'Blocked. They cannot message you now.',
+  copied: 'UID copied. Share it with your person — they enter the same UID.',
+  blockedMsg: 'Blocked. You will not be matched with them again.',
   reported: 'Report sent. They are blocked now.',
-  unfriended: 'Friend removed. The conversation was deleted.',
-  blockedBar: 'This conversation is blocked. Messages cannot be sent.',
+  partnerLeft: 'The other person left.',
+  roomFull: 'This UID already has two people.',
+  waitingPartner: 'Waiting for your person to enter this UID…',
+  partnerJoined: 'Your person joined this chat.',
+  blockedBar: 'This chat is blocked. Messages cannot be sent.',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -46,13 +48,11 @@ const store = {
 };
 
 let socket = null;
-let myId = null;
+let myNickname = null;
 let restricted = false;
-let authMode = 'register';
-let friends = [];
-let requests = { incoming: [], outgoing: [] };
-let currentConv = null;      // {conversationId, friendId, blocked}
+let currentConv = null;      // {channelId, peerName, mode, uid, blocked}
 let inChat = false;
+let helloDone = false;
 let typingTimer = null;
 let peerTypingTimer = null;
 let pendingImage = null;
@@ -70,7 +70,7 @@ let lastPeerMsgId = null;
 let lastSeenSentId = null;
 
 function showScreen(name) {
-  for (const s of ['home', 'inbox', 'chat', 'restricted']) {
+  for (const s of ['home', 'waiting', 'chat', 'restricted']) {
     $('screen-' + s).classList.toggle('hidden', s !== name);
   }
   window.scrollTo({ top: 0 });
@@ -107,298 +107,138 @@ function fmtDur(sec) {
   return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
 
-/* ---------------- auth ---------------- */
-function setAuthMode(mode) {
-  authMode = mode;
-  $('tabRegister').classList.toggle('active', mode === 'register');
-  $('tabLogin').classList.toggle('active', mode === 'login');
-  $('tabRegister').setAttribute('aria-selected', mode === 'register');
-  $('tabLogin').setAttribute('aria-selected', mode === 'login');
-  $('authSubmit').textContent = mode === 'register' ? 'Create my ID' : 'Log in';
-  $('authPassword').autocomplete = mode === 'register' ? 'new-password' : 'current-password';
-  $('authPassword').placeholder = mode === 'register' ? 'At least 6 characters' : 'Your password';
-  $('authNote').textContent = mode === 'register'
-    ? 'No email, no phone number. Your ID is how people find you — choose one you can share.'
-    : 'Welcome back. Log in with your ID and password.';
-  hideAuthError();
+/* ---------------- device identity + home options ---------------- */
+function deviceId() {
+  let id = store.get('deviceId', null);
+  if (!id) {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    id = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    store.set('deviceId', id);
+  }
+  return id;
 }
-function hideAuthError() { $('authError').classList.add('hidden'); }
-function showAuthError(msg) {
-  const el = $('authError');
+function showUidError(msg) {
+  const el = $('uidError');
   el.textContent = msg;
   el.classList.remove('hidden');
 }
-async function submitAuth() {
-  const id = $('authId').value.trim();
-  const password = $('authPassword').value;
-  if (!/^[A-Za-z0-9_]{3,24}$/.test(id)) {
-    return showAuthError('ID must be 3–24 letters, numbers or underscores.');
-  }
-  if (authMode === 'register' && password.length < 6) {
-    return showAuthError('Password must be at least 6 characters.');
-  }
-  if (!password) return showAuthError('Please enter your password.');
-  const btn = $('authSubmit');
-  btn.disabled = true;
-  try {
-    const res = await fetch('/api/auth/' + authMode, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      return showAuthError(data.message || STR.connError);
-    }
-    store.set('token', data.token);
-    store.set('userId', data.userId);
-    $('authPassword').value = '';
-    hideAuthError();
-    await connectAndAuth();
-  } catch {
-    showAuthError(STR.connError);
-  } finally {
-    btn.disabled = false;
-  }
-}
-async function logout() {
-  const token = store.get('token', null);
-  if (token) {
-    fetch('/api/auth/logout', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token },
-    }).catch(() => {});
-  }
-  store.del('token');
-  store.del('userId');
-  myId = null;
-  friends = [];
-  requests = { incoming: [], outgoing: [] };
-  currentConv = null;
-  inChat = false;
-  restricted = false;
-  teardownCall(false);
-  if (socket) { socket.disconnect(); socket = null; }
-  showScreen('home');
-}
+function hideUidError() { $('uidError').classList.add('hidden'); }
 
-/* ---------------- inbox: friends + requests ---------------- */
-function avatarFor(id) {
-  const span = document.createElement('span');
-  span.className = 'avatar';
-  span.setAttribute('aria-hidden', 'true');
-  span.textContent = ([...String(id || 'S')][0] || 'S').toUpperCase();
-  return span;
+function recentUids() { return store.get('recentUids', []); }
+function rememberUid(uid) {
+  const list = [uid, ...recentUids().filter((u) => u !== uid)].slice(0, 8);
+  store.set('recentUids', list);
+  renderRecentUids();
 }
-function renderFriends() {
-  const list = $('friendsList');
-  list.innerHTML = '';
-  $('friendsEmpty').classList.toggle('hidden', friends.length > 0);
-  for (const f of friends) {
+function renderRecentUids() {
+  const list = recentUids();
+  $('recentUids').classList.toggle('hidden', list.length === 0);
+  const box = $('recentUidList');
+  box.innerHTML = '';
+  for (const uid of list) {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'row';
-    row.appendChild(avatarFor(f.friendId));
     const main = document.createElement('span');
     main.className = 'row-main';
     const name = document.createElement('strong');
-    name.textContent = f.friendId;
+    name.textContent = uid;
     const sub = document.createElement('span');
     sub.className = 'row-sub';
-    sub.textContent = f.blocked ? 'Blocked'
-      : f.lastMessage
-        ? (f.lastMessage.fromId === myId ? 'You: ' : '') + f.lastMessage.text
-        : 'Say hi to your new friend';
+    sub.textContent = 'Tap to reopen this private chat';
     main.append(name, sub);
-    const meta = document.createElement('span');
-    meta.className = 'row-meta';
-    const time = document.createElement('span');
-    time.className = 'row-time';
-    time.textContent = fmtTime(f.lastTs);
-    meta.appendChild(time);
-    if (f.unread > 0) {
-      const badge = document.createElement('span');
-      badge.className = 'unread-badge';
-      badge.textContent = f.unread > 99 ? '99+' : String(f.unread);
-      meta.appendChild(badge);
-    }
-    const presence = document.createElement('span');
-    presence.className = 'presence' + (f.online ? ' on' : '');
-    presence.title = f.online ? 'Online' : 'Offline';
-    row.append(main, meta, presence);
-    row.addEventListener('click', () => openConversation(f.conversationId, f.friendId));
-    list.appendChild(row);
+    row.appendChild(main);
+    row.addEventListener('click', () => enterUidChat(uid));
+    box.appendChild(row);
   }
 }
-function renderRequests() {
-  const panel = $('requestsPanel');
-  const list = $('requestsList');
-  list.innerHTML = '';
-  const total = requests.incoming.length + requests.outgoing.length;
-  panel.classList.toggle('hidden', total === 0);
-  for (const r of requests.incoming) {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.appendChild(avatarFor(r.fromId));
-    const main = document.createElement('span');
-    main.className = 'row-main';
-    const name = document.createElement('strong');
-    name.textContent = r.fromId;
-    const sub = document.createElement('span');
-    sub.className = 'row-sub';
-    sub.textContent = 'Wants to connect with you';
-    main.append(name, sub);
-    const actions = document.createElement('span');
-    actions.className = 'row-actions';
-    const accept = document.createElement('button');
-    accept.type = 'button';
-    accept.className = 'accept-btn';
-    accept.textContent = 'Accept';
-    accept.addEventListener('click', () => respondRequest(r.id, true));
-    const decline = document.createElement('button');
-    decline.type = 'button';
-    decline.className = 'plain-btn small';
-    decline.textContent = 'Decline';
-    decline.addEventListener('click', () => respondRequest(r.id, false));
-    actions.append(accept, decline);
-    row.append(main, actions);
-    list.appendChild(row);
-  }
-  for (const r of requests.outgoing) {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.appendChild(avatarFor(r.toId));
-    const main = document.createElement('span');
-    main.className = 'row-main';
-    const name = document.createElement('strong');
-    name.textContent = r.toId;
-    const sub = document.createElement('span');
-    sub.className = 'row-sub';
-    sub.textContent = 'Request sent — waiting for them to accept';
-    main.append(name, sub);
-    const actions = document.createElement('span');
-    actions.className = 'row-actions';
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'plain-btn small';
-    cancel.textContent = 'Cancel';
-    cancel.addEventListener('click', () => {
-      socket.emit('cancel_request', { requestId: r.id }, () => sync());
-    });
-    actions.appendChild(cancel);
-    row.append(main, actions);
-    list.appendChild(row);
+
+async function copyText(text, doneMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(doneMsg || STR.copied);
+  } catch {
+    toast(text, 6000);
   }
 }
-function respondRequest(requestId, accept) {
-  socket.emit('respond_request', { requestId, accept }, (res) => {
-    if (res && res.ok && accept && res.conversationId) {
-      toast(STR.nowFriends(res.friendId));
-      openConversation(res.conversationId, res.friendId);
-    } else if (res && res.ok) {
-      sync();
-    } else {
+
+/* Option 1: Direct Live Chat */
+function startLiveChat() {
+  ensureSocket();
+  const go = () => socket.emit('live_join', {}, (res) => {
+    if (!res || !res.ok) {
+      if (res && res.restricted) return;
       toast(STR.connError);
-      sync();
+      showScreen('home');
+      return;
     }
+    if (res.state === 'waiting') showScreen('waiting');
+    else enterChat(res);
   });
+  showScreen('waiting');
+  if (helloDone && socket.connected) go();
+  else hello().then((res) => { if (res && res.ok && !restricted) go(); });
 }
-function sync() {
-  if (!socket) return;
-  socket.emit('sync', {}, (res) => {
-    if (!res || !res.ok) return;
-    friends = res.friends || [];
-    requests = res.requests || { incoming: [], outgoing: [] };
-    renderFriends();
-    renderRequests();
+function nextLiveChat() {
+  teardownCall(false);
+  cancelRecording();
+  clearPendingImage();
+  resetInteractions();
+  currentConv = null;
+  inChat = false;
+  showScreen('waiting');
+  socket.emit('live_next', {}, (res) => {
+    if (!res || !res.ok) { toast(STR.connError); showScreen('home'); return; }
+    if (res.state === 'waiting') showScreen('waiting');
+    else enterChat(res);
   });
 }
 
-/* ---- search by ID ---- */
-function doSearch() {
-  const id = $('searchInput').value.trim();
-  const box = $('searchResult');
-  if (!id) return;
-  box.classList.remove('hidden');
-  box.textContent = 'Searching…';
-  socket.emit('search_id', { id }, (res) => {
-    box.innerHTML = '';
+/* Option 2: Search UID — both people enter the SAME UID */
+function enterUidChat(rawUid) {
+  const uid = String(rawUid || '').trim().toLowerCase();
+  hideUidError();
+  if (!/^[a-z0-9][a-z0-9_-]{2,39}$/.test(uid)) {
+    showUidError('UID must be 3–40 letters, numbers, dashes or underscores.');
+    showScreen('home');
+    return;
+  }
+  ensureSocket();
+  const go = () => socket.emit('room_join', { uid }, (res) => {
     if (!res || !res.ok) {
-      box.textContent = res && res.error === 'invalid_id'
-        ? 'ID must be 3–24 letters, numbers or underscores.'
-        : STR.connError;
+      if (res && res.restricted) return;
+      showUidError((res && res.message) ||
+        (res && res.error === 'room_full' ? STR.roomFull : STR.connError));
+      showScreen('home');
       return;
     }
-    if (!res.found) {
-      box.textContent = `No one has the ID "${id}". Check the spelling and try again.`;
-      return;
-    }
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.appendChild(avatarFor(res.userId));
-    const main = document.createElement('span');
-    main.className = 'row-main';
-    const name = document.createElement('strong');
-    name.textContent = res.userId;
-    const sub = document.createElement('span');
-    sub.className = 'row-sub';
-    const actions = document.createElement('span');
-    actions.className = 'row-actions';
-    if (res.relation === 'self') {
-      sub.textContent = 'That is your own ID.';
-    } else if (res.relation === 'friend') {
-      sub.textContent = 'Already your friend.';
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'accept-btn';
-      open.textContent = 'Open chat';
-      open.addEventListener('click', () => openConversation(res.conversationId, res.userId));
-      actions.appendChild(open);
-    } else if (res.relation === 'pending_outgoing') {
-      sub.textContent = 'Request already sent — waiting for them to accept.';
-    } else if (res.relation === 'pending_incoming') {
-      sub.textContent = 'They already sent you a request.';
-      const accept = document.createElement('button');
-      accept.type = 'button';
-      accept.className = 'accept-btn';
-      accept.textContent = 'Accept';
-      accept.addEventListener('click', () => respondRequest(res.requestId, true));
-      actions.appendChild(accept);
-    } else if (res.relation === 'blocked') {
-      sub.textContent = 'This person is blocked.';
-    } else {
-      sub.textContent = res.online ? 'Online now' : 'Offline — they will see your request when they return';
-      const send = document.createElement('button');
-      send.type = 'button';
-      send.className = 'accept-btn';
-      send.textContent = 'Send request';
-      send.addEventListener('click', () => {
-        send.disabled = true;
-        socket.emit('send_request', { id: res.userId }, (r) => {
-          if (r && r.ok && r.alreadyFriends) {
-            openConversation(r.conversationId, res.userId);
-          } else if (r && r.ok) {
-            toast(STR.requestSent(res.userId));
-            box.classList.add('hidden');
-            $('searchInput').value = '';
-            sync();
-          } else {
-            send.disabled = false;
-            toast(r && r.error === 'blocked' ? 'This person is blocked.' : STR.connError);
-          }
-        });
-      });
-      actions.appendChild(send);
-    }
-    main.append(name, sub);
-    row.append(main, actions);
-    box.appendChild(row);
+    rememberUid(uid);
+    enterChat(res);
   });
+  if (helloDone && socket.connected) go();
+  else hello().then((res) => { if (res && res.ok && !restricted) go(); });
+}
+function generateUid() {
+  ensureSocket();
+  const go = () => socket.emit('generate_uid', {}, (res) => {
+    if (!res || !res.ok) { toast(STR.connError); return; }
+    $('uidInput').value = res.uid;
+    const label = $('uidGenerated');
+    label.textContent = res.uid;
+    label.classList.remove('hidden');
+    $('uidCopyBtn').classList.remove('hidden');
+    hideUidError();
+    toast('UID generated. Copy it and give it to your person — then press Enter.', 5200);
+  });
+  if (helloDone && socket.connected) go();
+  else hello().then((res) => { if (res && res.ok) go(); });
 }
 
 /* ---------------- chat rendering ---------------- */
 function quoteSenderLabel(replyTo) {
   if (!replyTo) return '';
-  return replyTo.from === myId ? 'You' : (replyTo.nickname || replyTo.from);
+  return replyTo.from === 'me' ? 'You' : (replyTo.nickname || 'Partner');
 }
 function appendQuote(bubble, replyTo) {
   if (!replyTo) return;
@@ -449,7 +289,7 @@ function wrapMessage(bubble, { id, side, snippet, reactions }) {
   msgRegistry.set(id, {
     wrap, bubble, side,
     snippet: String(snippet || '').slice(0, 120),
-    sender: side === 'me' ? 'You' : (currentConv ? currentConv.friendId : 'Friend'),
+    sender: side === 'me' ? 'You' : (currentConv ? currentConv.peerName : 'Partner'),
     reactions: reactions || { me: null, peer: null },
   });
   attachMsgGestures(wrap, bubble, id);
@@ -557,7 +397,7 @@ function sendReaction(id, emoji) {
   closeMsgMenu();
   if (!socket || !currentConv) return;
   socket.emit('reaction',
-    { conversationId: currentConv.conversationId, messageId: id, emoji }, (res) => {
+    { channelId: currentConv.channelId, messageId: id, emoji }, (res) => {
       if (!res || !res.ok) return;
       const entry = msgRegistry.get(id);
       if (!entry) return;
@@ -603,7 +443,7 @@ function maybeSendSeen(messageId) {
   if (document.visibilityState !== 'visible') return;
   if (lastSeenSentId === messageId) return;
   lastSeenSentId = messageId;
-  socket.emit('seen', { conversationId: currentConv.conversationId, messageId });
+  socket.emit('seen', { channelId: currentConv.channelId, messageId });
 }
 function resetInteractions() {
   msgRegistry = new Map();
@@ -617,7 +457,7 @@ function resetInteractions() {
 }
 
 function renderHistoryMessage(m) {
-  const side = m.fromId === myId ? 'me' : 'peer';
+  const side = m.mine ? 'me' : 'peer';
   const opts = { id: m.id, replyTo: m.replyTo, reactions: m.reactions };
   if (m.kind === 'image' && m.data) {
     const url = URL.createObjectURL(new Blob([m.data], { type: m.mime || 'image/jpeg' }));
@@ -630,60 +470,69 @@ function renderHistoryMessage(m) {
   }
 }
 
-function openConversation(conversationId, friendId) {
-  if (!socket) return;
-  socket.emit('open_conversation', { conversationId }, (res) => {
-    if (!res || !res.ok) { toast(STR.connError); sync(); return; }
-    currentConv = {
-      conversationId: res.conversationId,
-      friendId: res.friendId || friendId,
-      blocked: res.blocked,
-    };
-    inChat = true;
-    resetInteractions();
-    teardownCall(false);
-    clearPendingImage();
-    cancelRecording();
-    $('messages').innerHTML = '';
-    $('typingRow').hidden = true;
-    $('peerName').textContent = currentConv.friendId;
-    $('peerAvatar').textContent =
-      ([...currentConv.friendId][0] || 'S').toUpperCase();
-    $('peerStatus').textContent = res.online ? 'Online' : 'Offline';
-    myConsent = Boolean(res.consent && res.consent.you);
-    peerConsent = Boolean(res.consent && res.consent.peer);
-    updateConsentUI();
-    updateBlockedBar();
-    showScreen('chat');
-    for (const m of res.messages || []) renderHistoryMessage(m);
-    if (res.peerSeenMessageId) showSeen(res.peerSeenMessageId);
-    if (lastPeerMsgId) maybeSendSeen(lastPeerMsgId);
-    const box = $('messages');
-    box.scrollTop = box.scrollHeight;
-    if (pendingIncomingCall &&
-        pendingIncomingCall.conversationId === currentConv.conversationId) {
-      const data = pendingIncomingCall;
-      pendingIncomingCall = null;
-      showIncomingCall(data);
-    }
-    sync(); // unread clears
-  });
+function enterChat(res) {
+  currentConv = {
+    channelId: res.channelId,
+    peerName: res.peerNickname || (res.mode === 'room' ? 'Your person' : 'Stranger'),
+    mode: res.mode,
+    uid: res.uid || null,
+    blocked: Boolean(res.blocked),
+    peerJoined: res.mode === 'live' ? true : Boolean(res.peerJoined),
+  };
+  inChat = true;
+  resetInteractions();
+  teardownCall(false);
+  clearPendingImage();
+  cancelRecording();
+  $('messages').innerHTML = '';
+  $('typingRow').hidden = true;
+  $('peerName').textContent = currentConv.peerName;
+  $('peerAvatar').textContent =
+    ([...currentConv.peerName][0] || 'S').toUpperCase();
+  $('peerStatus').textContent = res.mode === 'live'
+    ? 'Live · connected'
+    : !currentConv.peerJoined ? STR.waitingPartner
+    : res.peerOnline ? 'Online' : 'Offline — messages are saved';
+  $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
+  $('uidBar').classList.toggle('hidden', res.mode !== 'room');
+  if (res.mode === 'room') $('uidBarText').textContent = res.uid;
+  myConsent = Boolean(res.consent && res.consent.you);
+  peerConsent = Boolean(res.consent && res.consent.peer);
+  updateConsentUI();
+  updateBlockedBar();
+  showScreen('chat');
+  for (const m of res.messages || []) renderHistoryMessage(m);
+  if (res.peerSeenMessageId) showSeen(res.peerSeenMessageId);
+  if (lastPeerMsgId) maybeSendSeen(lastPeerMsgId);
+  const box = $('messages');
+  box.scrollTop = box.scrollHeight;
+  if (res.mode === 'room' && !currentConv.peerJoined) {
+    addMessage('You are in. Give this UID to your person — when they enter the same UID, you will both be in this chat.', 'system');
+  }
 }
 function updateBlockedBar() {
   const blocked = Boolean(currentConv && currentConv.blocked);
   $('blockedBar').classList.toggle('hidden', !blocked);
   $('messageInput').disabled = blocked;
   $('sendBtn').disabled = blocked;
+  $('unblockBtn').classList.toggle('hidden',
+    !(blocked && currentConv && currentConv.mode === 'room'));
   updateConsentUI();
 }
-function backToInbox() {
+function backHome() {
   teardownCall(true);
   cancelRecording();
+  clearPendingImage();
+  if (socket && currentConv) {
+    socket.emit(currentConv.mode === 'live' ? 'live_leave' : 'room_leave', {});
+  } else if (socket) {
+    socket.emit('live_leave', {});
+  }
   inChat = false;
   currentConv = null;
   resetInteractions();
-  showScreen('inbox');
-  sync();
+  renderRecentUids();
+  showScreen('home');
 }
 
 /* ---------------- image / voice messages ---------------- */
@@ -693,7 +542,7 @@ function addImageMessage(url, kind, opts = {}) {
   appendQuote(div, opts.replyTo);
   const img = document.createElement('img');
   img.src = url;
-  img.alt = kind === 'me' ? 'Image you sent' : 'Image from your friend';
+  img.alt = kind === 'me' ? 'Image you sent' : 'Image you received';
   img.loading = 'lazy';
   img.addEventListener('click', () => window.open(url, '_blank'));
   div.appendChild(img);
@@ -737,7 +586,7 @@ async function sendPendingImage() {
   $('imagePreviewBar').classList.add('hidden');
   const data = await blob.arrayBuffer();
   socket.emit('image',
-    { conversationId: currentConv.conversationId, data, ...replyPayload() }, (res) => {
+    { channelId: currentConv.channelId, data, ...replyPayload() }, (res) => {
       if (res && res.ok) {
         addImageMessage(url, 'me', { id: res.id, replyTo: res.replyTo });
         clearReplyTarget();
@@ -837,7 +686,7 @@ function finishRecording(send) {
     const url = URL.createObjectURL(blob);
     const data = await blob.arrayBuffer();
     socket.emit('voice',
-      { conversationId: currentConv.conversationId, data, duration, ...replyPayload() },
+      { channelId: currentConv.channelId, data, duration, ...replyPayload() },
       (res) => {
         if (res && res.ok) {
           addVoiceMessage(url, duration, 'me', { id: res.id, replyTo: res.replyTo });
@@ -890,7 +739,7 @@ async function openPeerConnection() {
   pc.onicecandidate = (e) => {
     if (e.candidate && socket && currentConv) {
       socket.emit('call_ice',
-        { conversationId: currentConv.conversationId, candidate: e.candidate.toJSON() });
+        { channelId: currentConv.channelId, candidate: e.candidate.toJSON() });
     }
   };
   pc.onconnectionstatechange = () => {
@@ -902,7 +751,7 @@ async function openPeerConnection() {
 }
 function teardownCall(notifyServer) {
   if (notifyServer && socket && currentConv && callState !== 'idle') {
-    socket.emit('call_end', { conversationId: currentConv.conversationId });
+    socket.emit('call_end', { channelId: currentConv.channelId });
   }
   if (pc) { try { pc.close(); } catch { /* noop */ } pc = null; }
   if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
@@ -944,10 +793,10 @@ async function startCall() {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     socket.emit('call_offer',
-      { conversationId: currentConv.conversationId, sdp: pc.localDescription }, (res) => {
+      { channelId: currentConv.channelId, sdp: pc.localDescription }, (res) => {
         if (!res || !res.ok) {
-          endCallLocal(res && res.error === 'busy' ? 'Your friend is busy.'
-            : res && res.error === 'peer_offline' ? 'Your friend is offline.'
+          endCallLocal(res && res.error === 'busy' ? 'They are busy.'
+            : res && res.error === 'peer_offline' ? 'They are offline right now.'
             : STR.consentNone);
         }
       });
@@ -965,13 +814,13 @@ async function acceptCall() {
     await pc.setLocalDescription(answer);
     incomingOffer = null;
     socket.emit('call_answer',
-      { conversationId: currentConv.conversationId, sdp: pc.localDescription }, (res) => {
+      { channelId: currentConv.channelId, sdp: pc.localDescription }, (res) => {
         if (res && res.ok) setCallActive();
         else endCallLocal(STR.callEnded);
       });
   } catch {
     if (socket && currentConv) {
-      socket.emit('call_decline', { conversationId: currentConv.conversationId });
+      socket.emit('call_decline', { channelId: currentConv.channelId });
     }
     endCallLocal(STR.micDenied);
   }
@@ -1006,7 +855,12 @@ function ensureSocket() {
   if (socket) return socket;
   socket = io({ transports: ['websocket', 'polling'], reconnectionAttempts: Infinity });
 
-  socket.on('stats', (s) => { if (s) $('onlineCount').textContent = s.online; });
+  socket.on('stats', (s) => {
+    if (!s) return;
+    $('onlineCount').textContent = s.online;
+    const w = $('waitingOnline');
+    if (w) w.textContent = s.online;
+  });
   socket.on('restricted', (data) => {
     showRestricted(data && data.helpMessages);
     toast(STR.restricted, 6000);
@@ -1014,8 +868,8 @@ function ensureSocket() {
   socket.on('unbanned', () => {
     restricted = false;
     toast(STR.unbanned, 5000);
-    showScreen('inbox');
-    sync();
+    showScreen('home');
+
   });
   socket.on('help_message', (msg) => {
     if (!msg) return;
@@ -1025,70 +879,75 @@ function ensureSocket() {
       toast(STR.helpReplied, 4000);
     }
   });
-  socket.on('friends', (data) => {
-    friends = (data && data.friends) || [];
-    renderFriends();
-    if (currentConv) {
-      const f = friends.find((x) => x.conversationId === currentConv.conversationId);
-      if (f) {
-        $('peerStatus').textContent = f.online ? 'Online' : 'Offline';
-        if (f.blocked !== currentConv.blocked) {
-          currentConv.blocked = f.blocked;
-          updateBlockedBar();
-        }
-      }
+  socket.on('live_matched', (res) => {
+    if (res && res.ok) enterChat(res);
+  });
+  socket.on('partner_left', ({ channelId } = {}) => {
+    if (!currentConv || currentConv.channelId !== channelId) return;
+    teardownCall(false);
+    addMessage(STR.partnerLeft + ' Tap Next to meet someone new, or go back.', 'system');
+    $('peerStatus').textContent = 'Disconnected';
+    currentConv.blocked = true; // composer off until Next / back
+    updateBlockedBar();
+    $('blockedBar').classList.add('hidden');
+  });
+  socket.on('room_peer_joined', (data) => {
+    if (!currentConv || !data || currentConv.channelId !== data.channelId) return;
+    currentConv.peerJoined = true;
+    if (data.peerNickname) {
+      currentConv.peerName = data.peerNickname;
+      $('peerName').textContent = data.peerNickname;
+      $('peerAvatar').textContent = ([...data.peerNickname][0] || 'S').toUpperCase();
+    }
+    $('peerStatus').textContent = 'Online';
+    addMessage(STR.partnerJoined, 'system');
+  });
+  socket.on('room_reset', ({ channelId } = {}) => {
+    if (currentConv && currentConv.channelId === channelId) {
+      toast('The admin reset this UID chat. Enter the UID again to rejoin.', 6000);
+      backHome();
     }
   });
-  socket.on('requests', (data) => {
-    requests = data || { incoming: [], outgoing: [] };
-    renderRequests();
-  });
-  socket.on('request_received', ({ request } = {}) => {
-    if (request) toast(STR.requestReceived(request.fromId), 5000);
-    sync();
-  });
-  socket.on('request_accepted', ({ friendId } = {}) => {
-    if (friendId) toast(STR.nowFriends(friendId), 5000);
-    sync();
-  });
-  socket.on('request_declined', () => sync());
-  socket.on('unfriended', ({ conversationId } = {}) => {
-    if (currentConv && currentConv.conversationId === conversationId) {
-      toast('This friend removed the conversation.', 4000);
-      backToInbox();
-    } else sync();
-  });
-  socket.on('blocked_state', ({ conversationId, blocked } = {}) => {
-    if (currentConv && currentConv.conversationId === conversationId) {
+  socket.on('blocked_state', ({ channelId, blocked } = {}) => {
+    if (currentConv && currentConv.channelId === channelId) {
       currentConv.blocked = blocked;
       updateBlockedBar();
     }
-    sync();
   });
-  socket.on('block_removed', () => sync());
+  socket.on('block_removed', () => {
+    if (currentConv && currentConv.mode === 'room') {
+      currentConv.blocked = false;
+      updateBlockedBar();
+    }
+  });
 
   const inThisChat = (msg) =>
-    inChat && currentConv && msg && msg.conversationId === currentConv.conversationId;
+    inChat && currentConv && msg && msg.channelId === currentConv.channelId;
 
   socket.on('message', (msg) => {
-    if (!inThisChat(msg)) { sync(); return; }
+    if (!inThisChat(msg)) {
+      if (msg && msg.channelId && msg.channelId.startsWith('room:')) {
+        toast('New message in your UID chat ' + msg.channelId.slice(5), 4500);
+      }
+      return;
+    }
     $('typingRow').hidden = true;
     addMessage(msg.text, 'peer', { id: msg.id, replyTo: msg.replyTo });
-    sync();
+
   });
   socket.on('image', (msg) => {
-    if (!inThisChat(msg) || !msg.data) { sync(); return; }
+    if (!inThisChat(msg) || !msg.data) return;
     $('typingRow').hidden = true;
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'image/jpeg' }));
     addImageMessage(url, 'peer', { id: msg.id, replyTo: msg.replyTo });
-    sync();
+
   });
   socket.on('voice', (msg) => {
-    if (!inThisChat(msg) || !msg.data) { sync(); return; }
+    if (!inThisChat(msg) || !msg.data) return;
     $('typingRow').hidden = true;
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'audio/webm' }));
     addVoiceMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo });
-    sync();
+
   });
   socket.on('reaction', (event) => {
     if (!inThisChat(event)) return;
@@ -1104,7 +963,7 @@ function ensureSocket() {
   socket.on('typing', (event) => {
     if (!inThisChat(event)) return;
     $('typingRow').hidden = !event.isTyping;
-    $('typingRow').textContent = `${currentConv.friendId} is typing…`;
+    $('typingRow').textContent = `${currentConv.peerName} is typing…`;
     clearTimeout(peerTypingTimer);
     if (event.isTyping) {
       peerTypingTimer = setTimeout(() => { $('typingRow').hidden = true; }, 3500);
@@ -1119,12 +978,7 @@ function ensureSocket() {
   });
   socket.on('call_incoming', (data) => {
     if (!data) return;
-    if (!inChat || !currentConv || currentConv.conversationId !== data.conversationId) {
-      // Open the friend's chat so they can accept/decline there.
-      pendingIncomingCall = data;
-      openConversation(data.conversationId, data.from);
-      return;
-    }
+    if (!inChat || !currentConv || currentConv.channelId !== data.channelId) return;
     showIncomingCall(data);
   });
   socket.on('call_answered', async ({ sdp } = {}) => {
@@ -1152,55 +1006,25 @@ function ensureSocket() {
   socket.on('disconnect', () => {
     if (callState !== 'idle') endCallLocal(STR.callEnded);
   });
-  socket.on('connect', () => {
-    if (store.get('token', null) && myId) authenticate();
-  });
+  socket.on('connect', () => { hello(); });
+  socket.on('disconnect', () => { helloDone = false; });
   return socket;
 }
-let pendingIncomingCall = null;
-function showIncomingCall(data) {
-  if (callState !== 'idle') return;
-  callState = 'incoming';
-  incomingOffer = data.sdp;
-  showCallBar(STR.callIncoming(data.from || 'Your friend'), ['accept', 'decline']);
-}
-
-function authenticate() {
+function hello() {
   return new Promise((resolve) => {
     ensureSocket();
-    const token = store.get('token', null);
-    if (!token) { showScreen('home'); return resolve({ ok: false }); }
-    const send = () => socket.emit('auth', { token }, (res) => {
-      if (!res || !res.ok) {
-        store.del('token');
-        store.del('userId');
-        myId = null;
-        showScreen('home');
-        return resolve(res || { ok: false });
-      }
-      myId = res.userId;
-      store.set('userId', myId);
-      $('myIdText').textContent = myId;
-      friends = res.friends || [];
-      requests = res.requests || { incoming: [], outgoing: [] };
-      renderFriends();
-      renderRequests();
+    const send = () => socket.emit('hello', { deviceId: deviceId() }, (res) => {
+      if (!res || !res.ok) { resolve(res || { ok: false }); return; }
+      helloDone = true;
+      myNickname = res.nickname;
       if (res.unbannedNotice) toast(STR.unbanned, 5000);
       if (res.restricted) showRestricted(res.helpMessages);
-      else {
-        restricted = false;
-        if (!inChat) showScreen('inbox');
-      }
+      else restricted = false;
       resolve(res);
     });
     if (socket.connected) send();
     else socket.once('connect', send);
   });
-}
-function connectAndAuth() {
-  ensureSocket();
-  if (!socket.connected) socket.connect();
-  return authenticate();
 }
 
 /* ---------------- events ---------------- */
@@ -1209,33 +1033,24 @@ function init() {
   fetch('/api/stats').then((r) => r.json())
     .then((s) => { $('onlineCount').textContent = s.online; }).catch(() => {});
 
-  $('tabRegister').addEventListener('click', () => setAuthMode('register'));
-  $('tabLogin').addEventListener('click', () => setAuthMode('login'));
-  $('authSubmit').addEventListener('click', submitAuth);
-  for (const id of ['authId', 'authPassword']) {
-    $(id).addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); submitAuth(); }
-    });
-  }
-  setAuthMode('register');
-
-  $('copyIdBtn').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(myId || '');
-      toast(STR.copied);
-    } catch {
-      toast('Your ID is ' + myId);
-    }
+  $('liveChatBtn').addEventListener('click', startLiveChat);
+  $('waitingCancelBtn').addEventListener('click', () => {
+    if (socket) socket.emit('live_leave', {});
+    showScreen('home');
   });
-  $('logoutBtn').addEventListener('click', logout);
-  $('restrictedLogoutBtn').addEventListener('click', logout);
-
-  $('searchBtn').addEventListener('click', doSearch);
-  $('searchInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+  $('uidEnterBtn').addEventListener('click', () => enterUidChat($('uidInput').value));
+  $('uidInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); enterUidChat($('uidInput').value); }
   });
+  $('uidGenerateBtn').addEventListener('click', generateUid);
+  $('uidCopyBtn').addEventListener('click', () => copyText($('uidInput').value.trim()));
+  $('uidBarCopyBtn').addEventListener('click', () => {
+    if (currentConv && currentConv.uid) copyText(currentConv.uid);
+  });
+  $('nextBtn').addEventListener('click', nextLiveChat);
+  renderRecentUids();
 
-  $('backBtn').addEventListener('click', backToInbox);
+  $('backBtn').addEventListener('click', backHome);
 
   // Send via explicit click / Enter, not only form submission
   // (some embedded browsers intercept form submits). Input clears
@@ -1245,9 +1060,9 @@ function init() {
     const text = input.value.trim();
     if (!text || !socket || !currentConv) return;
     input.value = '';
-    socket.emit('typing', { conversationId: currentConv.conversationId, isTyping: false });
+    socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
     socket.emit('message',
-      { conversationId: currentConv.conversationId, text, ...replyPayload() }, (res) => {
+      { channelId: currentConv.channelId, text, ...replyPayload() }, (res) => {
         if (!res || !res.ok) {
           if (res && res.error === 'abuse_blocked') showAbuseWarning(res.abuse);
           else if (res && res.error === 'blocked') toast(STR.blockedBar);
@@ -1269,11 +1084,11 @@ function init() {
   $('composer').addEventListener('submit', (e) => { e.preventDefault(); sendChatMessage(); });
   $('messageInput').addEventListener('input', () => {
     if (!socket || !currentConv) return;
-    socket.emit('typing', { conversationId: currentConv.conversationId, isTyping: true });
+    socket.emit('typing', { channelId: currentConv.channelId, isTyping: true });
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => {
       if (currentConv) {
-        socket.emit('typing', { conversationId: currentConv.conversationId, isTyping: false });
+        socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
       }
     }, 1600);
   });
@@ -1325,7 +1140,7 @@ function init() {
     if (!socket || !currentConv) { e.target.checked = false; return; }
     const allow = e.target.checked;
     socket.emit('call_consent',
-      { conversationId: currentConv.conversationId, allow }, (res) => {
+      { channelId: currentConv.channelId, allow }, (res) => {
         if (res && res.ok) {
           myConsent = Boolean(res.you);
           peerConsent = Boolean(res.peer);
@@ -1338,7 +1153,7 @@ function init() {
   $('callAcceptBtn').addEventListener('click', acceptCall);
   $('callDeclineBtn').addEventListener('click', () => {
     if (socket && currentConv) {
-      socket.emit('call_decline', { conversationId: currentConv.conversationId });
+      socket.emit('call_decline', { channelId: currentConv.channelId });
     }
     endCallLocal(null);
   });
@@ -1387,51 +1202,41 @@ function init() {
     if (!btn || !socket || !currentConv) return;
     $('reportModal').classList.add('hidden');
     socket.emit('report',
-      { conversationId: currentConv.conversationId, reason: btn.dataset.reason }, (res) => {
+      { channelId: currentConv.channelId, reason: btn.dataset.reason }, (res) => {
         if (res && res.ok) {
-          currentConv.blocked = true;
-          updateBlockedBar();
           toast(STR.reported);
-          sync();
+          if (res.disconnected) backHome();
+          else { currentConv.blocked = true; updateBlockedBar(); }
         }
       });
   });
   $('blockOnlyBtn').addEventListener('click', () => {
     if (!socket || !currentConv) return;
     $('reportModal').classList.add('hidden');
-    socket.emit('block', { conversationId: currentConv.conversationId }, (res) => {
+    socket.emit('block', { channelId: currentConv.channelId }, (res) => {
       if (res && res.ok) {
-        currentConv.blocked = true;
-        updateBlockedBar();
-        $('unblockBtn').classList.remove('hidden');
         toast(STR.blockedMsg);
-        sync();
+        if (res.disconnected) backHome();
+        else {
+          currentConv.blocked = true;
+          updateBlockedBar();
+          $('unblockBtn').classList.remove('hidden');
+        }
       }
     });
   });
   $('unblockBtn').addEventListener('click', () => {
     if (!socket || !currentConv) return;
-    socket.emit('unblock', { conversationId: currentConv.conversationId }, (res) => {
+    socket.emit('unblock', { channelId: currentConv.channelId }, (res) => {
       if (res && res.ok) {
         currentConv.blocked = false;
         updateBlockedBar();
-        sync();
       } else toast('Only the person who blocked, or the admin, can remove this block.');
     });
   });
-  $('unfriendBtn').addEventListener('click', () => {
-    if (!socket || !currentConv) return;
-    if (!window.confirm(`Remove ${currentConv.friendId} from your friends? The conversation will be deleted for both of you.`)) return;
-    socket.emit('unfriend', { conversationId: currentConv.conversationId }, (res) => {
-      if (res && res.ok) {
-        toast(STR.unfriended);
-        backToInbox();
-      }
-    });
-  });
 
-  // Returning user with a saved session goes straight to their friends.
-  if (store.get('token', null)) connectAndAuth();
+  // Device identity handshake (also re-runs on reconnect).
+  hello();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -1,10 +1,10 @@
 'use strict';
 /**
- * Soulmate ID-model storage.
+ * Soulmate storage (direct live chat + shared-UID rooms).
  *
  * Two backends, one async repository interface:
  *  - PostgreSQL when DATABASE_URL is set (Neon free tier works; this is
- *    what production should use so accounts, friends, conversations,
+ *    what production should use so devices, UID rooms,
  *    messages, blocks, reports and appeals survive restarts/redeploys).
  *  - SQLite (Node's built-in node:sqlite, no extra dependency) as the
  *    local/dev fallback, file from SOULMATE_DB_FILE or ./data/soulmate.db.
@@ -101,6 +101,54 @@ const SCHEMA = (blobType, intType) => [
      source TEXT NOT NULL,
      strike INTEGER NOT NULL,
      ts ${intType} NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS devices (
+     device_hash TEXT PRIMARY KEY,
+     nickname TEXT NOT NULL,
+     created_at ${intType} NOT NULL,
+     restricted INTEGER NOT NULL DEFAULT 0,
+     ban_reason TEXT,
+     ban_report_id TEXT,
+     ban_ts ${intType},
+     unban_notice INTEGER NOT NULL DEFAULT 0,
+     strike_count INTEGER NOT NULL DEFAULT 0
+   )`,
+  `CREATE TABLE IF NOT EXISTS rooms (
+     uid TEXT PRIMARY KEY,
+     created_at ${intType} NOT NULL,
+     last_ts ${intType} NOT NULL,
+     consent_a INTEGER NOT NULL DEFAULT 0,
+     consent_b INTEGER NOT NULL DEFAULT 0,
+     seen_a TEXT,
+     seen_b TEXT
+   )`,
+  `CREATE TABLE IF NOT EXISTS room_members (
+     room_uid TEXT NOT NULL,
+     side TEXT NOT NULL,
+     device_hash TEXT NOT NULL,
+     joined_at ${intType} NOT NULL,
+     PRIMARY KEY (room_uid, side),
+     UNIQUE (room_uid, device_hash)
+   )`,
+  `CREATE TABLE IF NOT EXISTS room_messages (
+     id TEXT PRIMARY KEY,
+     room_uid TEXT NOT NULL,
+     from_side TEXT NOT NULL,
+     from_device TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     text TEXT,
+     media ${blobType},
+     mime TEXT,
+     duration INTEGER,
+     reply_to TEXT,
+     ts ${intType} NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_room_messages ON room_messages (room_uid, ts)`,
+  `CREATE TABLE IF NOT EXISTS room_reactions (
+     message_id TEXT NOT NULL,
+     side TEXT NOT NULL,
+     emoji TEXT NOT NULL,
+     PRIMARY KEY (message_id, side)
    )`,
 ];
 
@@ -399,6 +447,190 @@ class Db {
        JOIN messages m ON m.id = r.message_id WHERE m.conversation_id = ?`,
       [conversationId]);
   }
+
+  /* ---------------- devices (no account, no credential) ----------------
+     Identity is a random device token kept in the browser; only its
+     SHA-256 hash is stored here. */
+  async getOrCreateDevice(deviceHash, nickname) {
+    let d = await this.getDevice(deviceHash);
+    if (!d) {
+      await this.q(
+        'INSERT INTO devices (device_hash, nickname, created_at) VALUES (?, ?, ?)',
+        [deviceHash, nickname, Date.now()]);
+      d = await this.getDevice(deviceHash);
+    }
+    return d;
+  }
+  async getDevice(deviceHash) {
+    const d = await this.one('SELECT * FROM devices WHERE device_hash = ?', [deviceHash]);
+    if (!d) return null;
+    return {
+      id: d.device_hash, nickname: d.nickname,
+      created_at: num(d.created_at), restricted: Boolean(d.restricted),
+      ban_reason: d.ban_reason, ban_report_id: d.ban_report_id,
+      ban_ts: num(d.ban_ts), unban_notice: Boolean(d.unban_notice),
+      strike_count: num(d.strike_count) || 0,
+    };
+  }
+  async countDevices() {
+    const r = await this.one('SELECT COUNT(*) AS c FROM devices');
+    return num(r.c);
+  }
+  async setDeviceRestricted(deviceHash, reason, reportId) {
+    await this.q(
+      'UPDATE devices SET restricted = 1, ban_reason = ?, ban_report_id = ?, ban_ts = ? WHERE device_hash = ?',
+      [reason || null, reportId || null, Date.now(), deviceHash]);
+  }
+  async clearDeviceRestricted(deviceHash) {
+    await this.q(
+      'UPDATE devices SET restricted = 0, ban_reason = NULL, ban_report_id = NULL, ban_ts = NULL, strike_count = 0 WHERE device_hash = ?',
+      [deviceHash]);
+  }
+  async setDeviceUnbanNotice(deviceHash, on) {
+    await this.q('UPDATE devices SET unban_notice = ? WHERE device_hash = ?',
+      [on ? 1 : 0, deviceHash]);
+  }
+  async listRestrictedDevices() {
+    const rows = await this.q(
+      'SELECT device_hash, nickname, ban_reason, ban_report_id, ban_ts FROM devices WHERE restricted = 1 ORDER BY ban_ts DESC');
+    return rows.map((r) => ({
+      userId: r.device_hash, nickname: r.nickname, reason: r.ban_reason,
+      reportId: r.ban_report_id, ts: num(r.ban_ts),
+    }));
+  }
+  async addDeviceStrike(id, deviceHash, category, text, source) {
+    const device = await this.getDevice(deviceHash);
+    const count = (device ? device.strike_count : 0) + 1;
+    await this.q('UPDATE devices SET strike_count = ? WHERE device_hash = ?', [count, deviceHash]);
+    await this.q(
+      'INSERT INTO strikes (id, user_id, category, text, source, strike, ts) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, deviceHash, category, text, source, count, Date.now()]);
+    return count;
+  }
+
+  /* ---------------- shared-UID rooms ----------------
+     Both people enter the SAME UID; the first two distinct devices
+     claim sides a/b, the same device resumes its side, a third
+     distinct device is rejected. History persists in room_messages. */
+  async getRoom(uid) {
+    const r = await this.one('SELECT * FROM rooms WHERE uid = ?', [uid]);
+    return r ? this.mapRoom(r) : null;
+  }
+  async createRoom(uid) {
+    const now = Date.now();
+    await this.q('INSERT INTO rooms (uid, created_at, last_ts) VALUES (?, ?, ?)',
+      [uid, now, now]);
+    return this.getRoom(uid);
+  }
+  async countRooms() {
+    const r = await this.one('SELECT COUNT(*) AS c FROM rooms');
+    return num(r.c);
+  }
+  mapRoom(r) {
+    return {
+      uid: r.uid, createdAt: num(r.created_at), lastTs: num(r.last_ts),
+      consentA: Boolean(r.consent_a), consentB: Boolean(r.consent_b),
+      seenA: r.seen_a || null, seenB: r.seen_b || null,
+    };
+  }
+  async roomMembers(uid) {
+    const rows = await this.q(
+      'SELECT * FROM room_members WHERE room_uid = ? ORDER BY side ASC', [uid]);
+    return rows.map((r) => ({
+      roomUid: r.room_uid, side: r.side, deviceHash: r.device_hash,
+      joinedAt: num(r.joined_at),
+    }));
+  }
+  async addRoomMember(uid, side, deviceHash) {
+    await this.q(
+      'INSERT INTO room_members (room_uid, side, device_hash, joined_at) VALUES (?, ?, ?, ?)',
+      [uid, side, deviceHash, Date.now()]);
+  }
+  async resetRoomMembers(uid) {
+    await this.q('DELETE FROM room_members WHERE room_uid = ?', [uid]);
+    await this.q(
+      'UPDATE rooms SET consent_a = 0, consent_b = 0, seen_a = NULL, seen_b = NULL WHERE uid = ?',
+      [uid]);
+  }
+  async listRooms(limit = 200) {
+    const rows = await this.q(
+      `SELECT r.*, (SELECT COUNT(*) FROM room_members m WHERE m.room_uid = r.uid) AS members,
+              (SELECT COUNT(*) FROM room_messages x WHERE x.room_uid = r.uid) AS messages
+       FROM rooms r ORDER BY r.last_ts DESC LIMIT ${Number(limit) || 200}`);
+    const out = [];
+    for (const r of rows) {
+      const members = await this.roomMembers(r.uid);
+      const withNames = [];
+      for (const m of members) {
+        const d = await this.getDevice(m.deviceHash);
+        withNames.push({ side: m.side, nickname: d ? d.nickname : 'Unknown', joinedAt: m.joinedAt });
+      }
+      out.push({
+        uid: r.uid, createdAt: num(r.created_at), lastTs: num(r.last_ts),
+        memberCount: num(r.members), messageCount: num(r.messages),
+        members: withNames,
+      });
+    }
+    return out;
+  }
+  async setRoomConsent(uid, side, allow) {
+    const col = side === 'a' ? 'consent_a' : 'consent_b';
+    await this.q(`UPDATE rooms SET ${col} = ? WHERE uid = ?`, [allow ? 1 : 0, uid]);
+  }
+  async setRoomSeen(uid, side, messageId) {
+    const col = side === 'a' ? 'seen_a' : 'seen_b';
+    await this.q(`UPDATE rooms SET ${col} = ? WHERE uid = ?`, [messageId, uid]);
+  }
+  async addRoomMessage(m) {
+    await this.q(
+      `INSERT INTO room_messages (id, room_uid, from_side, from_device, kind, text, media, mime, duration, reply_to, ts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [m.id, m.roomUid, m.fromSide, m.fromDevice, m.kind, m.text || null,
+       m.media || null, m.mime || null, m.duration || null,
+       m.replyTo ? JSON.stringify(m.replyTo) : null, m.ts]);
+    await this.q('UPDATE rooms SET last_ts = ? WHERE uid = ?', [m.ts, m.roomUid]);
+  }
+  async getRoomMessage(id) {
+    const r = await this.one('SELECT * FROM room_messages WHERE id = ?', [id]);
+    return r ? this.mapRoomMessage(r) : null;
+  }
+  async listRoomMessages(uid, limit = 200) {
+    const rows = await this.q(
+      `SELECT * FROM room_messages WHERE room_uid = ? ORDER BY ts DESC LIMIT ${Number(limit) || 200}`,
+      [uid]);
+    return rows.reverse().map((r) => this.mapRoomMessage(r));
+  }
+  mapRoomMessage(r) {
+    return {
+      id: r.id, roomUid: r.room_uid, fromSide: r.from_side,
+      fromDevice: r.from_device, kind: r.kind, text: r.text,
+      media: r.media ? Buffer.from(r.media) : null,
+      mime: r.mime, duration: r.duration === null ? null : num(r.duration),
+      replyTo: r.reply_to ? JSON.parse(r.reply_to) : null,
+      ts: num(r.ts),
+    };
+  }
+  async setRoomReaction(messageId, side, emoji) {
+    await this.q('DELETE FROM room_reactions WHERE message_id = ? AND side = ?',
+      [messageId, side]);
+    if (emoji) {
+      await this.q(
+        'INSERT INTO room_reactions (message_id, side, emoji) VALUES (?, ?, ?)',
+        [messageId, side, emoji]);
+    }
+  }
+  async getRoomReaction(messageId, side) {
+    const r = await this.one(
+      'SELECT emoji FROM room_reactions WHERE message_id = ? AND side = ?',
+      [messageId, side]);
+    return r ? r.emoji : null;
+  }
+  async roomReactions(uid) {
+    return this.q(
+      `SELECT r.message_id, r.side, r.emoji FROM room_reactions r
+       JOIN room_messages m ON m.id = r.message_id WHERE m.room_uid = ?`, [uid]);
+  }
+
 
   /* ---------------- blocks ---------------- */
   pairKey(a, b) { return [a, b].sort().join('|'); }

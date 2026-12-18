@@ -1,17 +1,23 @@
 'use strict';
 /**
- * Soulmate — ID-based private chat (pivot 2026-12-18).
+ * Soulmate — direct live chat + shared-UID private chat.
  *
- * Model: create your own ID + password (no email/phone), share your ID,
- * search a person's ID and send a connect request; when they accept you
- * automatically become friends — a permanent conversation both sides can
- * always reopen without searching again. Built for a specific few /
- * 100–200 people first. The previous random-stranger matching server is
- * kept dormant in src/dormant/ for a possible future version.
+ * Homepage has exactly two options, no account creation:
+ *  1) Direct live chat: tap, wait, auto-connect one-to-one with whoever
+ *     else enters at the same time. Ephemeral; Next / Leave anytime.
+ *     Each side shows a random pseudonym user ID.
+ *  2) Search UID: both people enter the SAME UID (typed or generated,
+ *     e.g. blue-tiger-4821) and land in the same private chat. The
+ *     first two distinct devices claim the two sides; returning on the
+ *     same device resumes that side with full history, which persists
+ *     in the database and is never lost. A third distinct device is
+ *     rejected. Admin can reset a room's members (phone change)
+ *     without deleting history.
  *
- * Storage: PostgreSQL via DATABASE_URL (Neon), SQLite fallback locally
- * (src/db.js). Passwords are scrypt-hashed, session tokens stored hashed,
- * neither is ever visible to the admin.
+ * Identity is a random device token in localStorage; only its SHA-256
+ * hash is stored server-side. Storage: PostgreSQL via DATABASE_URL
+ * (Neon), SQLite fallback locally (src/db.js). Old ID-account tables
+ * stay in the DB unused; nothing is dropped.
  */
 const crypto = require('crypto');
 const path = require('path');
@@ -32,9 +38,31 @@ const ABUSE_STRIKE_LIMIT = 3;
 const ABUSE_WARNING_TEXT =
   '⚠️ This kind of language is not allowed on Soulmate. ' +
   'Continuing may get you banned.';
-const ID_RE = /^[A-Za-z0-9_]{3,24}$/;
-const SESSION_MS = 180 * 24 * 60 * 60 * 1000;
+const UID_RE = /^[a-z0-9][a-z0-9_-]{2,39}$/;
+const DEVICE_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
+const NAME_A = ['Blue', 'Night', 'Moon', 'Silent', 'Golden', 'Silver', 'Velvet',
+  'Amber', 'Crimson', 'Emerald', 'Quiet', 'Gentle', 'Wild', 'Calm', 'Bright',
+  'Hidden', 'Lonely', 'Dreamy', 'Misty', 'Solar'];
+const NAME_B = ['Sky', 'Owl', 'River', 'Star', 'Fox', 'Wave', 'Cloud', 'Rose',
+  'Tiger', 'Moon', 'Rain', 'Wind', 'Leaf', 'Ocean', 'Flame', 'Stone', 'Bird',
+  'Lake', 'Pearl', 'Shadow'];
+const UID_A = ['blue', 'night', 'moon', 'silent', 'golden', 'silver', 'velvet',
+  'amber', 'crimson', 'emerald', 'quiet', 'gentle', 'wild', 'calm', 'bright',
+  'hidden', 'dreamy', 'misty', 'solar', 'lucky'];
+const UID_B = ['tiger', 'river', 'star', 'fox', 'wave', 'cloud', 'rose', 'owl',
+  'rain', 'wind', 'leaf', 'ocean', 'flame', 'stone', 'bird', 'lake', 'pearl',
+  'shadow', 'sky', 'moon'];
+
+function randomNickname() {
+  return NAME_A[crypto.randomInt(NAME_A.length)] + ' ' +
+    NAME_B[crypto.randomInt(NAME_B.length)];
+}
+function randomUid() {
+  return UID_A[crypto.randomInt(UID_A.length)] + '-' +
+    UID_B[crypto.randomInt(UID_B.length)] + '-' +
+    String(crypto.randomInt(1000, 10000));
+}
 function detectImageType(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
@@ -62,20 +90,11 @@ function timingSafeEqualStr(a, b) {
   if (ba.length !== bb.length || ba.length === 0) return false;
   return crypto.timingSafeEqual(ba, bb);
 }
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `scrypt$${salt}$${hash}`;
-}
-function verifyPassword(password, stored) {
-  const parts = String(stored || '').split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const hash = crypto.scryptSync(password, parts[1], 64);
-  const expected = Buffer.from(parts[2], 'hex');
-  return hash.length === expected.length && crypto.timingSafeEqual(hash, expected);
-}
-function tokenHash(token) {
+function deviceHash(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+function normalizeUid(raw) {
+  return String(raw || '').trim().toLowerCase();
 }
 
 function createServer(options = {}) {
@@ -83,6 +102,7 @@ function createServer(options = {}) {
   const adminToken = options.adminToken ?? process.env.ADMIN_TOKEN ?? '';
   const app = express();
   app.disable('x-powered-by');
+  if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
   app.use(express.json({ limit: '32kb' }));
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -98,9 +118,12 @@ function createServer(options = {}) {
   const publicDir = path.join(__dirname, '..', 'public');
   app.use(express.static(publicDir, { maxAge: '1h', index: 'index.html' }));
 
-  const online = new Map(); // userId -> Set<socketId>
-  const calls = new Map();  // conversationId -> {caller, state, startedAt}
-  const buckets = new Map(); // rate-limit buckets keyed userId:kind
+  const online = new Map();      // deviceHash -> Set<socketId>
+  const socketById = new Map();  // socketId -> socket
+  const waiting = [];            // sockets waiting for a live partner
+  const livePairs = new Map();   // channelId -> {sockets, consent, messages, recent}
+  const calls = new Map();       // channelId -> {caller, callee, state}
+  const buckets = new Map();
 
   function takeToken(key, burst, refillMs) {
     const now = Date.now();
@@ -112,94 +135,21 @@ function createServer(options = {}) {
     b.tokens -= 1;
     return true;
   }
+  function liveOnlineCount() {
+    let n = waiting.length;
+    for (const pair of livePairs.values()) n += pair.sockets.length;
+    return n;
+  }
 
   app.get('/api/health', async (req, res) => {
     res.json({
-      ok: true, service: 'soulmate-chat', mode: 'id',
-      storage: db.kind, online: online.size,
+      ok: true, service: 'soulmate-chat', mode: 'live+uid',
+      storage: db.kind, online: online.size, liveOnline: liveOnlineCount(),
       uptimeSec: Math.round(process.uptime()),
     });
   });
-  app.get('/api/stats', (req, res) => res.json({ online: online.size }));
-
-  /* ---------------- auth (ID + password, no email/phone) ---------------- */
-  const authAttempts = new Map(); // ip -> {count, windowAt}
-  function authRateLimited(req) {
-    const ip = req.ip || 'unknown';
-    const now = Date.now();
-    let rec = authAttempts.get(ip);
-    if (!rec || now - rec.windowAt > 10 * 60 * 1000) {
-      rec = { count: 0, windowAt: now };
-      authAttempts.set(ip, rec);
-    }
-    rec.count += 1;
-    return rec.count > 60;
-  }
-  async function findUserByIdLoose(id) {
-    const row = await db.one('SELECT id FROM users WHERE LOWER(id) = LOWER(?)', [id]);
-    return row ? db.getUser(row.id) : null;
-  }
-  async function issueSession(userId) {
-    const token = crypto.randomBytes(32).toString('hex');
-    await db.createSession(tokenHash(token), userId, Date.now() + SESSION_MS);
-    return token;
-  }
-  async function userFromToken(token) {
-    if (!token) return null;
-    const session = await db.getSession(tokenHash(token));
-    if (!session || session.expires_at < Date.now()) return null;
-    return db.getUser(session.user_id);
-  }
-  function bearer(req) {
-    const h = String(req.get('authorization') || '');
-    return h.startsWith('Bearer ') ? h.slice(7) : '';
-  }
-
-  app.post('/api/auth/register', async (req, res) => {
-    try {
-      if (authRateLimited(req)) return res.status(429).json({ ok: false, error: 'rate_limited', message: 'Too many attempts. Please wait a little.' });
-      const id = String((req.body || {}).id || '').trim();
-      const password = String((req.body || {}).password || '');
-      if (!ID_RE.test(id)) {
-        return res.status(400).json({ ok: false, error: 'invalid_id', message: 'ID must be 3–24 letters, numbers or underscores.' });
-      }
-      if (password.length < 6) {
-        return res.status(400).json({ ok: false, error: 'weak_password', message: 'Password must be at least 6 characters.' });
-      }
-      if (await findUserByIdLoose(id)) {
-        return res.status(409).json({ ok: false, error: 'id_taken', message: 'That ID is already taken. Try another one.' });
-      }
-      await db.createUser(id, hashPassword(password));
-      const token = await issueSession(id);
-      res.json({ ok: true, token, userId: id });
-    } catch (e) { res.status(500).json({ ok: false, error: 'server_error' }); }
-  });
-
-  app.post('/api/auth/login', async (req, res) => {
-    try {
-      if (authRateLimited(req)) return res.status(429).json({ ok: false, error: 'rate_limited', message: 'Too many attempts. Please wait a little.' });
-      const id = String((req.body || {}).id || '').trim();
-      const password = String((req.body || {}).password || '');
-      const user = ID_RE.test(id) ? await findUserByIdLoose(id) : null;
-      if (!user || !verifyPassword(password, user.password_hash)) {
-        return res.status(401).json({ ok: false, error: 'invalid_credentials', message: 'Wrong ID or password.' });
-      }
-      const token = await issueSession(user.id);
-      res.json({ ok: true, token, userId: user.id, restricted: user.restricted });
-    } catch (e) { res.status(500).json({ ok: false, error: 'server_error' }); }
-  });
-
-  app.post('/api/auth/logout', async (req, res) => {
-    const token = bearer(req);
-    if (token) await db.deleteSession(tokenHash(token)).catch(() => {});
-    res.json({ ok: true });
-  });
-
-  app.get('/api/me', async (req, res) => {
-    const user = await userFromToken(bearer(req));
-    if (!user) return res.status(401).json({ ok: false, error: 'unauthorized' });
-    res.json({ ok: true, userId: user.id, restricted: user.restricted });
-  });
+  app.get('/api/stats', (req, res) =>
+    res.json({ online: online.size, liveOnline: liveOnlineCount() }));
 
   /* ---------------- admin / moderation ---------------- */
   function requireAdmin(req, res, next) {
@@ -213,21 +163,44 @@ function createServer(options = {}) {
     String((req.body || {}).userId || (req.body || {}).guestId || '');
 
   app.get('/api/admin/stats', requireAdmin, async (req, res) => {
-    const [users, conversations, reports, blocks, banned, appeals] = await Promise.all([
-      db.countUsers(), db.countConversations(), db.listReports(),
-      db.listBlocks(), db.listRestricted(), db.listAppeals(),
+    const [rooms, devices, reports, blocks, banned, appeals] = await Promise.all([
+      db.countRooms(), db.countDevices(), db.listReports(),
+      db.listBlocks(), db.listRestrictedDevices(), db.listAppeals(),
     ]);
     res.json({
-      users, conversations, online: online.size,
+      rooms, devices, users: devices, conversations: rooms,
+      online: online.size, liveOnline: liveOnlineCount(),
       reports: reports.length, blocks: blocks.length,
       restricted: banned.length, appeals: appeals.length,
     });
+  });
+  app.get('/api/admin/rooms', requireAdmin, async (req, res) => {
+    res.json({ rooms: await db.listRooms() });
+  });
+  app.post('/api/admin/rooms/reset-members', requireAdmin, async (req, res) => {
+    const uid = normalizeUid((req.body || {}).uid);
+    if (!UID_RE.test(uid)) return res.status(400).json({ error: 'valid uid required' });
+    const room = await db.getRoom(uid);
+    if (!room) return res.status(404).json({ error: 'room not found' });
+    const members = await db.roomMembers(uid);
+    await db.resetRoomMembers(uid); // history in room_messages is kept
+    calls.delete('room:' + uid);
+    for (const m of members) {
+      emitToDevice(m.deviceHash, 'room_reset', { channelId: 'room:' + uid, uid });
+    }
+    res.json({ ok: true, uid, resetMembers: members.length });
   });
   app.get('/api/admin/reports', requireAdmin, async (req, res) => {
     res.json({ reports: await db.listReports() });
   });
   app.get('/api/admin/blocks', requireAdmin, async (req, res) => {
-    res.json({ blocks: await db.listBlocks() });
+    const blocks = await db.listBlocks();
+    for (const b of blocks) {
+      const [a, c] = await Promise.all([db.getDevice(b.blockerId), db.getDevice(b.blockedId)]);
+      if (a) b.blockerNickname = a.nickname;
+      if (c) b.blockedNickname = c.nickname;
+    }
+    res.json({ blocks });
   });
   app.post('/api/admin/blocks/remove', requireAdmin, async (req, res) => {
     const body = req.body || {};
@@ -240,20 +213,21 @@ function createServer(options = {}) {
     const removed = await db.removeBlock(id);
     if (removed) {
       const [a, b] = id.split('|');
-      emitToUser(a, 'block_removed', { withId: b });
-      emitToUser(b, 'block_removed', { withId: a });
+      emitToDevice(a, 'block_removed', { withId: b });
+      emitToDevice(b, 'block_removed', { withId: a });
     }
     res.json({ ok: true, removed, id });
   });
   app.get('/api/admin/banned', requireAdmin, async (req, res) => {
-    res.json({ banned: await db.listRestricted() });
+    res.json({ banned: await db.listRestrictedDevices() });
   });
   app.post('/api/admin/ban', requireAdmin, async (req, res) => {
     const userId = adminUserId(req);
     if (!userId) return res.status(400).json({ error: 'userId required' });
+    await db.getOrCreateDevice(userId, 'Unknown');
     const latestReport = (await db.listReports())
       .find((r) => r.reportedId === userId || r.reportedGuestId === userId);
-    await db.setRestricted(userId,
+    await db.setDeviceRestricted(userId,
       String((req.body || {}).reason || '').slice(0, 200) ||
         (latestReport ? latestReport.reason : null),
       latestReport ? latestReport.id : null);
@@ -263,23 +237,24 @@ function createServer(options = {}) {
   app.post('/api/admin/unban', requireAdmin, async (req, res) => {
     const userId = adminUserId(req);
     if (!userId) return res.status(400).json({ error: 'userId required' });
-    const user = await db.getUser(userId);
-    const wasBanned = Boolean(user && user.restricted);
-    await db.clearRestricted(userId); // also resets strike counter
-    if (online.has(userId)) emitToUser(userId, 'unbanned', {});
-    else if (wasBanned) await db.setUnbanNotice(userId, true);
+    const device = await db.getDevice(userId);
+    const wasBanned = Boolean(device && device.restricted);
+    await db.clearDeviceRestricted(userId); // also resets strike counter
+    if (online.has(userId)) emitToDevice(userId, 'unbanned', {});
+    else if (wasBanned) await db.setDeviceUnbanNotice(userId, true);
     res.json({ ok: true, unbanned: userId, wasBanned });
   });
   async function appealSummary(thread) {
-    const user = await db.getUser(thread.userId);
+    const device = await db.getDevice(thread.userId);
     const latestReport = (await db.listReports())
       .find((r) => r.reportedId === thread.userId || r.reportedGuestId === thread.userId);
     return {
       ...thread,
-      guestId: thread.userId, // admin UI compatibility
-      banned: Boolean(user && user.restricted),
-      ban: user && user.restricted
-        ? { reason: user.ban_reason, ts: user.ban_ts } : null,
+      guestId: thread.userId,
+      nickname: device ? device.nickname : thread.nickname,
+      banned: Boolean(device && device.restricted),
+      ban: device && device.restricted
+        ? { reason: device.ban_reason, ts: device.ban_ts } : null,
       report: latestReport
         ? { id: latestReport.id, reason: latestReport.reason, ts: latestReport.ts }
         : null,
@@ -307,7 +282,7 @@ function createServer(options = {}) {
     const text = String((req.body || {}).text || '').slice(0, MAX_MESSAGE_LEN).trim();
     if (!userId || !text) return res.status(400).json({ error: 'userId and text required' });
     const message = await db.addAppealMessage(crypto.randomUUID(), userId, 'admin', text);
-    emitToUser(userId, 'help_message', message);
+    emitToDevice(userId, 'help_message', message);
     res.json({ ok: true, message });
   });
   app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
@@ -320,90 +295,62 @@ function createServer(options = {}) {
     pingTimeout: 25000,
   });
 
-  function emitToUser(userId, event, data) {
-    const set = online.get(userId);
+  function emitToDevice(hash, event, data) {
+    const set = online.get(hash);
     if (!set) return false;
     for (const sid of set) io.to(sid).emit(event, data);
     return set.size > 0;
   }
-  function emitStats() { io.emit('stats', { online: online.size }); }
-
-  function sideOf(conv, userId) { return conv.userA === userId ? 'a' : 'b'; }
-  function peerIdOf(conv, userId) { return conv.userA === userId ? conv.userB : conv.userA; }
-  function consentFor(conv, userId) {
-    const side = sideOf(conv, userId);
-    const you = side === 'a' ? conv.consentA : conv.consentB;
-    const peer = side === 'a' ? conv.consentB : conv.consentA;
-    return { you, peer, both: conv.consentA && conv.consentB };
+  function emitStats() {
+    io.emit('stats', { online: online.size, liveOnline: liveOnlineCount() });
   }
 
-  async function friendSummary(conv, userId) {
-    const friendId = peerIdOf(conv, userId);
-    const last = await db.lastMessage(conv.id);
-    const seenId = sideOf(conv, userId) === 'a' ? conv.seenA : conv.seenB;
+  /* Present a message to one recipient (mine / peer relative). */
+  function presentMessage(m, recipientHash, channelId, reactions) {
     return {
-      conversationId: conv.id,
-      friendId,
-      online: online.has(friendId),
-      blocked: await db.isBlockedPair(userId, friendId),
-      unread: await db.unreadCount(conv.id, userId, seenId),
-      lastTs: conv.lastTs,
-      lastMessage: last ? {
-        kind: last.kind,
-        text: last.kind === 'text' ? last.text
-          : last.kind === 'image' ? '[image]' : '[voice message]',
-        fromId: last.fromId, ts: last.ts,
-      } : null,
-    };
-  }
-  async function friendsList(userId) {
-    const convs = await db.listConversations(userId);
-    return Promise.all(convs.map((c) => friendSummary(c, userId)));
-  }
-  async function pushFriends(userId) {
-    if (online.has(userId)) {
-      emitToUser(userId, 'friends', { friends: await friendsList(userId) });
-    }
-  }
-  async function requestsFor(userId) {
-    const all = await db.listRequestsFor(userId);
-    return {
-      incoming: all.filter((r) => r.toId === userId),
-      outgoing: all.filter((r) => r.fromId === userId),
-    };
-  }
-  async function pushRequests(userId) {
-    if (online.has(userId)) {
-      emitToUser(userId, 'requests', await requestsFor(userId));
-    }
-  }
-
-  function publicMessage(m, reactions) {
-    return {
-      id: m.id, conversationId: m.conversationId, fromId: m.fromId,
+      id: m.id, channelId,
+      mine: m.fromDevice === recipientHash,
+      fromNickname: m.fromNickname || null,
       kind: m.kind, text: m.text,
       ...(m.media ? { data: m.media, mime: m.mime } : {}),
       ...(m.kind === 'voice' ? { duration: m.duration } : {}),
-      ...(m.replyTo ? { replyTo: m.replyTo } : {}),
+      ...(m.replyTo ? {
+        replyTo: {
+          id: m.replyTo.id,
+          from: m.replyTo.fromDevice === recipientHash ? 'me' : 'peer',
+          nickname: m.replyTo.nickname || null,
+          kind: m.replyTo.kind, snippet: m.replyTo.snippet,
+        },
+      } : {}),
       ...(reactions ? { reactions } : {}),
       ts: m.ts,
     };
   }
+  function snippetOf(m) {
+    return (m.kind === 'text' ? (m.text || '')
+      : m.kind === 'image' ? '[image]' : '[voice message]')
+      .slice(0, MAX_SNIPPET_LEN);
+  }
 
-  async function applyRestriction(userId) {
-    // End any live call involving this user; they stay connected and
-    // land on the restricted screen with the Help Center.
-    for (const [convId, call] of calls) {
-      if (call.caller === userId) calls.delete(convId);
+  async function applyRestriction(hash) {
+    for (const [channelId, call] of calls) {
+      if (call.caller === hash || call.callee === hash) calls.delete(channelId);
     }
-    emitToUser(userId, 'restricted', {
-      helpMessages: await db.appealMessages(userId),
+    const set = online.get(hash);
+    if (set) {
+      for (const sid of [...set]) {
+        const s = socketById.get(sid);
+        if (s) leaveChannel(s, 'restricted');
+      }
+    }
+    emitToDevice(hash, 'restricted', {
+      helpMessages: await db.appealMessages(hash),
     });
   }
 
-  async function handleSeriousAbuse(user, rawText, abuse, source) {
-    const count = await db.addStrike(
-      crypto.randomUUID(), user.id, abuse.category,
+  async function handleSeriousAbuse(device, rawText, abuse, source) {
+    const count = await db.addDeviceStrike(
+      crypto.randomUUID(), device.id, abuse.category,
       String(rawText).slice(0, 500), source);
     const reasonByCategory = {
       abuse: 'abuse', sexual: 'sexual', threat: 'abuse',
@@ -416,26 +363,103 @@ function createServer(options = {}) {
       note: `Auto-report: ${abuse.category} detected in ${source} ` +
         `(strike ${count} of ${ABUSE_STRIKE_LIMIT}). Message was blocked.`,
       reporterId: 'system', reporterNickname: 'Auto-report',
-      reportedId: user.id, reportedNickname: user.id,
-      excerpt: [{ from: user.id, nickname: user.id, text: String(rawText).slice(0, 500), ts: Date.now() }],
+      reportedId: device.id, reportedNickname: device.nickname,
+      excerpt: [{ from: device.id, nickname: device.nickname, text: String(rawText).slice(0, 500), ts: Date.now() }],
       status: 'open',
     });
-    const willRestrict = count >= ABUSE_STRIKE_LIMIT && !user.restricted;
+    const willRestrict = count >= ABUSE_STRIKE_LIMIT && !device.restricted;
     const warning = {
       severity: 'serious', category: abuse.category, strike: count,
       limit: ABUSE_STRIKE_LIMIT,
-      restricted: willRestrict || user.restricted,
+      restricted: willRestrict || device.restricted,
       message: ABUSE_WARNING_TEXT +
         ` (Warning ${Math.min(count, ABUSE_STRIKE_LIMIT)} of ${ABUSE_STRIKE_LIMIT})`,
       reportId: report.id,
     };
-    emitToUser(user.id, 'abuse_warning', warning);
+    emitToDevice(device.id, 'abuse_warning', warning);
     if (willRestrict) {
-      await db.setRestricted(user.id, `auto: ${abuse.category} (strike ${count})`, report.id);
-      const timer = setTimeout(() => applyRestriction(user.id), 60);
+      await db.setDeviceRestricted(device.id, `auto: ${abuse.category} (strike ${count})`, report.id);
+      const timer = setTimeout(() => applyRestriction(device.id), 60);
       timer.unref();
     }
     return warning;
+  }
+
+  /* ---------------- live pairing ---------------- */
+  function removeFromWaiting(socket) {
+    const i = waiting.indexOf(socket);
+    if (i >= 0) waiting.splice(i, 1);
+  }
+  function partnerSocket(socket) {
+    const ch = socket.data.channel;
+    if (!ch || ch.type !== 'live') return null;
+    const pair = livePairs.get(ch.id);
+    if (!pair) return null;
+    return pair.sockets.find((s) => s !== socket) || null;
+  }
+  function endLivePair(socket, reason, notifyPartner = true) {
+    const ch = socket.data.channel;
+    removeFromWaiting(socket);
+    if (!ch || ch.type !== 'live') return;
+    const pair = livePairs.get(ch.id);
+    socket.data.channel = null;
+    if (!pair) return;
+    livePairs.delete(ch.id);
+    calls.delete(ch.id);
+    const partner = pair.sockets.find((s) => s !== socket);
+    if (partner) {
+      partner.data.channel = null;
+      if (notifyPartner) {
+        partner.emit('partner_left', { channelId: ch.id, reason: reason || 'left' });
+      }
+    }
+  }
+  function leaveChannel(socket, reason) {
+    const ch = socket.data.channel;
+    if (!ch) { removeFromWaiting(socket); return; }
+    if (calls.has(ch.id)) {
+      const call = calls.get(ch.id);
+      calls.delete(ch.id);
+      const other = call.caller === socket.data.device.id ? call.callee : call.caller;
+      emitToDevice(other, 'call_ended', { channelId: ch.id, reason: 'left' });
+    }
+    if (ch.type === 'live') endLivePair(socket, reason);
+    else socket.data.channel = null; // room membership persists in DB
+  }
+  async function tryMatch(socket) {
+    // Find the longest-waiting compatible stranger: not same device,
+    // not a blocked device pair.
+    for (let i = 0; i < waiting.length; i++) {
+      const other = waiting[i];
+      if (other === socket || !other.connected) continue;
+      if (other.data.device.id === socket.data.device.id) continue;
+      if (await db.isBlockedPair(socket.data.device.id, other.data.device.id)) continue;
+      waiting.splice(i, 1);
+      removeFromWaiting(socket);
+      const channelId = 'live:' + crypto.randomUUID();
+      const pair = {
+        sockets: [socket, other],
+        consent: new Map([[socket.id, false], [other.id, false]]),
+        messages: new Map(), recent: [],
+        reactions: new Map(),
+      };
+      livePairs.set(channelId, pair);
+      socket.data.channel = { type: 'live', id: channelId };
+      other.data.channel = { type: 'live', id: channelId };
+      const payloadFor = (s, peer) => ({
+        ok: true, state: 'matched', channelId, mode: 'live',
+        peerNickname: peer.data.device.nickname,
+        youNickname: s.data.device.nickname,
+        consent: { you: false, peer: false, both: false },
+        messages: [],
+      });
+      other.emit('live_matched', payloadFor(other, socket));
+      emitStats();
+      return payloadFor(socket, other);
+    }
+    if (!waiting.includes(socket)) waiting.push(socket);
+    emitStats();
+    return { ok: true, state: 'waiting', mode: 'live' };
   }
 
   const socketsPerIp = new Map();
@@ -452,299 +476,313 @@ function createServer(options = {}) {
   });
 
   io.on('connection', (socket) => {
+    socketById.set(socket.id, socket);
     const ackOf = (ack) => (typeof ack === 'function' ? ack : () => {});
     const guard = (fn) => async (payload, ack) => {
       const done = ackOf(ack);
       try {
-        // Refresh restriction state so bans/unbans apply immediately.
-        if (socket.data.user) {
-          socket.data.user = await db.getUser(socket.data.user.id) || socket.data.user;
+        if (socket.data.device) {
+          socket.data.device =
+            await db.getDevice(socket.data.device.id) || socket.data.device;
         }
         await fn(payload || {}, done);
-      }
-      catch (e) { done({ ok: false, error: 'server_error' }); }
+      } catch (e) { done({ ok: false, error: 'server_error' }); }
     };
-    const me = () => socket.data.user || null;
+    const me = () => socket.data.device || null;
+    const channel = () => socket.data.channel || null;
 
     socket.on('disconnect', () => {
       const ip = socket.data.ip;
       if (ip) socketsPerIp.set(ip, Math.max(0, (socketsPerIp.get(ip) || 1) - 1));
-      const user = me();
-      if (!user) return;
-      const set = online.get(user.id);
-      if (set) {
-        set.delete(socket.id);
-        if (!set.size) {
-          online.delete(user.id);
-          // Calls cannot survive a full disconnect.
-          for (const [convId, call] of calls) {
-            if (call.caller === user.id || call.callee === user.id) {
-              calls.delete(convId);
-              emitToUser(call.caller === user.id ? call.callee : call.caller,
-                'call_ended', { conversationId: convId, reason: 'disconnected' });
-            }
-          }
-          // Tell friends presence changed.
-          db.listConversations(user.id).then((convs) => {
-            for (const c of convs) pushFriends(peerIdOf(c, user.id));
-          }).catch(() => {});
+      socketById.delete(socket.id);
+      leaveChannel(socket, 'disconnected');
+      const device = me();
+      if (device) {
+        const set = online.get(device.id);
+        if (set) {
+          set.delete(socket.id);
+          if (!set.size) online.delete(device.id);
         }
       }
       emitStats();
     });
 
-    /** Authenticate the socket with the session token from login. */
-    socket.on('auth', guard(async (payload, done) => {
-      const token = String(payload.token || socket.handshake.auth?.token || '');
-      const user = await userFromToken(token);
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      socket.data.user = user;
-      if (!online.has(user.id)) online.set(user.id, new Set());
-      online.get(user.id).add(socket.id);
+    /* Device identity: random token from localStorage, hashed here. */
+    socket.on('hello', guard(async (payload, done) => {
+      const token = String(payload.deviceId || '');
+      if (!DEVICE_RE.test(token)) return done({ ok: false, error: 'invalid_device' });
+      const hash = deviceHash(token);
+      const device = await db.getOrCreateDevice(hash, randomNickname());
+      socket.data.device = device;
+      if (!online.has(hash)) online.set(hash, new Set());
+      online.get(hash).add(socket.id);
       emitStats();
-      const unbannedNotice = user.unban_notice;
-      if (unbannedNotice) await db.setUnbanNotice(user.id, false);
+      const unbannedNotice = device.unban_notice;
+      if (unbannedNotice) await db.setDeviceUnbanNotice(hash, false);
       done({
-        ok: true, userId: user.id, restricted: user.restricted,
+        ok: true, nickname: device.nickname, restricted: device.restricted,
         unbannedNotice,
-        friends: await friendsList(user.id),
-        requests: await requestsFor(user.id),
-        helpMessages: await db.appealMessages(user.id),
-      });
-      db.listConversations(user.id).then((convs) => {
-        for (const c of convs) pushFriends(peerIdOf(c, user.id));
-      }).catch(() => {});
-    }));
-
-    socket.on('sync', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const fresh = await db.getUser(user.id);
-      socket.data.user = fresh;
-      done({
-        ok: true, userId: fresh.id, restricted: fresh.restricted,
-        friends: await friendsList(fresh.id),
-        requests: await requestsFor(fresh.id),
-        helpMessages: await db.appealMessages(fresh.id),
+        helpMessages: await db.appealMessages(hash),
       });
     }));
 
-    /* ---- search by ID + connect requests ---- */
-    async function relation(user, targetId) {
-      if (targetId === user.id) return { relation: 'self' };
-      const conv = await db.conversationBetween(user.id, targetId);
-      if (conv) return { relation: 'friend', conversationId: conv.id };
-      if (await db.isBlockedPair(user.id, targetId)) return { relation: 'blocked' };
-      const pending = await db.pendingRequestBetween(user.id, targetId);
-      if (pending) {
-        return {
-          relation: pending.fromId === user.id ? 'pending_outgoing' : 'pending_incoming',
-          requestId: pending.id,
-        };
-      }
-      return { relation: 'none' };
-    }
-
-    socket.on('search_id', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const id = String(payload.id || '').trim();
-      if (!ID_RE.test(id)) return done({ ok: false, error: 'invalid_id' });
-      const target = await findUserByIdLoose(id);
-      if (!target) return done({ ok: true, found: false });
-      done({
-        ok: true, found: true, userId: target.id,
-        online: online.has(target.id),
-        ...(await relation(user, target.id)),
-      });
+    /* ---- option 1: direct live chat ---- */
+    socket.on('live_join', guard(async (payload, done) => {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
+      leaveChannel(socket, 'left');
+      done(await tryMatch(socket));
+    }));
+    socket.on('live_next', guard(async (payload, done) => {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
+      leaveChannel(socket, 'next');
+      done(await tryMatch(socket));
+    }));
+    socket.on('live_leave', guard(async (payload, done) => {
+      leaveChannel(socket, 'left');
+      emitStats();
+      done({ ok: true });
     }));
 
-    socket.on('send_request', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      if (user.restricted) return done({ ok: false, error: 'restricted', restricted: true });
-      if (!takeToken(`${user.id}:request`, 10, 60000)) {
+    /* ---- option 2: shared-UID room ---- */
+    socket.on('generate_uid', guard(async (payload, done) => {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (!takeToken(`${device.id}:genuid`, 10, 60000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
-      const id = String(payload.id || '').trim();
-      if (!ID_RE.test(id)) return done({ ok: false, error: 'invalid_id' });
-      const target = await findUserByIdLoose(id);
-      if (!target) return done({ ok: false, error: 'not_found' });
-      if (target.id === user.id) return done({ ok: false, error: 'self' });
-      const rel = await relation(user, target.id);
-      if (rel.relation === 'friend') {
-        return done({ ok: true, alreadyFriends: true, conversationId: rel.conversationId });
+      for (let i = 0; i < 20; i++) {
+        const uid = randomUid();
+        if (!(await db.getRoom(uid))) return done({ ok: true, uid });
       }
-      if (rel.relation === 'blocked') return done({ ok: false, error: 'blocked' });
-      if (rel.relation === 'pending_outgoing') {
-        return done({ ok: true, alreadyPending: true, requestId: rel.requestId });
-      }
-      if (rel.relation === 'pending_incoming') {
-        // They already asked you — accept it right away.
-        return acceptRequest(rel.requestId, user, done);
-      }
-      const request = await db.createRequest(crypto.randomUUID(), user.id, target.id);
-      emitToUser(target.id, 'request_received', { request });
-      await pushRequests(target.id);
-      done({ ok: true, request });
+      done({ ok: false, error: 'server_error' });
     }));
 
-    async function acceptRequest(requestId, user, done) {
-      const request = await db.getRequest(requestId);
-      if (!request || request.status !== 'pending') {
-        return done({ ok: false, error: 'invalid_request' });
+    async function joinRoom(device, uid) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let room = await db.getRoom(uid);
+        if (!room) {
+          try { room = await db.createRoom(uid); }
+          catch { room = await db.getRoom(uid); } // lost a create race
+        }
+        const members = await db.roomMembers(uid);
+        const mine = members.find((m) => m.deviceHash === device.id);
+        if (mine) return { room, side: mine.side, members };
+        if (members.length >= 2) return { error: 'room_full' };
+        const side = members.some((m) => m.side === 'a') ? 'b' : 'a';
+        try {
+          await db.addRoomMember(uid, side, device.id);
+          return { room, side, members: await db.roomMembers(uid) };
+        } catch { /* side claimed in a race — re-evaluate */ }
       }
-      if (request.toId !== user.id) return done({ ok: false, error: 'not_yours' });
-      if (await db.isBlockedPair(request.fromId, request.toId)) {
-        await db.setRequestStatus(requestId, 'declined');
-        return done({ ok: false, error: 'blocked' });
-      }
-      await db.setRequestStatus(requestId, 'accepted');
-      let conv = await db.conversationBetween(request.fromId, request.toId);
-      if (!conv) {
-        conv = await db.createConversation(
-          crypto.randomUUID(), request.fromId, request.toId);
-      }
-      // Friends now, permanently, both sides — no searching again.
-      emitToUser(request.fromId, 'request_accepted', {
-        conversationId: conv.id, friendId: request.toId,
-      });
-      emitToUser(request.toId, 'request_accepted', {
-        conversationId: conv.id, friendId: request.fromId,
-      });
-      await pushFriends(request.fromId);
-      await pushFriends(request.toId);
-      await pushRequests(request.fromId);
-      await pushRequests(request.toId);
-      done({ ok: true, conversationId: conv.id, friendId: request.fromId });
+      return { error: 'room_full' };
     }
 
-    socket.on('respond_request', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      if (user.restricted) return done({ ok: false, error: 'restricted', restricted: true });
-      const requestId = String(payload.requestId || '');
-      if (payload.accept) return acceptRequest(requestId, user, done);
-      const request = await db.getRequest(requestId);
-      if (!request || request.status !== 'pending' || request.toId !== user.id) {
-        return done({ ok: false, error: 'invalid_request' });
+    socket.on('room_join', guard(async (payload, done) => {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
+      const uid = normalizeUid(payload.uid);
+      if (!UID_RE.test(uid)) {
+        return done({
+          ok: false, error: 'invalid_uid',
+          message: 'UID must be 3–40 letters, numbers, dashes or underscores.',
+        });
       }
-      await db.setRequestStatus(requestId, 'declined');
-      emitToUser(request.fromId, 'request_declined', { requestId, byId: user.id });
-      await pushRequests(request.fromId);
-      await pushRequests(user.id);
-      done({ ok: true, declined: true });
-    }));
-
-    socket.on('cancel_request', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const request = await db.getRequest(String(payload.requestId || ''));
-      if (!request || request.status !== 'pending' || request.fromId !== user.id) {
-        return done({ ok: false, error: 'invalid_request' });
+      if (!takeToken(`${device.id}:roomjoin`, 20, 60000)) {
+        return done({ ok: false, error: 'rate_limited' });
       }
-      await db.setRequestStatus(request.id, 'cancelled');
-      await pushRequests(request.toId);
-      await pushRequests(user.id);
-      done({ ok: true, cancelled: true });
-    }));
-
-    /* ---- conversations ---- */
-    async function convFor(user, conversationId) {
-      const conv = await db.getConversation(String(conversationId || ''));
-      if (!conv) return null;
-      if (conv.userA !== user.id && conv.userB !== user.id) return null;
-      return conv;
-    }
-
-    socket.on('open_conversation', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const friendId = peerIdOf(conv, user.id);
-      const messages = await db.listMessages(conv.id, 200);
-      const reactionRows = await db.reactionsForConversation(conv.id);
+      leaveChannel(socket, 'left');
+      const joined = await joinRoom(device, uid);
+      if (joined.error === 'room_full') {
+        return done({
+          ok: false, error: 'room_full',
+          message: 'This UID already has two people.',
+        });
+      }
+      const { room, side, members } = joined;
+      const channelId = 'room:' + uid;
+      socket.data.channel = { type: 'room', id: channelId, uid, side };
+      const peerMember = members.find((m) => m.deviceHash !== device.id) || null;
+      let peerNickname = null;
+      if (peerMember) {
+        const peer = await db.getDevice(peerMember.deviceHash);
+        peerNickname = peer ? peer.nickname : 'Partner';
+      }
+      const stored = await db.listRoomMessages(uid, 200);
+      const reactionRows = await db.roomReactions(uid);
       const reactionsByMsg = new Map();
       for (const r of reactionRows) {
         if (!reactionsByMsg.has(r.message_id)) {
           reactionsByMsg.set(r.message_id, { me: null, peer: null });
         }
-        reactionsByMsg.get(r.message_id)[r.user_id === user.id ? 'me' : 'peer'] = r.emoji;
+        reactionsByMsg.get(r.message_id)[r.side === side ? 'me' : 'peer'] = r.emoji;
       }
-      const peerSeenId = sideOf(conv, user.id) === 'a' ? conv.seenB : conv.seenA;
+      const messages = [];
+      for (const m of stored) {
+        const sender = await db.getDevice(m.fromDevice);
+        messages.push(presentMessage({
+          ...m, fromNickname: sender ? sender.nickname : 'Partner',
+        }, device.id, channelId,
+        reactionsByMsg.get(m.id) || { me: null, peer: null }));
+      }
+      const consent = {
+        you: side === 'a' ? room.consentA : room.consentB,
+        peer: side === 'a' ? room.consentB : room.consentA,
+      };
+      consent.both = consent.you && consent.peer;
+      const blocked = peerMember
+        ? await db.isBlockedPair(device.id, peerMember.deviceHash) : false;
       done({
-        ok: true, conversationId: conv.id, friendId,
-        online: online.has(friendId),
-        blocked: await db.isBlockedPair(user.id, friendId),
-        consent: consentFor(conv, user.id),
-        peerSeenMessageId: peerSeenId,
-        messages: messages.map((m) =>
-          publicMessage(m, reactionsByMsg.get(m.id) || { me: null, peer: null })),
+        ok: true, mode: 'room', channelId, uid, side,
+        peerJoined: Boolean(peerMember),
+        peerOnline: peerMember ? online.has(peerMember.deviceHash) : false,
+        peerNickname, youNickname: device.nickname,
+        blocked, consent,
+        peerSeenMessageId: side === 'a' ? room.seenB : room.seenA,
+        messages,
       });
+      if (peerMember) {
+        emitToDevice(peerMember.deviceHash, 'room_peer_joined',
+          { channelId, uid, peerNickname: device.nickname });
+      }
+    }));
+    socket.on('room_leave', guard(async (payload, done) => {
+      leaveChannel(socket, 'left');
+      done({ ok: true });
     }));
 
-    async function resolveReply(conv, payload) {
+    /* ---- shared channel helpers ---- */
+    async function peerOf(socket) {
+      const ch = channel();
+      if (!ch) return null;
+      if (ch.type === 'live') {
+        const partner = partnerSocket(socket);
+        return partner
+          ? { device: partner.data.device, socket: partner, online: true }
+          : null;
+      }
+      const members = await db.roomMembers(ch.uid);
+      const peerMember = members.find((m) => m.deviceHash !== me().id);
+      if (!peerMember) return null;
+      const device = await db.getDevice(peerMember.deviceHash);
+      return {
+        device, member: peerMember,
+        online: online.has(peerMember.deviceHash),
+      };
+    }
+    async function channelGate(payload) {
+      const device = me();
+      if (!device) return { error: 'unauthorized' };
+      if (device.restricted) return { error: 'restricted', restricted: true };
+      const ch = channel();
+      if (!ch || payload.channelId !== ch.id) return { error: 'not_in_channel' };
+      if (ch.type === 'live' && !partnerSocket(socket)) return { error: 'no_partner' };
+      if (ch.type === 'room') {
+        const peer = await peerOf(socket);
+        if (peer && await db.isBlockedPair(device.id, peer.device.id)) {
+          return { error: 'blocked' };
+        }
+      }
+      return { device, ch };
+    }
+    async function deliverToPeer(event, data) {
+      const ch = channel();
+      if (!ch) return false;
+      if (ch.type === 'live') {
+        const partner = partnerSocket(socket);
+        if (!partner) return false;
+        partner.emit(event, data);
+        return true;
+      }
+      const peer = await peerOf(socket);
+      if (!peer) return false;
+      return emitToDevice(peer.device.id, event, data);
+    }
+    async function resolveReply(ch, payload) {
       const ref = (payload || {}).replyTo;
       if (ref === undefined || ref === null) return { replyTo: null };
-      const target = await db.getMessage(String((ref && ref.id) || ''));
-      if (!target || target.conversationId !== conv.id) return { error: 'invalid_reply' };
+      const targetId = String((ref && ref.id) || '');
+      let target = null;
+      if (ch.type === 'live') {
+        const pair = livePairs.get(ch.id);
+        target = pair ? pair.messages.get(targetId) : null;
+      } else {
+        const m = await db.getRoomMessage(targetId);
+        if (m && m.roomUid === ch.uid) {
+          const sender = await db.getDevice(m.fromDevice);
+          target = { ...m, fromNickname: sender ? sender.nickname : 'Partner' };
+        }
+      }
+      if (!target) return { error: 'invalid_reply' };
       return {
         replyTo: {
-          id: target.id, from: target.fromId, nickname: target.fromId,
-          kind: target.kind,
-          snippet: (target.kind === 'text' ? target.text
-            : target.kind === 'image' ? '[image]' : '[voice message]')
-            .slice(0, MAX_SNIPPET_LEN),
+          id: target.id, fromDevice: target.fromDevice,
+          nickname: target.fromNickname || null,
+          kind: target.kind, snippet: snippetOf(target),
         },
       };
     }
-
-    async function chatGate(user, conversationId) {
-      if (!user) return { error: 'unauthorized' };
-      if (user.restricted) return { error: 'restricted', restricted: true };
-      const conv = await convFor(user, conversationId);
-      if (!conv) return { error: 'not_found' };
-      if (await db.isBlockedPair(user.id, peerIdOf(conv, user.id))) {
-        return { error: 'blocked' };
+    function rememberLive(ch, msg) {
+      const pair = livePairs.get(ch.id);
+      if (!pair) return;
+      pair.messages.set(msg.id, msg);
+      pair.recent.push({
+        from: msg.fromDevice, nickname: msg.fromNickname,
+        text: snippetOf(msg), ts: msg.ts,
+      });
+      if (pair.recent.length > 10) pair.recent.shift();
+      if (pair.messages.size > 300) {
+        pair.messages.delete(pair.messages.keys().next().value);
       }
-      return { conv };
+    }
+    async function storeRoom(ch, msg) {
+      await db.addRoomMessage({
+        id: msg.id, roomUid: ch.uid, fromSide: ch.side,
+        fromDevice: msg.fromDevice, kind: msg.kind, text: msg.text,
+        media: msg.media, mime: msg.mime, duration: msg.duration,
+        replyTo: msg.replyTo, ts: msg.ts,
+      });
     }
 
     socket.on('message', guard(async (payload, done) => {
-      const user = me();
-      const { conv, error, restricted } = await chatGate(user, payload.conversationId);
+      const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
-      if (!takeToken(`${user.id}:msg`, 5, 400)) {
+      if (!takeToken(`${device.id}:msg`, 5, 400)) {
         return done({ ok: false, error: 'rate_limited' });
       }
       const raw = String(payload.text || '').slice(0, MAX_MESSAGE_LEN).trim();
       if (!raw) return done({ ok: false, error: 'empty' });
       const { text, maskedProfanity, maskedContact, abuse } = cleanMessage(raw);
       if (abuse && abuse.severity === 'serious') {
-        const warning = await handleSeriousAbuse(user, raw, abuse, 'chat');
+        const warning = await handleSeriousAbuse(device, raw, abuse, ch.type + '_chat');
         return done({ ok: false, error: 'abuse_blocked', abuse: warning });
       }
-      const { replyTo, error: replyError } = await resolveReply(conv, payload);
+      const { replyTo, error: replyError } = await resolveReply(ch, payload);
       if (replyError) return done({ ok: false, error: replyError });
       const msg = {
-        id: crypto.randomUUID(), conversationId: conv.id, fromId: user.id,
-        kind: 'text', text, replyTo, ts: Date.now(),
+        id: crypto.randomUUID(), fromDevice: device.id,
+        fromNickname: device.nickname, kind: 'text', text, replyTo,
+        ts: Date.now(),
       };
-      await db.addMessage(msg);
-      const friendId = peerIdOf(conv, user.id);
-      const delivered = emitToUser(friendId, 'message', publicMessage(msg));
-      pushFriends(friendId); pushFriends(user.id);
+      if (ch.type === 'room') await storeRoom(ch, msg);
+      else rememberLive(ch, msg);
+      const peer = await peerOf(socket);
+      const delivered = peer
+        ? await deliverToPeer('message', presentMessage(msg, peer.device.id, ch.id))
+        : false;
       done({
         ok: true, id: msg.id, text, maskedProfanity, maskedContact, delivered,
-        ...(replyTo ? { replyTo } : {}),
+        ...(replyTo ? { replyTo: presentMessage(msg, device.id, ch.id).replyTo } : {}),
         ...(abuse ? { abuse: { severity: 'mild', category: abuse.category, message: 'Please keep it friendly — rough words are hidden.' } } : {}),
       });
     }));
 
     async function relayMedia(kind, payload, done) {
-      const user = me();
-      const { conv, error, restricted } = await chatGate(user, payload.conversationId);
+      const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
       const buf = toBuffer(payload.data);
       if (!buf || buf.length === 0) return done({ ok: false, error: 'empty' });
@@ -759,259 +797,317 @@ function createServer(options = {}) {
         }
         duration = Math.min(Math.round(duration), MAX_VOICE_SECONDS);
       }
-      const { replyTo, error: replyError } = await resolveReply(conv, payload);
+      const { replyTo, error: replyError } = await resolveReply(ch, payload);
       if (replyError) return done({ ok: false, error: replyError });
-      if (!takeToken(`${user.id}:media`, 3, 4000)) {
+      if (!takeToken(`${device.id}:media`, 3, 4000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
       const msg = {
-        id: crypto.randomUUID(), conversationId: conv.id, fromId: user.id,
-        kind, media: buf, mime, duration, replyTo, ts: Date.now(),
+        id: crypto.randomUUID(), fromDevice: device.id,
+        fromNickname: device.nickname, kind, media: buf, mime, duration,
+        replyTo, ts: Date.now(),
       };
-      await db.addMessage(msg); // stored: history reloads complete
-      const friendId = peerIdOf(conv, user.id);
-      const delivered = emitToUser(friendId, kind, publicMessage(msg));
-      pushFriends(friendId); pushFriends(user.id);
-      done({ ok: true, id: msg.id, delivered, ...(replyTo ? { replyTo } : {}) });
+      if (ch.type === 'room') await storeRoom(ch, msg);
+      else rememberLive(ch, msg);
+      const peer = await peerOf(socket);
+      const delivered = peer
+        ? await deliverToPeer(kind, presentMessage(msg, peer.device.id, ch.id))
+        : false;
+      done({
+        ok: true, id: msg.id, delivered,
+        ...(replyTo ? { replyTo: presentMessage(msg, device.id, ch.id).replyTo } : {}),
+      });
     }
     socket.on('image', guard((p, d) => relayMedia('image', p, d)));
     socket.on('voice', guard((p, d) => relayMedia('voice', p, d)));
 
     socket.on('reaction', guard(async (payload, done) => {
-      const user = me();
-      const { conv, error } = await chatGate(user, payload.conversationId);
+      const { device, ch, error } = await channelGate(payload);
       if (error) return done({ ok: false, error });
-      const target = await db.getMessage(String(payload.messageId || ''));
-      if (!target || target.conversationId !== conv.id) {
-        return done({ ok: false, error: 'invalid_message' });
-      }
+      const messageId = String(payload.messageId || '');
       const emoji = payload.emoji;
       if (emoji !== null && emoji !== undefined && !REACTION_EMOJIS.includes(emoji)) {
         return done({ ok: false, error: 'invalid_emoji' });
       }
-      if (!takeToken(`${user.id}:react`, 10, 300)) {
+      if (!takeToken(`${device.id}:react`, 10, 300)) {
         return done({ ok: false, error: 'rate_limited' });
       }
-      const current = await db.getReaction(target.id, user.id);
-      const next = (!emoji || current === emoji) ? null : emoji;
-      await db.setReaction(target.id, user.id, next);
-      const event = {
-        conversationId: conv.id, messageId: target.id, emoji: next, fromId: user.id,
-      };
-      emitToUser(peerIdOf(conv, user.id), 'reaction', event);
+      let next;
+      if (ch.type === 'room') {
+        const target = await db.getRoomMessage(messageId);
+        if (!target || target.roomUid !== ch.uid) {
+          return done({ ok: false, error: 'invalid_message' });
+        }
+        const current = await db.getRoomReaction(messageId, ch.side);
+        next = (!emoji || current === emoji) ? null : emoji;
+        await db.setRoomReaction(messageId, ch.side, next);
+      } else {
+        const pair = livePairs.get(ch.id);
+        if (!pair || !pair.messages.has(messageId)) {
+          return done({ ok: false, error: 'invalid_message' });
+        }
+        const key = messageId + '|' + socket.id;
+        const current = pair.reactions.get(key) || null;
+        next = (!emoji || current === emoji) ? null : emoji;
+        if (next) pair.reactions.set(key, next);
+        else pair.reactions.delete(key);
+      }
+      const event = { channelId: ch.id, messageId, emoji: next };
+      await deliverToPeer('reaction', event);
       done({ ok: true, ...event });
     }));
 
     socket.on('seen', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const target = await db.getMessage(String(payload.messageId || ''));
-      if (!target || target.conversationId !== conv.id) {
-        return done({ ok: false, error: 'invalid_message' });
+      const device = me();
+      const ch = channel();
+      if (!device || !ch || payload.channelId !== ch.id) {
+        return done({ ok: false, error: 'not_in_channel' });
       }
-      if (target.fromId === user.id) return done({ ok: false, error: 'own_message' });
-      await db.setSeen(conv.id, sideOf(conv, user.id), target.id);
-      emitToUser(peerIdOf(conv, user.id), 'seen', {
-        conversationId: conv.id, messageId: target.id, fromId: user.id,
-      });
-      pushFriends(user.id); // unread count clears
-      done({ ok: true, messageId: target.id });
+      const messageId = String(payload.messageId || '');
+      if (ch.type === 'room') {
+        const target = await db.getRoomMessage(messageId);
+        if (!target || target.roomUid !== ch.uid) {
+          return done({ ok: false, error: 'invalid_message' });
+        }
+        if (target.fromDevice === device.id) return done({ ok: false, error: 'own_message' });
+        await db.setRoomSeen(ch.uid, ch.side, messageId);
+      } else {
+        const pair = livePairs.get(ch.id);
+        const target = pair && pair.messages.get(messageId);
+        if (!target) return done({ ok: false, error: 'invalid_message' });
+        if (target.fromDevice === device.id) return done({ ok: false, error: 'own_message' });
+      }
+      await deliverToPeer('seen', { channelId: ch.id, messageId });
+      done({ ok: true, messageId });
     }));
 
     socket.on('typing', guard(async (payload) => {
-      const user = me();
-      if (!user) return;
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return;
-      emitToUser(peerIdOf(conv, user.id), 'typing', {
-        conversationId: conv.id, isTyping: Boolean(payload.isTyping),
-      });
+      const ch = channel();
+      if (!me() || !ch || payload.channelId !== ch.id) return;
+      await deliverToPeer('typing',
+        { channelId: ch.id, isTyping: Boolean(payload.isTyping) });
     }));
 
-    /* ---- block / report / unfriend ---- */
+    /* ---- block / report ---- */
     socket.on('block', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const friendId = peerIdOf(conv, user.id);
-      await db.blockPair(user.id, friendId, 'block');
-      emitToUser(friendId, 'blocked_state', { conversationId: conv.id, blocked: true });
-      pushFriends(friendId); pushFriends(user.id);
-      done({ ok: true });
+      const device = me();
+      const ch = channel();
+      if (!device || !ch || payload.channelId !== ch.id) {
+        return done({ ok: false, error: 'not_in_channel' });
+      }
+      const peer = await peerOf(socket);
+      if (!peer) return done({ ok: false, error: 'no_partner' });
+      await db.blockPair(device.id, peer.device.id, 'block');
+      if (ch.type === 'live') {
+        // Live block = disconnect now, never rematch this device pair.
+        endLivePair(socket, 'blocked');
+        emitStats();
+        return done({ ok: true, disconnected: true });
+      }
+      await deliverToPeer('blocked_state', { channelId: ch.id, blocked: true });
+      done({ ok: true, disconnected: false });
     }));
     socket.on('unblock', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const friendId = peerIdOf(conv, user.id);
+      const device = me();
+      const ch = channel();
+      if (!device || !ch || ch.type !== 'room' || payload.channelId !== ch.id) {
+        return done({ ok: false, error: 'not_in_channel' });
+      }
+      const peer = await peerOf(socket);
+      if (!peer) return done({ ok: false, error: 'no_partner' });
       const blocks = await db.listBlocks();
-      const mine = blocks.find((b) => b.id === db.pairKey(user.id, friendId) &&
-        b.blockerId === user.id);
+      const mine = blocks.find((b) => b.id === db.pairKey(device.id, peer.device.id) &&
+        b.blockerId === device.id);
       if (!mine) return done({ ok: false, error: 'not_blocker' });
       await db.removeBlock(mine.id);
-      emitToUser(friendId, 'blocked_state', { conversationId: conv.id, blocked: false });
-      pushFriends(friendId); pushFriends(user.id);
+      await deliverToPeer('blocked_state', { channelId: ch.id, blocked: false });
       done({ ok: true });
     }));
     socket.on('report', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const friendId = peerIdOf(conv, user.id);
+      const device = me();
+      const ch = channel();
+      if (!device || !ch || payload.channelId !== ch.id) {
+        return done({ ok: false, error: 'not_in_channel' });
+      }
+      const peer = await peerOf(socket);
+      if (!peer) return done({ ok: false, error: 'no_partner' });
       const reason = ['abuse', 'sexual', 'spam', 'scam', 'underage', 'other']
         .includes(payload.reason) ? payload.reason : 'other';
-      const history = await db.listMessages(conv.id, 10);
+      let excerpt = [];
+      if (ch.type === 'room') {
+        const history = await db.listRoomMessages(ch.uid, 10);
+        excerpt = [];
+        for (const m of history) {
+          const sender = await db.getDevice(m.fromDevice);
+          excerpt.push({
+            from: m.fromDevice, nickname: sender ? sender.nickname : 'Partner',
+            text: snippetOf(m), ts: m.ts,
+          });
+        }
+      } else {
+        const pair = livePairs.get(ch.id);
+        excerpt = pair ? pair.recent.slice(-10) : [];
+      }
       const report = await db.addReport({
         id: crypto.randomUUID(), ts: Date.now(), reason,
         note: String(payload.note || '').slice(0, 500),
-        reporterId: user.id, reporterNickname: user.id,
-        reportedId: friendId, reportedNickname: friendId,
-        excerpt: history.map((m) => ({
-          from: m.fromId, nickname: m.fromId,
-          text: m.kind === 'text' ? m.text : `[${m.kind === 'image' ? 'image' : 'voice message'}]`,
-          ts: m.ts,
-        })),
-        status: 'open',
+        mode: ch.type, ...(ch.type === 'room' ? { uid: ch.uid } : {}),
+        reporterId: device.id, reporterNickname: device.nickname,
+        reportedId: peer.device.id, reportedNickname: peer.device.nickname,
+        excerpt, status: 'open',
       });
-      await db.blockPair(user.id, friendId, 'report');
-      emitToUser(friendId, 'blocked_state', { conversationId: conv.id, blocked: true });
-      pushFriends(friendId); pushFriends(user.id);
-      done({ ok: true, reportId: report.id });
-    }));
-    socket.on('unfriend', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      const conv = await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const friendId = peerIdOf(conv, user.id);
-      calls.delete(conv.id);
-      await db.deleteConversation(conv.id);
-      emitToUser(friendId, 'unfriended', { conversationId: conv.id, byId: user.id });
-      pushFriends(friendId); pushFriends(user.id);
-      done({ ok: true });
+      await db.blockPair(device.id, peer.device.id, 'report');
+      if (ch.type === 'live') {
+        endLivePair(socket, 'blocked');
+        emitStats();
+        return done({ ok: true, reportId: report.id, disconnected: true });
+      }
+      await deliverToPeer('blocked_state', { channelId: ch.id, blocked: true });
+      done({ ok: true, reportId: report.id, disconnected: false });
     }));
 
-    /* ---- audio calls: BOTH friends must enable "Allow audio call"
-       for this conversation. Server enforces on every signal. ---- */
-    socket.on('call_consent', guard(async (payload, done) => {
-      const user = me();
-      const conv = user && await convFor(user, payload.conversationId);
-      if (!conv) return done({ ok: false, error: 'not_found' });
-      const allow = Boolean(payload.allow);
-      await db.setConsent(conv.id, sideOf(conv, user.id), allow);
-      const fresh = await db.getConversation(conv.id);
-      if (!allow && calls.has(conv.id)) {
-        calls.delete(conv.id);
-        emitToUser(peerIdOf(conv, user.id), 'call_ended',
-          { conversationId: conv.id, reason: 'consent_revoked' });
+    /* ---- audio calls: BOTH sides must enable "Allow audio call".
+       Server enforces consent on every signal, in both modes. ---- */
+    async function consentState(socket) {
+      const ch = channel();
+      if (!ch) return null;
+      if (ch.type === 'live') {
+        const pair = livePairs.get(ch.id);
+        const partner = partnerSocket(socket);
+        if (!pair || !partner) return null;
+        const you = Boolean(pair.consent.get(socket.id));
+        const peer = Boolean(pair.consent.get(partner.id));
+        return { you, peer, both: you && peer };
       }
-      emitToUser(peerIdOf(conv, user.id), 'call_consent_state',
-        { conversationId: conv.id, ...consentFor(fresh, peerIdOf(conv, user.id)) });
-      done({ ok: true, conversationId: conv.id, ...consentFor(fresh, user.id) });
+      const room = await db.getRoom(ch.uid);
+      if (!room) return null;
+      const you = ch.side === 'a' ? room.consentA : room.consentB;
+      const peer = ch.side === 'a' ? room.consentB : room.consentA;
+      return { you, peer, both: you && peer };
+    }
+    socket.on('call_consent', guard(async (payload, done) => {
+      const device = me();
+      const ch = channel();
+      if (!device || !ch || payload.channelId !== ch.id) {
+        return done({ ok: false, error: 'not_in_channel' });
+      }
+      const allow = Boolean(payload.allow);
+      if (ch.type === 'live') {
+        const pair = livePairs.get(ch.id);
+        if (!pair) return done({ ok: false, error: 'no_partner' });
+        pair.consent.set(socket.id, allow);
+      } else {
+        await db.setRoomConsent(ch.uid, ch.side, allow);
+      }
+      if (!allow && calls.has(ch.id)) {
+        calls.delete(ch.id);
+        await deliverToPeer('call_ended',
+          { channelId: ch.id, reason: 'consent_revoked' });
+      }
+      const mine = await consentState(socket);
+      const peer = await peerOf(socket);
+      if (peer) {
+        await deliverToPeer('call_consent_state', {
+          channelId: ch.id,
+          you: mine.peer, peer: mine.you, both: mine.both,
+        });
+      }
+      done({ ok: true, channelId: ch.id, ...mine });
     }));
     function validSdp(sdp, type) {
       return sdp && sdp.type === type && typeof sdp.sdp === 'string' &&
         sdp.sdp.length > 0 && sdp.sdp.length <= MAX_SDP_LEN;
     }
-    async function callGate(user, conversationId) {
-      if (!user) return { error: 'unauthorized' };
-      if (user.restricted) return { error: 'restricted' };
-      const conv = await convFor(user, conversationId);
-      if (!conv) return { error: 'not_found' };
-      if (await db.isBlockedPair(user.id, peerIdOf(conv, user.id))) return { error: 'blocked' };
-      if (!(conv.consentA && conv.consentB)) return { error: 'consent_required' };
-      return { conv };
+    async function callGate(payload) {
+      const device = me();
+      const ch = channel();
+      if (!device) return { error: 'unauthorized' };
+      if (device.restricted) return { error: 'restricted' };
+      if (!ch || payload.channelId !== ch.id) return { error: 'not_in_channel' };
+      const peer = await peerOf(socket);
+      if (!peer) return { error: 'no_partner' };
+      if (await db.isBlockedPair(device.id, peer.device.id)) return { error: 'blocked' };
+      const consent = await consentState(socket);
+      if (!consent || !consent.both) return { error: 'consent_required' };
+      return { device, ch, peer };
     }
     socket.on('call_offer', guard(async (payload, done) => {
-      const user = me();
-      const { conv, error } = await callGate(user, payload.conversationId);
+      const { device, ch, peer, error } = await callGate(payload);
       if (error) return done({ ok: false, error });
       if (!validSdp(payload.sdp, 'offer')) return done({ ok: false, error: 'invalid_sdp' });
-      if (calls.has(conv.id)) return done({ ok: false, error: 'busy' });
-      const friendId = peerIdOf(conv, user.id);
-      if (!online.has(friendId)) return done({ ok: false, error: 'peer_offline' });
-      calls.set(conv.id, { caller: user.id, callee: friendId, state: 'ringing' });
-      emitToUser(friendId, 'call_incoming',
-        { conversationId: conv.id, from: user.id, sdp: payload.sdp });
+      if (calls.has(ch.id)) return done({ ok: false, error: 'busy' });
+      if (!peer.online) return done({ ok: false, error: 'peer_offline' });
+      calls.set(ch.id, { caller: device.id, callee: peer.device.id, state: 'ringing' });
+      await deliverToPeer('call_incoming',
+        { channelId: ch.id, from: device.nickname, sdp: payload.sdp });
       done({ ok: true });
     }));
     socket.on('call_answer', guard(async (payload, done) => {
-      const user = me();
-      const { conv, error } = await callGate(user, payload.conversationId);
+      const { device, ch, error } = await callGate(payload);
       if (error) return done({ ok: false, error });
-      const call = calls.get(conv.id);
-      if (!call || call.state !== 'ringing' || call.caller === user.id) {
+      const call = calls.get(ch.id);
+      if (!call || call.state !== 'ringing' || call.caller === device.id) {
         return done({ ok: false, error: 'no_call' });
       }
       if (!validSdp(payload.sdp, 'answer')) return done({ ok: false, error: 'invalid_sdp' });
       call.state = 'active';
-      emitToUser(call.caller, 'call_answered',
-        { conversationId: conv.id, sdp: payload.sdp });
+      emitToDevice(call.caller, 'call_answered', { channelId: ch.id, sdp: payload.sdp });
       done({ ok: true });
     }));
     socket.on('call_ice', guard(async (payload, done) => {
-      const user = me();
-      const { conv, error } = await callGate(user, payload.conversationId);
+      const { ch, error } = await callGate(payload);
       if (error) return done({ ok: false, error });
-      if (!calls.has(conv.id)) return done({ ok: false, error: 'no_call' });
+      if (!calls.has(ch.id)) return done({ ok: false, error: 'no_call' });
       const candidate = payload.candidate;
       if (!candidate || JSON.stringify(candidate).length > 4096) {
         return done({ ok: false, error: 'invalid_candidate' });
       }
-      emitToUser(peerIdOf(conv, user.id), 'call_ice',
-        { conversationId: conv.id, candidate });
+      await deliverToPeer('call_ice', { channelId: ch.id, candidate });
       done({ ok: true });
     }));
     socket.on('call_decline', guard(async (payload, done) => {
-      const user = me();
-      const conv = user && await convFor(user, payload.conversationId);
-      const call = conv && calls.get(conv.id);
-      if (!call || call.caller === user.id) return done({ ok: false, error: 'no_call' });
-      calls.delete(conv.id);
-      emitToUser(call.caller, 'call_declined', { conversationId: conv.id });
+      const device = me();
+      const ch = channel();
+      const call = ch && calls.get(ch.id);
+      if (!call || call.caller === device.id) return done({ ok: false, error: 'no_call' });
+      calls.delete(ch.id);
+      emitToDevice(call.caller, 'call_declined', { channelId: ch.id });
       done({ ok: true });
     }));
     socket.on('call_end', guard(async (payload, done) => {
-      const user = me();
-      const conv = user && await convFor(user, payload.conversationId);
-      if (conv && calls.has(conv.id)) {
-        calls.delete(conv.id);
-        emitToUser(peerIdOf(conv, user.id), 'call_ended',
-          { conversationId: conv.id, reason: 'ended' });
+      const ch = channel();
+      if (ch && calls.has(ch.id)) {
+        calls.delete(ch.id);
+        await deliverToPeer('call_ended', { channelId: ch.id, reason: 'ended' });
       }
       done({ ok: true });
     }));
 
-    /* ---- Help Center appeal (restricted users) ---- */
+    /* ---- Help Center appeal (restricted devices) ---- */
     socket.on('help_history', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
       done({
-        ok: true, restricted: user.restricted,
-        messages: await db.appealMessages(user.id),
+        ok: true, restricted: device.restricted,
+        messages: await db.appealMessages(device.id),
       });
     }));
     socket.on('help_message', guard(async (payload, done) => {
-      const user = me();
-      if (!user) return done({ ok: false, error: 'unauthorized' });
-      if (!user.restricted) return done({ ok: false, error: 'not_restricted' });
-      if (!takeToken(`${user.id}:help`, 5, 2000)) {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (!device.restricted) return done({ ok: false, error: 'not_restricted' });
+      if (!takeToken(`${device.id}:help`, 5, 2000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
       const raw = String(payload.text || '').slice(0, MAX_MESSAGE_LEN).trim();
       if (!raw) return done({ ok: false, error: 'empty' });
       const { text, abuse } = cleanMessage(raw);
       if (abuse && abuse.severity === 'serious') {
-        const warning = await handleSeriousAbuse(user, raw, abuse, 'help_center');
+        const warning = await handleSeriousAbuse(device, raw, abuse, 'help_center');
         return done({ ok: false, error: 'abuse_blocked', abuse: warning });
       }
       const message = await db.addAppealMessage(
-        crypto.randomUUID(), user.id, 'user', text);
+        crypto.randomUUID(), device.id, 'user', text);
       done({
         ok: true, message,
         ...(abuse ? { abuse: { severity: 'mild', category: abuse.category, message: 'Please keep it friendly — rough words are hidden.' } } : {}),
@@ -1022,4 +1118,4 @@ function createServer(options = {}) {
   return { app, httpServer, io, db };
 }
 
-module.exports = { createServer, ID_RE };
+module.exports = { createServer, UID_RE };

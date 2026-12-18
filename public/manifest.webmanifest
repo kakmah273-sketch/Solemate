@@ -1,7 +1,7 @@
 {
-  "name": "Soulmate \u2014 Private Chat by ID",
+  "name": "Soulmate \u2014 Live Chat & Private UID Chat",
   "short_name": "Soulmate",
-  "description": "Private one-to-one chat by ID. Create your ID, share it, and chat.",
+  "description": "Direct live chat with someone online now, or a private saved chat by shared UID. No sign-up.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
