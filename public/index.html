@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=17" />
+  <link rel="stylesheet" href="/styles.css?v=18" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -52,6 +52,14 @@
       <span class="dot" aria-hidden="true"></span>Live
     </p>
   </header>
+
+  <div class="announcement-bar hidden" id="announcementBar" role="status"></div>
+  <div class="maintenance-overlay hidden" id="maintenanceOverlay" role="alertdialog" aria-labelledby="maintenanceTitle">
+    <div class="maintenance-card">
+      <h2 id="maintenanceTitle">Soulmate is taking a short break</h2>
+      <p>We will be back soon. Please try again in a little while.</p>
+    </div>
+  </div>
 
   <main>
     <!-- Landing: exactly two options -->
@@ -204,6 +212,7 @@
           <button class="plain-btn small uid-copy-btn" id="uidBarCopyBtn" type="button" aria-label="Copy group UID" title="Copy group UID"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Copy</span></button>
         </div>
 
+        <div class="announcement-bar in-chat hidden" id="announcementBarChat" role="status"></div>
         <div class="pinned-banner hidden" id="pinnedBanner">
           <button class="pinned-main" id="pinnedMainBtn" type="button" title="Jump to pinned message">
             <span aria-hidden="true">📌</span>
@@ -567,6 +576,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=17"></script>
+  <script src="/app.js?v=18"></script>
 </body>
 </html>

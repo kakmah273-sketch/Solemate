@@ -175,6 +175,18 @@ const SCHEMA = (blobType, intType) => [
      PRIMARY KEY (message_id, device_hash)
    )`,
   `CREATE INDEX IF NOT EXISTS idx_room_hidden_device ON room_hidden (device_hash)`,
+  `CREATE TABLE IF NOT EXISTS site_settings (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL,
+     updated_at ${intType} NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS admin_log (
+     id TEXT PRIMARY KEY,
+     action TEXT NOT NULL,
+     detail TEXT,
+     ts ${intType} NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_admin_log_ts ON admin_log (ts)`,
 ];
 
 function num(v) { return v === null || v === undefined ? v : Number(v); }
@@ -626,7 +638,7 @@ class Db {
       const withNames = [];
       for (const m of members) {
         const d = await this.getDevice(m.deviceHash);
-        withNames.push({ side: m.side, nickname: d ? d.nickname : 'Unknown', joinedAt: m.joinedAt });
+        withNames.push({ side: m.side, deviceHash: m.deviceHash, nickname: d ? d.nickname : 'Unknown', joinedAt: m.joinedAt, restricted: Boolean(d && d.restricted), strikeCount: d ? d.strike_count : 0 });
       }
       out.push({
         uid: r.uid, name: r.name || null,
@@ -876,6 +888,108 @@ class Db {
       blockerNickname: r.blocker_id, blockedNickname: r.blocked_id,
       source: r.source, ts: num(r.ts),
     }));
+  }
+
+
+  /* ---------------- admin: settings / log / overview ---------------- */
+  async getSiteSettings() {
+    const rows = await this.q('SELECT key, value FROM site_settings');
+    const out = {};
+    for (const r of rows) { try { out[r.key] = JSON.parse(r.value); } catch { out[r.key] = r.value; } }
+    return out;
+  }
+  async setSiteSettings(patch) {
+    const now = Date.now();
+    for (const [key, value] of Object.entries(patch || {})) {
+      await this.q('DELETE FROM site_settings WHERE key = ?', [key]);
+      await this.q('INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)',
+        [key, JSON.stringify(value), now]);
+    }
+    return this.getSiteSettings();
+  }
+  async addAdminLog(action, detail) {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    await this.q('INSERT INTO admin_log (id, action, detail, ts) VALUES (?, ?, ?, ?)',
+      [id, String(action).slice(0, 80), detail ? String(detail).slice(0, 500) : null, Date.now()]);
+  }
+  async listAdminLog(limit = 100) {
+    const rows = await this.q(
+      `SELECT * FROM admin_log ORDER BY ts DESC LIMIT ${Number(limit) || 100}`);
+    return rows.map((r) => ({ id: r.id, action: r.action, detail: r.detail, ts: num(r.ts) }));
+  }
+  async adminOverview(dayStart) {
+    const one = async (sql, params = []) => num((await this.one(sql, params)).c) || 0;
+    return {
+      rooms: await one('SELECT COUNT(*) AS c FROM rooms'),
+      devices: await one('SELECT COUNT(*) AS c FROM devices'),
+      members: await one('SELECT COUNT(*) AS c FROM room_members'),
+      messages: await one('SELECT COUNT(*) AS c FROM room_messages'),
+      messagesToday: await one('SELECT COUNT(*) AS c FROM room_messages WHERE ts >= ?', [dayStart]),
+      restricted: await one('SELECT COUNT(*) AS c FROM devices WHERE restricted = 1'),
+      blocks: await one('SELECT COUNT(*) AS c FROM blocks'),
+    };
+  }
+  async searchDevices(query, limit = 50) {
+    const q = String(query || '').trim().toLowerCase();
+    const rows = await this.q('SELECT * FROM devices ORDER BY created_at DESC LIMIT 1000');
+    const out = [];
+    for (const d of rows) {
+      if (q && !d.nickname.toLowerCase().includes(q) &&
+          !d.device_hash.toLowerCase().includes(q)) continue;
+      const rooms = await this.roomsForDevice(d.device_hash);
+      const blocks = await this.q(
+        'SELECT COUNT(*) AS c FROM blocks WHERE blocker_id = ? OR blocked_id = ?',
+        [d.device_hash, d.device_hash]);
+      out.push({
+        id: d.device_hash, nickname: d.nickname, createdAt: num(d.created_at),
+        restricted: Boolean(d.restricted), banReason: d.ban_reason,
+        strikeCount: num(d.strike_count) || 0, rooms,
+        blockCount: num(blocks[0].c) || 0,
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+  async removeRoomMember(uid, deviceHash) {
+    const before = await this.one(
+      'SELECT side FROM room_members WHERE room_uid = ? AND device_hash = ?', [uid, deviceHash]);
+    if (!before) return false;
+    await this.q('DELETE FROM room_members WHERE room_uid = ? AND device_hash = ?', [uid, deviceHash]);
+    if (before.side === 'a') await this.q('UPDATE rooms SET consent_a = 0, seen_a = NULL WHERE uid = ?', [uid]);
+    if (before.side === 'b') await this.q('UPDATE rooms SET consent_b = 0, seen_b = NULL WHERE uid = ?', [uid]);
+    return true;
+  }
+  async clearRoomHistory(uid) {
+    const ids = 'SELECT id FROM room_messages WHERE room_uid = ?';
+    await this.q(`DELETE FROM room_reactions WHERE message_id IN (${ids})`, [uid]);
+    await this.q(`DELETE FROM room_receipts WHERE message_id IN (${ids})`, [uid]);
+    await this.q(`DELETE FROM room_stars WHERE message_id IN (${ids})`, [uid]);
+    await this.q(`DELETE FROM room_hidden WHERE message_id IN (${ids})`, [uid]);
+    const before = await this.one('SELECT COUNT(*) AS c FROM room_messages WHERE room_uid = ?', [uid]);
+    await this.q('DELETE FROM room_messages WHERE room_uid = ?', [uid]);
+    await this.q('UPDATE rooms SET pinned_message_id = NULL WHERE uid = ?', [uid]);
+    return num(before.c) || 0;
+  }
+  async deleteRoom(uid) {
+    const removed = await this.clearRoomHistory(uid);
+    await this.q('DELETE FROM room_members WHERE room_uid = ?', [uid]);
+    const before = await this.one('SELECT uid FROM rooms WHERE uid = ?', [uid]);
+    await this.q('DELETE FROM rooms WHERE uid = ?', [uid]);
+    return { existed: Boolean(before), messages: removed };
+  }
+  async getReport(id) {
+    const r = await this.one('SELECT data FROM reports WHERE id = ?', [id]);
+    return r ? JSON.parse(r.data) : null;
+  }
+  async updateReport(report) {
+    await this.q('UPDATE reports SET data = ? WHERE id = ?',
+      [JSON.stringify(report), report.id]);
+    return report;
+  }
+  async deleteReport(id) {
+    const before = await this.one('SELECT id FROM reports WHERE id = ?', [id]);
+    await this.q('DELETE FROM reports WHERE id = ?', [id]);
+    return Boolean(before);
   }
 
   /* ---------------- reports & appeals ---------------- */

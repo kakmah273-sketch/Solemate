@@ -33,11 +33,11 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=17') && html.includes('styles.css?v=17'),
-  'cache version bumped to v17');
+assert(html.includes('app.js?v=18') && html.includes('styles.css?v=18'),
+  'cache version bumped to v18');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v17') && sw.includes('app.js?v=17') && sw.includes('styles.css?v=17'),
-  'service worker cache v17 everywhere');
+assert(sw.includes('soulmate-v18') && sw.includes('app.js?v=18') && sw.includes('styles.css?v=18'),
+  'service worker cache v18 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -238,3 +238,27 @@ assert(css.includes('.recent-dots{') && /recent-dots\{[^}]*min-width:44px;min-he
 
 console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');
+
+/* ---- v18: full-control admin + login hardening ---- */
+const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
+const serverJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
+assert(adminHtml.includes('id="loginForm"') && adminHtml.includes('Admin login'),
+  'admin has username+password login form');
+assert(!adminHtml.includes('x-admin-token') && !adminHtml.includes('Admin token'),
+  'no token paste in admin UI');
+for (const tab of ['Overview', 'All Chats', 'Users', 'Reports', 'Appeals', 'Blocks',
+                   'Restricted', 'Announcement', 'Site Controls', 'Action Log', 'Account']) {
+  assert(adminHtml.includes('>' + tab), 'admin tab: ' + tab);
+}
+assert(html.includes('announcementBar') && html.includes('maintenanceOverlay'),
+  'public announcement banner + maintenance overlay present');
+assert(html.includes('Soulmate is taking a short break'), 'maintenance message present');
+assert(app.includes('applySiteSettings') && app.includes("socket.on('site_settings'"),
+  'public site applies admin settings live');
+assert(serverJs.includes('scryptSync') && serverJs.includes('ADMIN_USERNAME') &&
+  serverJs.includes('ADMIN_PASSWORD'), 'scrypt password verify from env credentials');
+assert(serverJs.includes('HttpOnly; SameSite=Strict'), 'signed httpOnly SameSite=Strict session cookie');
+assert(serverJs.includes('admin_login_locked'), 'brute-force lockout logged');
+assert(!serverJs.includes("req.get('x-admin-token')"), 'token-header auth removed server-side');
+assert(serverJs.includes("frame-ancestors 'none'"), 'CSP frame-ancestors set');
+console.log('call-client checks passed');

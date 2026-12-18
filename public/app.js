@@ -537,6 +537,45 @@ function showWaitingError(msg) {
   err.classList.remove('hidden');
   $('waitingRetryBtn').classList.remove('hidden');
 }
+/* Admin-controlled site settings (announcement / maintenance / toggles) */
+let siteSettings = { maintenance: false, liveChatEnabled: true, uidEnabled: true,
+  callsEnabled: true, groupLimit: 20, announcement: null };
+function applySiteSettings(next) {
+  if (!next || typeof next !== 'object') return;
+  siteSettings = { ...siteSettings, ...next };
+  for (const id of ['announcementBar', 'announcementBarChat']) {
+    const bar = $(id);
+    if (!bar) continue;
+    if (siteSettings.announcement) {
+      bar.textContent = '📣 ' + siteSettings.announcement;
+      bar.classList.remove('hidden');
+    } else bar.classList.add('hidden');
+  }
+  const overlay = $('maintenanceOverlay');
+  if (overlay) overlay.classList.toggle('hidden', !siteSettings.maintenance);
+  const liveBtn = $('liveChatBtn');
+  if (liveBtn) {
+    liveBtn.disabled = !siteSettings.liveChatEnabled || siteSettings.maintenance;
+    liveBtn.textContent = siteSettings.liveChatEnabled ? 'Start Live Chat' : 'Live Chat is off';
+  }
+  for (const id of ['uidEnterBtn', 'uidGenerateBtn']) {
+    const b = $(id);
+    if (b) b.disabled = !siteSettings.uidEnabled || siteSettings.maintenance;
+  }
+  const uidInput = $('uidInput');
+  if (uidInput) uidInput.disabled = !siteSettings.uidEnabled || siteSettings.maintenance;
+  const consent = $('callConsentToggle');
+  if (consent) consent.disabled = !siteSettings.callsEnabled || siteSettings.maintenance;
+  const callBtn = $('callBtn');
+  if (callBtn) callBtn.title = siteSettings.callsEnabled
+    ? 'Audio call — both of you must allow it first'
+    : 'Audio calls are turned off right now';
+}
+function fetchSiteSettings() {
+  fetch('/api/site-settings').then((r) => r.json())
+    .then((d) => { if (d && d.settings) applySiteSettings(d.settings); })
+    .catch(() => {});
+}
 function startLiveChat() {
   // React instantly, before any network round-trip.
   $('waitingTitle').textContent = 'Connecting…';
@@ -546,7 +585,7 @@ function startLiveChat() {
   const go = () => socket.emit('live_join', {}, (res) => {
     if (!res || !res.ok) {
       if (res && res.restricted) return;
-      showWaitingError('Connection problem — check your internet and try again.');
+      showWaitingError((res && res.message) || 'Connection problem — check your internet and try again.');
       return;
     }
     if (res.state === 'waiting') {
@@ -2639,6 +2678,14 @@ function ensureSocket() {
     applyMembers(data);
     addMessage((data.nickname || data.peerNickname || 'Someone') + ' ' + STR.partnerJoined, 'system');
   });
+  socket.on('site_settings', (settings) => applySiteSettings(settings));
+  socket.on('room_history_cleared', ({ channelId } = {}) => {
+    if (currentConv && currentConv.channelId === channelId) {
+      const box = $('messages');
+      if (box) box.innerHTML = '';
+      addMessage('The admin cleared this chat history.', 'system');
+    }
+  });
   socket.on('room_reset', ({ channelId } = {}) => {
     if (currentConv && currentConv.channelId === channelId) {
       toast('The admin reset this UID chat. Enter the UID again to rejoin.', 6000);
@@ -2855,6 +2902,7 @@ function hello() {
         if (!res || !res.ok) { finish(res || { ok: false }); return; }
         helloDone = true;
         myNickname = res.nickname;
+        if (res.settings) applySiteSettings(res.settings);
         if (res.unbannedNotice) toast(STR.unbanned, 5000);
         if (res.restricted) showRestricted(res.helpMessages);
         else restricted = false;
@@ -3534,6 +3582,7 @@ function init() {
   });
 
   // Device identity handshake (also re-runs on reconnect).
+  fetchSiteSettings();
   try { ensureSocket(); } catch { /* buttons already bound; hello retries */ }
   hello();
 

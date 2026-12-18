@@ -114,6 +114,8 @@ function normalizeUid(raw) {
 function createServer(options = {}) {
   const db = options.db || new Db(options);
   const adminToken = options.adminToken ?? process.env.ADMIN_TOKEN ?? '';
+  const adminUsername = options.adminUsername ?? process.env.ADMIN_USERNAME ?? '';
+  const adminPassword = options.adminPassword ?? process.env.ADMIN_PASSWORD ?? '';
   const app = express();
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
@@ -122,11 +124,16 @@ function createServer(options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    if (req.secure || req.get('x-forwarded-proto') === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
         "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; " +
-        "media-src 'self' blob:; script-src 'self'; connect-src 'self' ws: wss:");
+        "media-src 'self' blob:; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
     next();
   });
   const publicDir = path.join(__dirname, '..', 'public');
@@ -164,6 +171,49 @@ function createServer(options = {}) {
     return n;
   }
 
+  /* ---- site settings (admin-controlled, persisted in DB) ---- */
+  const DEFAULT_SETTINGS = {
+    maintenance: false, liveChatEnabled: true, uidEnabled: true,
+    callsEnabled: true, groupLimit: MAX_GROUP_MEMBERS,
+    announcementEnabled: false, announcementText: '',
+  };
+  let siteSettings = { ...DEFAULT_SETTINGS };
+  let settingsLoaded = null;
+  function ensureSettings() {
+    if (!settingsLoaded) {
+      settingsLoaded = db.ready
+        .then(() => db.getSiteSettings())
+        .then((saved) => { siteSettings = { ...DEFAULT_SETTINGS, ...saved }; })
+        .catch(() => {});
+    }
+    return settingsLoaded;
+  }
+  ensureSettings();
+  const groupLimit = () => Math.min(MAX_GROUP_MEMBERS,
+    Math.max(2, Number(siteSettings.groupLimit) || MAX_GROUP_MEMBERS));
+  const publicSettings = () => ({
+    maintenance: Boolean(siteSettings.maintenance),
+    liveChatEnabled: Boolean(siteSettings.liveChatEnabled),
+    uidEnabled: Boolean(siteSettings.uidEnabled),
+    callsEnabled: Boolean(siteSettings.callsEnabled),
+    groupLimit: groupLimit(),
+    announcement: siteSettings.announcementEnabled && siteSettings.announcementText
+      ? String(siteSettings.announcementText) : null,
+  });
+  const adminSettingsView = () => ({
+    maintenance: Boolean(siteSettings.maintenance),
+    liveChatEnabled: Boolean(siteSettings.liveChatEnabled),
+    uidEnabled: Boolean(siteSettings.uidEnabled),
+    callsEnabled: Boolean(siteSettings.callsEnabled),
+    groupLimit: groupLimit(),
+    announcementEnabled: Boolean(siteSettings.announcementEnabled),
+    announcementText: String(siteSettings.announcementText || ''),
+  });
+  async function adminLog(action, detail) {
+    try { await db.addAdminLog(action, detail); } catch { /* log is best-effort */ }
+  }
+  function pushSettings() { try { io.emit('site_settings', publicSettings()); } catch { /* io not ready */ } }
+
   app.get('/api/health', async (req, res) => {
     res.json({
       ok: true, service: 'soulmate-chat', mode: 'live+uid',
@@ -174,32 +224,219 @@ function createServer(options = {}) {
   // Public stats carry NO online count (owner: a small number makes
   // the site look empty). Real counts live in /api/admin/stats only.
   app.get('/api/stats', (req, res) => res.json({ ok: true, live: true }));
+  app.get('/api/site-settings', async (req, res) => {
+    await ensureSettings();
+    res.json({ ok: true, settings: publicSettings() });
+  });
 
-  /* ---------------- admin / moderation ---------------- */
+  /* ---------------- admin auth: username + password ----------------
+     Credentials come from ADMIN_USERNAME / ADMIN_PASSWORD env vars.
+     The password is only ever kept as a scrypt hash in memory (or a
+     changed-password hash in DB settings); it is never logged or sent
+     to the client. Login issues a signed httpOnly SameSite=Strict
+     session cookie (12h). No token-header auth. */
+  const ADMIN_COOKIE = 'soulmate_admin';
+  const ADMIN_SESSION_MS = 12 * 60 * 60 * 1000;
+  const scryptHash = (password, salt) =>
+    crypto.scryptSync(String(password), salt, 64);
+  let adminPw = null; // { salt: Buffer, hash: Buffer }
+  if (adminPassword) {
+    const salt = crypto.randomBytes(16);
+    adminPw = { salt, hash: scryptHash(adminPassword, salt) };
+  }
+  let adminPwLoaded = null;
+  function ensureAdminPassword() {
+    if (!adminPwLoaded) {
+      adminPwLoaded = ensureSettings().then(() => {
+        const saved = siteSettings.adminPasswordHash;
+        if (saved && saved.salt && saved.hash) {
+          adminPw = {
+            salt: Buffer.from(saved.salt, 'base64'),
+            hash: Buffer.from(saved.hash, 'base64'),
+          };
+        }
+      }).catch(() => {});
+    }
+    return adminPwLoaded;
+  }
+  ensureAdminPassword();
+  const adminConfigured = () => Boolean(adminUsername && adminPw);
+  const sessionSecret = () => adminToken ||
+    (adminPw ? adminPw.hash.toString('hex') : 'unconfigured');
+  const pwFingerprint = () => adminPw
+    ? crypto.createHash('sha256').update(adminPw.hash).digest('hex').slice(0, 16)
+    : 'none';
+  function verifyAdminPassword(password) {
+    if (!adminPw) return false;
+    const candidate = scryptHash(password || '', adminPw.salt);
+    return candidate.length === adminPw.hash.length &&
+      crypto.timingSafeEqual(candidate, adminPw.hash);
+  }
+  function signSession(payloadB64) {
+    return crypto.createHmac('sha256', sessionSecret())
+      .update(payloadB64).digest('base64url');
+  }
+  function makeSessionCookie(req) {
+    const payload = Buffer.from(JSON.stringify({
+      u: adminUsername, exp: Date.now() + ADMIN_SESSION_MS, v: pwFingerprint(),
+    })).toString('base64url');
+    const value = payload + '.' + signSession(payload);
+    const secure = req.secure || req.get('x-forwarded-proto') === 'https';
+    return `${ADMIN_COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; ` +
+      `Max-Age=${ADMIN_SESSION_MS / 1000}${secure ? '; Secure' : ''}`;
+  }
+  function parseCookies(req) {
+    const out = {};
+    for (const part of String(req.get('cookie') || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+    }
+    return out;
+  }
+  function validAdminSession(req) {
+    if (!adminConfigured()) return false;
+    const raw = parseCookies(req)[ADMIN_COOKIE] || '';
+    const dot = raw.lastIndexOf('.');
+    if (dot < 1) return false;
+    const payload = raw.slice(0, dot);
+    const sig = raw.slice(dot + 1);
+    if (!timingSafeEqualStr(sig, signSession(payload))) return false;
+    try {
+      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      return data.u === adminUsername && data.v === pwFingerprint() &&
+        Number(data.exp) > Date.now();
+    } catch { return false; }
+  }
+  const loginAttempts = new Map(); // ip -> { fails, lockUntil }
   function requireAdmin(req, res, next) {
-    if (!adminToken) return res.status(503).json({ error: 'Admin is not configured (set ADMIN_TOKEN).' });
-    if (!timingSafeEqualStr(req.get('x-admin-token'), adminToken)) {
+    if (!adminConfigured()) {
+      return res.status(503).json({
+        error: 'Admin login is not configured. Set ADMIN_USERNAME and ADMIN_PASSWORD on the server.',
+      });
+    }
+    if (!validAdminSession(req)) {
       return res.status(401).json({ error: 'Unauthorized' });
+    }
+    // CSRF guard for state-changing calls (SameSite=Strict is the
+    // first line; a custom header a cross-site form cannot set is
+    // the second).
+    if (req.method !== 'GET' && req.get('x-soulmate-admin') !== '1') {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     next();
   }
+  app.post('/api/admin/login', async (req, res) => {
+    await ensureAdminPassword();
+    if (req.get('x-soulmate-admin') !== '1') {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!adminConfigured()) {
+      return res.status(503).json({
+        error: 'Admin login is not configured. Set ADMIN_USERNAME and ADMIN_PASSWORD on the server.',
+      });
+    }
+    const ip = req.ip || 'unknown';
+    const now = Date.now();
+    const rec = loginAttempts.get(ip) || { fails: 0, lockUntil: 0 };
+    if (rec.lockUntil > now) {
+      return res.status(429).json({
+        error: 'Too many failed attempts. Try again in ' +
+          Math.ceil((rec.lockUntil - now) / 60000) + ' minute(s).',
+      });
+    }
+    const username = String((req.body || {}).username || '');
+    const password = String((req.body || {}).password || '');
+    // Verify both even on username mismatch (no user-enumeration timing).
+    const userOk = timingSafeEqualStr(username, adminUsername);
+    const passOk = verifyAdminPassword(password);
+    if (!userOk || !passOk) {
+      rec.fails += 1;
+      if (rec.fails >= 5) {
+        rec.lockUntil = now + 15 * 60 * 1000;
+        rec.fails = 0;
+        loginAttempts.set(ip, rec);
+        await adminLog('admin_login_locked', ip);
+        return res.status(429).json({
+          error: 'Too many failed attempts. Try again in 15 minute(s).',
+        });
+      }
+      loginAttempts.set(ip, rec);
+      await adminLog('admin_login_failed', ip);
+      return res.status(401).json({ error: 'Invalid username or password.' });
+    }
+    loginAttempts.delete(ip);
+    res.setHeader('Set-Cookie', makeSessionCookie(req));
+    await adminLog('admin_login', ip);
+    res.json({ ok: true, username: adminUsername });
+  });
+  app.post('/api/admin/logout', async (req, res) => {
+    res.setHeader('Set-Cookie',
+      `${ADMIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+    await adminLog('admin_logout', req.ip || 'unknown');
+    res.json({ ok: true });
+  });
+  app.get('/api/admin/session', async (req, res) => {
+    await ensureAdminPassword();
+    res.json({
+      ok: true, configured: adminConfigured(),
+      authenticated: validAdminSession(req),
+      username: validAdminSession(req) ? adminUsername : null,
+    });
+  });
+  app.post('/api/admin/change-password', requireAdmin, async (req, res) => {
+    await ensureAdminPassword();
+    const current = String((req.body || {}).currentPassword || '');
+    const next = String((req.body || {}).newPassword || '');
+    if (!verifyAdminPassword(current)) {
+      await adminLog('admin_change_password_failed', req.ip || 'unknown');
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    if (next.length < 10) {
+      return res.status(400).json({ error: 'New password must be at least 10 characters.' });
+    }
+    const salt = crypto.randomBytes(16);
+    const hash = scryptHash(next, salt);
+    const saved = { salt: salt.toString('base64'), hash: hash.toString('base64') };
+    await db.setSiteSettings({ adminPasswordHash: saved });
+    siteSettings = { ...siteSettings, adminPasswordHash: saved };
+    adminPw = { salt, hash };
+    // Fresh cookie for this browser; all other sessions die because
+    // the password fingerprint changed.
+    res.setHeader('Set-Cookie', makeSessionCookie(req));
+    await adminLog('admin_change_password', req.ip || 'unknown');
+    res.json({ ok: true });
+  });
   const adminUserId = (req) =>
     String((req.body || {}).userId || (req.body || {}).guestId || '');
 
-  app.get('/api/admin/stats', requireAdmin, async (req, res) => {
-    const [rooms, devices, reports, blocks, banned, appeals] = await Promise.all([
-      db.countRooms(), db.countDevices(), db.listReports(),
-      db.listBlocks(), db.listRestrictedDevices(), db.listAppeals(),
+  const adminStatsHandler = async (req, res) => {
+    await ensureSettings();
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const [overview, reports, appeals] = await Promise.all([
+      db.adminOverview(dayStart.getTime()), db.listReports(), db.listAppeals(),
     ]);
+    const pendingReports = reports.filter((r) => !r.resolved).length;
+    const pendingAppeals = appeals.reduce((n, a) => n + (a.unread || 0), 0);
     res.json({
-      rooms, devices, users: devices, conversations: rooms,
+      ...overview,
+      users: overview.devices, conversations: overview.rooms,
       online: online.size, liveOnline: liveOnlineCount(),
-      reports: reports.length, blocks: blocks.length,
-      restricted: banned.length, appeals: appeals.length,
+      liveChats: livePairs.size, waiting: waiting.length,
+      reports: reports.length, pendingReports,
+      appeals: appeals.length, pendingAppeals,
+      settings: adminSettingsView(),
     });
-  });
+  };
+  app.get('/api/admin/stats', requireAdmin, adminStatsHandler);
+  app.get('/api/admin/overview', requireAdmin, adminStatsHandler);
   app.get('/api/admin/rooms', requireAdmin, async (req, res) => {
-    res.json({ rooms: await db.listRooms() });
+    await ensureSettings();
+    let rooms = await db.listRooms(1000);
+    const q = String(req.query.q || '').trim().toLowerCase();
+    if (q) rooms = rooms.filter((r) =>
+      r.uid.toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q));
+    for (const r of rooms) r.maxMembers = groupLimit();
+    res.json({ rooms, groupLimit: groupLimit() });
   });
   app.post('/api/admin/rooms/reset-members', requireAdmin, async (req, res) => {
     const uid = normalizeUid((req.body || {}).uid);
@@ -212,6 +449,7 @@ function createServer(options = {}) {
     for (const m of members) {
       emitToDevice(m.deviceHash, 'room_reset', { channelId: 'room:' + uid, uid });
     }
+    await adminLog('reset_members', uid);
     res.json({ ok: true, uid, resetMembers: members.length });
   });
   app.get('/api/admin/reports', requireAdmin, async (req, res) => {
@@ -240,6 +478,7 @@ function createServer(options = {}) {
       emitToDevice(a, 'block_removed', { withId: b });
       emitToDevice(b, 'block_removed', { withId: a });
     }
+    if (removed) await adminLog('remove_block', id);
     res.json({ ok: true, removed, id });
   });
   app.get('/api/admin/banned', requireAdmin, async (req, res) => {
@@ -256,6 +495,7 @@ function createServer(options = {}) {
         (latestReport ? latestReport.reason : null),
       latestReport ? latestReport.id : null);
     await applyRestriction(userId);
+    await adminLog('restrict_user', userId);
     res.json({ ok: true, banned: { userId } });
   });
   app.post('/api/admin/unban', requireAdmin, async (req, res) => {
@@ -266,6 +506,7 @@ function createServer(options = {}) {
     await db.clearDeviceRestricted(userId); // also resets strike counter
     if (online.has(userId)) emitToDevice(userId, 'unbanned', {});
     else if (wasBanned) await db.setDeviceUnbanNotice(userId, true);
+    await adminLog('unban_user', userId);
     res.json({ ok: true, unbanned: userId, wasBanned });
   });
   async function appealSummary(thread) {
@@ -307,8 +548,220 @@ function createServer(options = {}) {
     if (!userId || !text) return res.status(400).json({ error: 'userId and text required' });
     const message = await db.addAppealMessage(crypto.randomUUID(), userId, 'admin', text);
     emitToDevice(userId, 'help_message', message);
+    await adminLog('appeal_reply', userId);
     res.json({ ok: true, message });
   });
+
+  /* ---- full-control admin ---- */
+  const adminUid = (req) => normalizeUid((req.body || {}).uid || req.params.uid);
+  async function roomOr404(req, res) {
+    const uid = adminUid(req);
+    if (!UID_RE.test(uid)) { res.status(400).json({ error: 'valid uid required' }); return null; }
+    const room = await db.getRoom(uid);
+    if (!room) { res.status(404).json({ error: 'room not found' }); return null; }
+    return { uid, room };
+  }
+  app.get('/api/admin/rooms/:uid/messages', requireAdmin, async (req, res) => {
+    const found = await roomOr404(req, res); if (!found) return;
+    const { uid, room } = found;
+    const stored = await db.listRoomMessages(uid, 500);
+    const messages = [];
+    for (const m of stored) {
+      const sender = m.fromDevice === 'admin' ? null : await db.getDevice(m.fromDevice);
+      const deleted = Boolean(m.meta && m.meta.deleted);
+      messages.push({
+        id: m.id, kind: m.kind, ts: m.ts, deleted,
+        fromNickname: m.fromDevice === 'admin' ? 'Soulmate (announcement)'
+          : (sender ? sender.nickname : 'Unknown'),
+        fromDevice: m.fromDevice, fromSide: m.fromSide,
+        text: deleted ? null : m.text,
+        caption: m.meta && m.meta.caption ? m.meta.caption : null,
+        mime: m.mime, duration: m.duration,
+        mediaSize: m.media ? m.media.length : 0,
+        // Images viewable in admin; other media shown as type+size.
+        ...(m.kind === 'image' && m.media && !deleted
+          ? { data: 'data:' + (m.mime || 'image/jpeg') + ';base64,' + m.media.toString('base64') }
+          : {}),
+      });
+    }
+    const members = [];
+    for (const m of await db.roomMembers(uid)) {
+      const d = await db.getDevice(m.deviceHash);
+      members.push({
+        side: m.side, deviceHash: m.deviceHash,
+        nickname: d ? d.nickname : 'Unknown', joinedAt: m.joinedAt,
+        online: online.has(m.deviceHash),
+        restricted: Boolean(d && d.restricted),
+        strikeCount: d ? d.strike_count : 0,
+      });
+    }
+    res.json({
+      room: { uid, name: room.name, createdAt: room.createdAt, lastTs: room.lastTs,
+        memberCount: members.length, maxMembers: groupLimit(),
+        messageCount: messages.length },
+      members, messages,
+    });
+  });
+  app.post('/api/admin/rooms/delete-message', requireAdmin, async (req, res) => {
+    const found = await roomOr404(req, res); if (!found) return;
+    const messageId = String((req.body || {}).messageId || '');
+    const msg = await db.getRoomMessageLight(messageId);
+    if (!msg || msg.roomUid !== found.uid) {
+      return res.status(404).json({ error: 'message not found in this room' });
+    }
+    await db.deleteRoomMessageContent(messageId,
+      { ...(msg.meta || {}), deleted: true, deletedBy: 'admin', deletedAt: Date.now() });
+    const room = await db.getRoom(found.uid);
+    if (room && room.pinnedMessageId === messageId) await db.setRoomPinned(found.uid, null);
+    for (const m of await db.roomMembers(found.uid)) {
+      emitToDevice(m.deviceHash, 'message_deleted', {
+        channelId: 'room:' + found.uid, messageId, scope: 'everyone', byAdmin: true,
+      });
+    }
+    await adminLog('delete_message', found.uid + ' / ' + messageId);
+    res.json({ ok: true, uid: found.uid, messageId });
+  });
+  app.post('/api/admin/rooms/rename', requireAdmin, async (req, res) => {
+    const found = await roomOr404(req, res); if (!found) return;
+    const name = String((req.body || {}).name || '').slice(0, 60).trim() || null;
+    await db.setRoomName(found.uid, name);
+    for (const m of await db.roomMembers(found.uid)) {
+      emitToDevice(m.deviceHash, 'chat_renamed', {
+        channelId: 'room:' + found.uid, uid: found.uid, name, byNickname: 'Admin',
+      });
+    }
+    await adminLog('rename_room', found.uid + ' -> ' + (name || '(cleared)'));
+    res.json({ ok: true, uid: found.uid, name });
+  });
+  app.post('/api/admin/rooms/kick', requireAdmin, async (req, res) => {
+    const found = await roomOr404(req, res); if (!found) return;
+    const deviceHash = String((req.body || {}).deviceHash || (req.body || {}).userId || '');
+    if (!deviceHash) return res.status(400).json({ error: 'deviceHash required' });
+    const removed = await db.removeRoomMember(found.uid, deviceHash);
+    if (!removed) return res.status(404).json({ error: 'member not found' });
+    calls.delete('room:' + found.uid);
+    emitToDevice(deviceHash, 'room_reset', { channelId: 'room:' + found.uid, uid: found.uid, kicked: true });
+    const presence = await roomPresence(found.uid, null);
+    for (const m of presence.members) {
+      const rel = await roomPresence(found.uid, m.deviceHash);
+      emitToDevice(m.deviceHash, 'room_members', {
+        channelId: 'room:' + found.uid, uid: found.uid,
+        members: publicMembers(rel), memberCount: rel.memberCount,
+        onlineCount: rel.onlineCount, maxMembers: groupLimit(),
+      });
+    }
+    await adminLog('kick_member', found.uid + ' / ' + deviceHash);
+    res.json({ ok: true, uid: found.uid, kicked: deviceHash });
+  });
+  app.post('/api/admin/rooms/clear-history', requireAdmin, async (req, res) => {
+    const found = await roomOr404(req, res); if (!found) return;
+    const removed = await db.clearRoomHistory(found.uid);
+    for (const m of await db.roomMembers(found.uid)) {
+      emitToDevice(m.deviceHash, 'room_history_cleared', {
+        channelId: 'room:' + found.uid, uid: found.uid,
+      });
+    }
+    await adminLog('clear_history', found.uid + ' (' + removed + ' messages)');
+    res.json({ ok: true, uid: found.uid, removed });
+  });
+  app.post('/api/admin/rooms/delete', requireAdmin, async (req, res) => {
+    const found = await roomOr404(req, res); if (!found) return;
+    const members = await db.roomMembers(found.uid);
+    const result = await db.deleteRoom(found.uid);
+    calls.delete('room:' + found.uid);
+    for (const m of members) {
+      emitToDevice(m.deviceHash, 'room_reset', {
+        channelId: 'room:' + found.uid, uid: found.uid, deleted: true,
+      });
+    }
+    await adminLog('delete_room', found.uid + ' (' + result.messages + ' messages)');
+    res.json({ ok: true, uid: found.uid, ...result });
+  });
+  app.get('/api/admin/users', requireAdmin, async (req, res) => {
+    const users = await db.searchDevices(String(req.query.q || ''), 50);
+    for (const u of users) u.online = online.has(u.id);
+    res.json({ users });
+  });
+  app.post('/api/admin/reports/resolve', requireAdmin, async (req, res) => {
+    const id = String((req.body || {}).id || '');
+    const report = await db.getReport(id);
+    if (!report) return res.status(404).json({ error: 'report not found' });
+    report.resolved = true;
+    report.resolvedAt = Date.now();
+    await db.updateReport(report);
+    await adminLog('resolve_report', id);
+    res.json({ ok: true, id, resolved: true });
+  });
+  app.post('/api/admin/reports/dismiss', requireAdmin, async (req, res) => {
+    const id = String((req.body || {}).id || '');
+    const removed = await db.deleteReport(id);
+    if (!removed) return res.status(404).json({ error: 'report not found' });
+    await adminLog('dismiss_report', id);
+    res.json({ ok: true, id, dismissed: true });
+  });
+  app.get('/api/admin/settings', requireAdmin, async (req, res) => {
+    await ensureSettings();
+    res.json({ settings: adminSettingsView() });
+  });
+  app.post('/api/admin/settings', requireAdmin, async (req, res) => {
+    await ensureSettings();
+    const body = req.body || {};
+    const patch = {};
+    for (const key of ['maintenance', 'liveChatEnabled', 'uidEnabled',
+                       'callsEnabled', 'announcementEnabled']) {
+      if (key in body) patch[key] = Boolean(body[key]);
+    }
+    if ('groupLimit' in body) {
+      patch.groupLimit = Math.min(MAX_GROUP_MEMBERS,
+        Math.max(2, Math.round(Number(body.groupLimit) || MAX_GROUP_MEMBERS)));
+    }
+    if ('announcementText' in body) {
+      patch.announcementText = String(body.announcementText || '').slice(0, 300).trim();
+    }
+    if (!Object.keys(patch).length) {
+      return res.status(400).json({ error: 'no settings provided' });
+    }
+    await db.setSiteSettings(patch);
+    siteSettings = { ...siteSettings, ...patch };
+    pushSettings();
+    await adminLog('site_settings', JSON.stringify(patch));
+    res.json({ ok: true, settings: adminSettingsView(),
+      public: publicSettings() });
+  });
+  app.post('/api/admin/announcement', requireAdmin, async (req, res) => {
+    await ensureSettings();
+    const body = req.body || {};
+    const text = String(body.text || '').slice(0, 300).trim();
+    const enabled = 'enabled' in body ? Boolean(body.enabled) : Boolean(text);
+    const patch = { announcementEnabled: enabled, announcementText: text };
+    await db.setSiteSettings(patch);
+    siteSettings = { ...siteSettings, ...patch };
+    pushSettings();
+    let broadcastRooms = 0;
+    if (body.broadcast && text) {
+      const rooms = await db.listRooms(1000);
+      for (const r of rooms) {
+        const msg = {
+          id: crypto.randomUUID(), roomUid: r.uid, fromSide: 'admin',
+          fromDevice: 'admin', kind: 'text',
+          text: '📣 ' + text, meta: { announcement: true }, ts: Date.now(),
+        };
+        await db.addRoomMessage(msg);
+        broadcastRooms += 1;
+        for (const m of await db.roomMembers(r.uid)) {
+          emitToDevice(m.deviceHash, 'message', presentMessage(
+            { ...msg, fromNickname: 'Soulmate' }, m.deviceHash, 'room:' + r.uid, null));
+        }
+      }
+    }
+    await adminLog('announcement', (enabled ? 'on: ' : 'off: ') + text +
+      (broadcastRooms ? ' (broadcast to ' + broadcastRooms + ' rooms)' : ''));
+    res.json({ ok: true, announcement: publicSettings().announcement, broadcastRooms });
+  });
+  app.get('/api/admin/log', requireAdmin, async (req, res) => {
+    res.json({ log: await db.listAdminLog(100) });
+  });
+
   app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
   const httpServer = http.createServer(app);
@@ -355,7 +808,7 @@ function createServer(options = {}) {
       members,
       memberCount: members.length,
       onlineCount: members.filter((m) => m.online).length,
-      maxMembers: MAX_GROUP_MEMBERS,
+      maxMembers: groupLimit(),
     };
   }
   const publicMembers = (presence) => presence.members.map((m) => ({
@@ -657,6 +1110,7 @@ function createServer(options = {}) {
     const guard = (fn) => async (payload, ack) => {
       const done = ackOf(ack);
       try {
+        await ensureSettings();
         if (socket.data.device) {
           socket.data.device =
             await db.getDevice(socket.data.device.id) || socket.data.device;
@@ -690,7 +1144,7 @@ function createServer(options = {}) {
                 channelId: 'room:' + uid, uid,
                 members: publicMembers(rel),
                 memberCount: rel.memberCount, onlineCount: rel.onlineCount,
-                maxMembers: MAX_GROUP_MEMBERS,
+                maxMembers: groupLimit(),
               });
             }
           }
@@ -720,6 +1174,7 @@ function createServer(options = {}) {
       if (unbannedNotice) await db.setDeviceUnbanNotice(hash, false);
       done({
         ok: true, nickname: device.nickname, restricted: device.restricted,
+        settings: publicSettings(),
         unbannedNotice,
         helpMessages: await db.appealMessages(hash),
       });
@@ -730,6 +1185,9 @@ function createServer(options = {}) {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (!siteSettings.liveChatEnabled) return done({ ok: false, error: 'live_disabled', message: 'Direct Live Chat is turned off right now.' });
+      if (!takeToken(`${device.id}:livejoin`, 10, 60000)) return done({ ok: false, error: 'rate_limited' });
       leaveChannel(socket, 'left');
       done(await tryMatch(socket));
     }));
@@ -737,6 +1195,8 @@ function createServer(options = {}) {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (!siteSettings.liveChatEnabled) return done({ ok: false, error: 'live_disabled', message: 'Direct Live Chat is turned off right now.' });
       leaveChannel(socket, 'next');
       done(await tryMatch(socket));
     }));
@@ -750,6 +1210,8 @@ function createServer(options = {}) {
     socket.on('generate_uid', guard(async (payload, done) => {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled', message: 'UID group chat is turned off right now.' });
       if (!takeToken(`${device.id}:genuid`, 10, 60000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
@@ -770,7 +1232,7 @@ function createServer(options = {}) {
         const members = await db.roomMembers(uid);
         const mine = members.find((m) => m.deviceHash === device.id);
         if (mine) return { room, side: mine.side, members, isNew: false };
-        if (members.length >= MAX_GROUP_MEMBERS) return { error: 'room_full' };
+        if (members.length >= groupLimit()) return { error: 'room_full' };
         const taken = new Set(members.map((m) => m.side));
         const side = GROUP_SLOTS.find((slot) => !taken.has(slot));
         if (!side) return { error: 'room_full' };
@@ -917,6 +1379,8 @@ function createServer(options = {}) {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled', message: 'UID group chat is turned off right now.' });
       const uid = normalizeUid(payload.uid);
       if (!UID_RE.test(uid)) {
         return done({
@@ -932,7 +1396,7 @@ function createServer(options = {}) {
       if (joined.error === 'room_full') {
         return done({
           ok: false, error: 'room_full',
-          message: 'This group is full (20 people).',
+          message: `This group is full (${groupLimit()} people).`,
         });
       }
       const { room, side, isNew } = joined;
@@ -1006,7 +1470,7 @@ function createServer(options = {}) {
         isGroup: presence.memberCount > 2,
         memberCount: presence.memberCount,
         onlineCount: presence.onlineCount,
-        maxMembers: MAX_GROUP_MEMBERS,
+        maxMembers: groupLimit(),
         members: publicMembers(presence),
         peerJoined: presence.memberCount > 1,
         peerOnline: solePeer ? solePeer.online : presence.onlineCount > 1,
@@ -1044,7 +1508,7 @@ function createServer(options = {}) {
           peerNickname: device.nickname, // legacy field
           members: publicMembers(rel),
           memberCount: rel.memberCount, onlineCount: rel.onlineCount,
-          maxMembers: MAX_GROUP_MEMBERS,
+          maxMembers: groupLimit(),
         });
       }
     }
@@ -1154,6 +1618,7 @@ function createServer(options = {}) {
     async function channelGate(payload) {
       const device = me();
       if (!device) return { error: 'unauthorized' };
+      if (siteSettings.maintenance) return { error: 'maintenance' };
       if (device.restricted) return { error: 'restricted', restricted: true };
       const ch = channel();
       if (!ch || payload.channelId !== ch.id) return { error: 'not_in_channel' };
@@ -1740,6 +2205,7 @@ function createServer(options = {}) {
     }));
 
     socket.on('forward_message', guard(async (payload, done) => {
+      if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled' });
       const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
       if (!takeToken(`${device.id}:forward`, 5, 2000)) {
@@ -1772,7 +2238,7 @@ function createServer(options = {}) {
             await db.isBlockedPair(device.id, others[0].deviceHash)) {
           return done({ ok: false, error: 'blocked' });
         }
-        if (!amMember && members.length >= MAX_GROUP_MEMBERS) {
+        if (!amMember && members.length >= groupLimit()) {
           return done({ ok: false, error: 'room_full' });
         }
       }
@@ -1798,7 +2264,7 @@ function createServer(options = {}) {
             peerNickname: device.nickname,
             members: publicMembers(rel),
             memberCount: rel.memberCount, onlineCount: rel.onlineCount,
-            maxMembers: MAX_GROUP_MEMBERS,
+            maxMembers: groupLimit(),
           });
         }
       }
@@ -2024,6 +2490,9 @@ function createServer(options = {}) {
     }));
     socket.on('report', guard(async (payload, done) => {
       const device = me();
+      if (device && !takeToken(`${device.id}:report`, 5, 60000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
       const ch = channel();
       if (!device || !ch || payload.channelId !== ch.id) {
         return done({ ok: false, error: 'not_in_channel' });
@@ -2116,6 +2585,8 @@ function createServer(options = {}) {
       return { you, peer, both: you && peer, group: false, memberCount: 2 };
     }
     socket.on('call_consent', guard(async (payload, done) => {
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (!siteSettings.callsEnabled) return done({ ok: false, error: 'calls_disabled', message: 'Audio calls are turned off right now.' });
       const device = me();
       const ch = channel();
       if (!device || !ch || payload.channelId !== ch.id) {
@@ -2158,6 +2629,8 @@ function createServer(options = {}) {
         sdp.sdp.length > 0 && sdp.sdp.length <= MAX_SDP_LEN;
     }
     async function callGate(payload) {
+      if (siteSettings.maintenance) return { error: 'maintenance' };
+      if (!siteSettings.callsEnabled) return { error: 'calls_disabled' };
       const device = me();
       const ch = channel();
       if (!device) return { error: 'unauthorized' };

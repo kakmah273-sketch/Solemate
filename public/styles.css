@@ -1791,3 +1791,16 @@ button,input,select,textarea{font:inherit}
 @media (prefers-reduced-motion:reduce){
   .shake,.msg-wrap.highlight-flash .msg,.recording-icon{animation:none}
 }
+
+/* Admin-controlled announcement + maintenance (v18) */
+.announcement-bar{background:#0e3a52;color:#eaf7ff;border-bottom:1px solid #29b6e8;
+  padding:10px 16px;text-align:center;font-weight:700;font-size:.95rem;line-height:1.45}
+.announcement-bar.in-chat{border-bottom:1px solid rgba(41,182,232,.45);font-size:.88rem;padding:8px 12px}
+.maintenance-overlay{position:fixed;inset:0;z-index:2000;background:rgba(4,9,20,.96);
+  display:flex;align-items:center;justify-content:center;padding:24px}
+.maintenance-overlay.hidden{display:none}
+.maintenance-card{max-width:420px;text-align:center;background:#0d1626;border:1px solid #2a3d5f;
+  border-radius:16px;padding:36px 28px;color:#e9eff8}
+.maintenance-card h2{font-family:var(--font-display,inherit);margin:0 0 12px;font-size:1.5rem}
+.maintenance-card p{color:#c3cede;margin:0;line-height:1.6}
+button:disabled{opacity:.5;cursor:not-allowed}

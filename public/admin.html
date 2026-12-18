@@ -4,407 +4,817 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
-<title>Soulmate — Moderation</title>
+<title>Soulmate — Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
-  /* Soulmate admin — Professional Security Dashboard.
-     Dark navy panels, 1px borders, mono readouts, one cyan accent. */
-  :root{
-    --bg:#060b16;--panel:#0a1220;--surface:#0d1626;--surface-2:#111d33;
-    --ink:#e9eff8;--ink-soft:#c3cede;--muted:#8494ab;
-    --line:#1b2a44;--line-strong:#2a3d5f;
-    --accent:#29b6e8;--accent-ink:#04121d;--accent-soft:rgba(41,182,232,.12);
-    --ok:#2fbf8f;--ok-soft:rgba(47,191,143,.12);
-    --danger:#f0564f;--danger-soft:rgba(240,86,79,.12);
-    --font:'Plus Jakarta Sans','Hind Siliguri','Noto Sans Devanagari',
-      'Noto Sans Arabic',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
-    --font-display:'Space Grotesk','Plus Jakarta Sans','Hind Siliguri',sans-serif;
-    --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  }
+  :root{--bg:#060b16;--panel:#0a1220;--surface:#0d1626;--surface-2:#111d33;
+    --ink:#eef3fb;--ink-soft:#c9d5e6;--muted:#93a5bd;--line:#1e2e4a;--line-strong:#2f4568;
+    --accent:#29b6e8;--accent-ink:#04121d;--accent-soft:rgba(41,182,232,.13);
+    --ok:#2fbf8f;--ok-soft:rgba(47,191,143,.13);--danger:#f0564f;--danger-soft:rgba(240,86,79,.13);
+    --warn:#f5b84c;--warn-soft:rgba(245,184,76,.13);
+    --font:'Plus Jakarta Sans','Hind Siliguri',system-ui,sans-serif;
+    --display:'Space Grotesk','Plus Jakarta Sans',sans-serif;
+    --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace}
   *{box-sizing:border-box}
-  body{font-family:var(--font);background:var(--bg);color:var(--ink);
-    margin:0;padding:0 0 64px;line-height:1.55;-webkit-font-smoothing:antialiased}
-  .topbar{position:sticky;top:0;z-index:20;background:var(--panel);
-    border-bottom:1px solid var(--line);padding:14px clamp(16px,4vw,36px);
-    display:flex;align-items:center;justify-content:space-between;gap:14px}
-  .brand{display:flex;align-items:center;gap:11px}
-  .brand-text{font-family:var(--font-display);font-size:1.3rem;font-weight:700;line-height:1}
-  .brand-tag{font-family:var(--font-mono);font-size:.62rem;font-weight:600;
-    letter-spacing:.16em;text-transform:uppercase;color:var(--accent);
-    border:1px solid var(--line-strong);border-radius:4px;padding:3px 7px}
-  .sys-status{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);
-    font-size:.7rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
-    color:var(--muted);border:1px solid var(--line);border-radius:6px;
-    padding:7px 12px;background:var(--surface);white-space:nowrap}
-  .sys-status .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
-  .wrap{max-width:980px;margin:0 auto;padding:28px clamp(16px,4vw,32px) 0}
-  h1{font-family:var(--font-display);font-size:1.9rem;font-weight:700;
-    letter-spacing:-.01em;margin:0 0 6px}
-  .eyebrow{font-family:var(--font-mono);font-size:.68rem;font-weight:600;
-    letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
-  h2{font-family:var(--font-mono);font-size:.78rem;font-weight:600;
-    letter-spacing:.16em;text-transform:uppercase;color:var(--ink);
-    margin:40px 0 4px;display:flex;align-items:center;gap:12px}
-  h2::after{content:"";flex:1;height:1px;background:var(--line)}
+  body{font-family:var(--font);background:var(--bg);color:var(--ink);margin:0;padding:0 0 64px;line-height:1.55}
+  .hidden{display:none!important}
+  .topbar{position:sticky;top:0;z-index:30;background:var(--panel);border-bottom:1px solid var(--line);
+    padding:12px clamp(14px,4vw,32px);display:flex;align-items:center;gap:12px}
+  .brand{display:flex;align-items:center;gap:10px;min-width:0}
+  .brand-text{font-family:var(--display);font-size:1.25rem;font-weight:700}
+  .brand-tag{font-family:var(--mono);font-size:.62rem;font-weight:600;letter-spacing:.15em;
+    text-transform:uppercase;color:var(--accent);border:1px solid var(--line-strong);border-radius:4px;padding:3px 7px}
+  .spacer{flex:1}
+  .wrap{max-width:1060px;margin:0 auto;padding:24px clamp(14px,4vw,30px) 0}
+  h1{font-family:var(--display);font-size:1.8rem;margin:0 0 6px}
+  h2{font-family:var(--display);font-size:1.25rem;margin:0 0 6px}
+  .eyebrow{font-family:var(--mono);font-size:.68rem;font-weight:600;letter-spacing:.18em;
+    text-transform:uppercase;color:var(--accent);margin:0 0 8px}
   .muted{color:var(--muted)} .small{font-size:.88rem}
-  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 6px}
-  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
-  .stat .k{display:block;font-family:var(--font-mono);font-size:.62rem;font-weight:600;
-    letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
-  .stat .v{font-family:var(--font-display);font-size:1.75rem;font-weight:700;
-    line-height:1;font-variant-numeric:tabular-nums}
-  .stat.alert .v{color:var(--danger)}
-  .auth-panel{background:var(--panel);border:1px solid var(--line);
-    border-radius:10px;padding:18px 20px;margin:20px 0 4px}
-  .card{background:var(--panel);border:1px solid var(--line);
-    border-radius:10px;padding:16px 18px;margin:10px 0}
+  /* login */
+  .login-wrap{max-width:420px;margin:9vh auto 0;padding:0 16px}
+  .login-card{background:var(--panel);border:1px solid var(--line-strong);border-radius:14px;padding:30px 28px}
+  .login-card label{display:block;font-weight:700;font-size:.9rem;margin:16px 0 6px}
+  .login-card input{width:100%}
+  .login-error{background:var(--danger-soft);border:1px solid rgba(240,86,79,.45);color:#ffb3ae;
+    border-radius:8px;padding:10px 14px;margin-top:16px;font-size:.92rem}
+  /* tabs */
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 6px}
+  .tab{background:var(--surface);color:var(--ink-soft);border:1px solid var(--line-strong);
+    border-radius:999px;padding:9px 16px;font-weight:700;font-size:.9rem;cursor:pointer;min-height:42px}
+  .tab:hover{border-color:var(--accent);color:var(--accent)}
+  .tab.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .tab .count{background:var(--danger);color:#fff;border-radius:999px;padding:0 7px;
+    font-size:.72rem;font-weight:800;margin-left:6px}
+  .tab.active .count{background:var(--accent-ink);color:var(--accent)}
+  section.panel{margin-top:22px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .stat .k{display:block;font-family:var(--mono);font-size:.62rem;font-weight:600;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+  .stat .v{font-family:var(--display);font-size:1.7rem;font-weight:700;line-height:1}
+  .stat.alert .v{color:var(--danger)} .stat.warn .v{color:var(--warn)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:10px 0}
   .card p{margin:12px 0 0}
-  input,textarea{font-family:inherit;background:var(--surface);
-    border:1px solid var(--line-strong);color:var(--ink);
-    border-radius:8px;padding:11px 15px;font-size:.96rem;outline:none}
+  input,textarea,select{font-family:inherit;background:var(--surface);border:1px solid var(--line-strong);
+    color:var(--ink);border-radius:8px;padding:11px 14px;font-size:.96rem;outline:none;min-height:44px}
   input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-  input::placeholder{color:#5d6d85}
-  #token{width:min(420px,100%);font-family:var(--font-mono);font-size:.9rem}
-  button{font-family:inherit;background:var(--accent);color:var(--accent-ink);
-    border:1px solid var(--accent);border-radius:8px;padding:10px 19px;
-    font-weight:800;font-size:.92rem;cursor:pointer;transition:background .15s ease}
-  button:hover{background:#4cc4ef}
-  button:disabled{opacity:.55;cursor:default}
+  input::placeholder,textarea::placeholder{color:#647691}
+  textarea{width:100%;min-height:84px;resize:vertical}
+  button{font-family:inherit;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);
+    border-radius:8px;padding:10px 18px;font-weight:800;font-size:.92rem;cursor:pointer;min-height:44px}
+  button:hover{background:#4cc4ef} button:disabled{opacity:.55;cursor:default}
   button.danger{background:var(--danger);border-color:var(--danger);color:#1d0505}
-  button.danger:hover{background:#ff6f69}
   button.plain{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong)}
   button.plain:hover{border-color:var(--accent);color:var(--accent)}
+  button.small{padding:7px 13px;min-height:38px;font-size:.86rem}
   .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .spacer{flex:1}
-  .tag{color:var(--accent);font-family:var(--font-mono);font-size:.74rem;
-    font-weight:600;letter-spacing:.1em;text-transform:uppercase}
+  .search{width:min(460px,100%)}
   .badge{display:inline-block;background:var(--danger-soft);color:var(--danger);
-    border:1px solid rgba(240,86,79,.4);
-    font-family:var(--font-mono);font-size:.64rem;font-weight:600;
-    letter-spacing:.13em;text-transform:uppercase;padding:3px 9px;border-radius:4px}
+    border:1px solid rgba(240,86,79,.4);font-family:var(--mono);font-size:.64rem;font-weight:600;
+    letter-spacing:.1em;text-transform:uppercase;padding:3px 9px;border-radius:4px}
   .badge.ok{background:var(--ok-soft);color:var(--ok);border-color:rgba(47,191,143,.4)}
-  .badge.unread{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-  .excerpt{background:var(--surface);border:1px solid var(--line);
-    border-left:3px solid var(--accent);border-radius:6px;
-    padding:12px 16px;margin-top:12px;font-size:.94rem;line-height:1.65}
-  .excerpt div{margin:4px 0}
-  .thread{display:flex;flex-direction:column;gap:8px;margin:14px 0;
-    max-height:420px;overflow-y:auto;padding:4px 2px}
-  .msg{max-width:78%;padding:9px 14px;border-radius:14px;font-size:.96rem;
-    line-height:1.62;white-space:pre-wrap;word-break:break-word}
-  .msg.user{align-self:flex-start;background:var(--surface-2);
-    border:1px solid var(--line);border-bottom-left-radius:4px}
-  .msg.admin{align-self:flex-end;background:#1593c9;color:#fff;
-    border-bottom-right-radius:4px}
-  .msg .when{display:block;font-family:var(--font-mono);font-size:.68rem;
-    letter-spacing:.05em;opacity:.7;margin-top:4px}
-  .reply-row{display:flex;gap:9px}
-  .reply-row input{flex:1;min-width:0}
-  code{background:var(--accent-soft);color:var(--accent);padding:1px 7px;
-    border-radius:4px;font-family:var(--font-mono);font-size:.86em}
-  .mono-id{font-family:var(--font-mono);font-size:.8rem;letter-spacing:.02em}
-  @media (max-width:640px){
-    .stats{grid-template-columns:repeat(2,1fr)}
-    .brand-tag{display:none}
-    .msg{max-width:88%}
-  }
+  .badge.warn{background:var(--warn-soft);color:var(--warn);border-color:rgba(245,184,76,.4)}
+  .badge.info{background:var(--accent-soft);color:var(--accent);border-color:rgba(41,182,232,.4)}
+  .tag{color:var(--accent);font-family:var(--mono);font-size:.74rem;font-weight:600;
+    letter-spacing:.08em;text-transform:uppercase}
+  .excerpt{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:6px;padding:12px 16px;margin-top:12px;font-size:.94rem}
+  .mono{font-family:var(--mono);font-size:.85em;word-break:break-all}
+  .thread{display:flex;flex-direction:column;gap:8px;margin:14px 0;max-height:460px;overflow-y:auto;padding:4px 2px}
+  .msg{max-width:80%;padding:9px 14px;border-radius:14px;font-size:.96rem;white-space:pre-wrap;word-break:break-word}
+  .msg.user{align-self:flex-start;background:var(--surface-2);border:1px solid var(--line)}
+  .msg.admin{align-self:flex-end;background:#1593c9;color:#fff}
+  .msg .when{display:block;font-family:var(--mono);font-size:.68rem;opacity:.75;margin-top:4px}
+  .history-msg{display:flex;gap:12px;align-items:flex-start;background:var(--surface);
+    border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0}
+  .history-msg .body{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
+  .history-msg img{max-width:220px;max-height:220px;border-radius:8px;display:block;margin-top:8px}
+  .toggle-row{display:flex;align-items:center;gap:14px;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:10px 0}
+  .toggle-row .grow{flex:1;min-width:0}
+  .toggle-row b{display:block;font-size:1rem}
+  .switch{position:relative;width:54px;height:30px;flex:none}
+  .switch input{opacity:0;width:100%;height:100%;position:absolute;margin:0;cursor:pointer;z-index:2}
+  .switch .track{position:absolute;inset:0;background:var(--surface-2);border:1px solid var(--line-strong);
+    border-radius:999px;transition:background .15s}
+  .switch .track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;
+    border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+  .switch input:checked + .track{background:var(--accent-soft);border-color:var(--accent)}
+  .switch input:checked + .track::after{transform:translateX(24px);background:var(--accent)}
+  .log-row{display:flex;gap:12px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:11px 15px;margin:8px 0;font-size:.92rem}
+  code{background:var(--accent-soft);color:var(--accent);padding:1px 7px;border-radius:4px;font-family:var(--mono)}
+  #status{font-size:.9rem}
+  @media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.brand-tag{display:none}.msg{max-width:90%}}
 </style>
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect width="48" height="48" rx="8" fill="#0d1626" stroke="#2a3d5f"/><path d="M12 14h24v15H25l-8 7v-7h-5z" fill="#29b6e8"/><circle cx="19" cy="21.5" r="2" fill="#060b16"/><circle cx="24" cy="21.5" r="2" fill="#060b16"/><circle cx="29" cy="21.5" r="2" fill="#060b16"/></svg>
+    <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><path d="M27 8c-9.4 0-17 6.7-17 15 0 4.9 2.7 9.3 6.9 12L15 42l7.6-3.4c1.4.3 2.9.4 4.4.4 9.4 0 17-6.7 17-15S36.4 8 27 8Z" fill="#29b6e8"/><path d="M42 22c7.2 1.6 12 6.8 12 13 0 7.2-6.6 13-14.7 13-1.3 0-2.6-.1-3.8-.4L29 50.6l1.7-6.1C27.2 42 25 38.3 25 34.2c0-6.6 5-12 11.7-13.2 1.7-.3 3.5-.3 5.3.1" fill="#0e7ea8" opacity=".92"/><path d="M32 42.5c-4.8-3.4-7.5-5.9-7.5-9 0-2.1 1.6-3.7 3.7-3.7 1.6 0 3 .9 3.8 2.2.8-1.3 2.2-2.2 3.8-2.2 2.1 0 3.7 1.6 3.7 3.7 0 3.1-2.7 5.6-7.5 9Z" fill="#eaf7ff"/></svg>
     <span class="brand-text">Soulmate</span>
     <span class="brand-tag">Admin Console</span>
   </div>
-  <p class="sys-status"><span class="dot" aria-hidden="true"></span>Moderation online</p>
+  <span class="spacer"></span>
+  <span id="whoami" class="muted small"></span>
+  <button id="logoutBtn" class="plain small hidden" type="button">Log out</button>
 </header>
-<div class="wrap">
-  <p class="eyebrow">Security Dashboard</p>
-  <h1>Soulmate — Moderation</h1>
-  <p class="muted">UID rooms, live chat, reports, Help Center appeals, blocks and restricted devices.
-     Enter the admin token (set as <code>ADMIN_TOKEN</code> on the server);
-     it is kept only in this tab's session storage.</p>
-  <div class="auth-panel">
-    <p class="row" style="margin:0">
-      <input id="token" type="text" placeholder="Admin token" autocomplete="off" style="-webkit-text-security:disc" />
-      <button id="load">Load dashboard</button>
-      <span id="status" class="muted small"></span>
-    </p>
+
+<!-- Login: only this form is visible until authenticated -->
+<div class="login-wrap" id="loginView">
+  <div class="login-card">
+    <p class="eyebrow">Admin only</p>
+    <h1 style="font-size:1.5rem">Admin login</h1>
+    <p class="muted small">Enter your admin username and password. Nobody else can enter this panel.</p>
+    <form id="loginForm">
+      <label for="loginUser">Username</label>
+      <input id="loginUser" type="text" autocomplete="username" required />
+      <label for="loginPass">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password" required />
+      <div class="login-error hidden" id="loginError" role="alert"></div>
+      <p style="margin:20px 0 0"><button type="submit" id="loginBtn" style="width:100%">Log in</button></p>
+    </form>
   </div>
-
-  <div class="stats" aria-label="Moderation summary">
-    <div class="stat"><span class="k">Appeals</span><span class="v" id="statAppeals">—</span></div>
-    <div class="stat"><span class="k">Reports</span><span class="v" id="statReports">—</span></div>
-    <div class="stat"><span class="k">Blocks</span><span class="v" id="statBlocks">—</span></div>
-    <div class="stat alert"><span class="k">Restricted</span><span class="v" id="statBanned">—</span></div>
-    <div class="stat"><span class="k">UID Rooms</span><span class="v" id="statRooms">—</span></div>
-    <div class="stat"><span class="k">Live Online</span><span class="v" id="statLiveOnline">—</span></div>
-  </div>
-
-  <h2>UID rooms</h2>
-  <p class="muted small">Group chats opened with a shared UID. Each room holds
-     up to 20 devices. Resetting members lets new devices claim the
-     room again — for example after a phone change — without deleting the
-     conversation history.</p>
-  <div id="rooms"></div>
-
-  <h2>Help Center appeals</h2>
-  <p class="muted small">Restricted users talk to you here. Reply, and unban them
-     when they promise to follow the rules.</p>
-  <div id="appeals"></div>
-  <div id="appealThread"></div>
-
-  <h2>Reports</h2>
-  <div id="reports"></div>
-
-  <h2>Blocks</h2>
-  <p class="muted small">Device pairs who blocked each other. Removing a block lets
-     them message / be matched again.</p>
-  <div id="blocks"></div>
-
-  <h2>Restricted (banned) devices</h2>
-  <p class="muted small">They can still enter the site but cannot chat until unbanned.</p>
-  <div id="banned"></div>
 </div>
+
+<div class="wrap hidden" id="dashView">
+  <p class="eyebrow">Full control</p>
+  <h1>Soulmate Admin</h1>
+  <p class="row" style="margin:0"><span class="muted" id="status">Loading…</span>
+    <span class="spacer"></span>
+    <button class="plain small" id="refreshBtn" type="button">↻ Refresh</button></p>
+
+  <nav class="tabs" id="tabs" aria-label="Admin sections">
+    <button class="tab active" data-tab="overview" type="button">Overview</button>
+    <button class="tab" data-tab="chats" type="button">All Chats</button>
+    <button class="tab" data-tab="users" type="button">Users</button>
+    <button class="tab" data-tab="reports" type="button">Reports<span class="count hidden" id="badgeReports"></span></button>
+    <button class="tab" data-tab="appeals" type="button">Appeals<span class="count hidden" id="badgeAppeals"></span></button>
+    <button class="tab" data-tab="blocks" type="button">Blocks</button>
+    <button class="tab" data-tab="restricted" type="button">Restricted</button>
+    <button class="tab" data-tab="announce" type="button">Announcement</button>
+    <button class="tab" data-tab="controls" type="button">Site Controls</button>
+    <button class="tab" data-tab="log" type="button">Action Log</button>
+    <button class="tab" data-tab="account" type="button">Account</button>
+  </nav>
+
+  <section class="panel" data-panel="overview">
+    <h2>Overview</h2>
+    <p class="muted small">Live numbers for the whole site. Refreshes automatically.</p>
+    <div class="stats">
+      <div class="stat"><span class="k">Online now</span><span class="v" id="ovOnline">—</span></div>
+      <div class="stat"><span class="k">Live chats now</span><span class="v" id="ovLiveChats">—</span></div>
+      <div class="stat"><span class="k">UID rooms</span><span class="v" id="ovRooms">—</span></div>
+      <div class="stat"><span class="k">Members</span><span class="v" id="ovMembers">—</span></div>
+      <div class="stat"><span class="k">Devices / users</span><span class="v" id="ovDevices">—</span></div>
+      <div class="stat"><span class="k">Total messages</span><span class="v" id="ovMessages">—</span></div>
+      <div class="stat"><span class="k">Messages today</span><span class="v" id="ovToday">—</span></div>
+      <div class="stat warn"><span class="k">Reports pending</span><span class="v" id="ovReports">—</span></div>
+      <div class="stat warn"><span class="k">Appeals unread</span><span class="v" id="ovAppeals">—</span></div>
+      <div class="stat alert"><span class="k">Restricted</span><span class="v" id="ovRestricted">—</span></div>
+      <div class="stat"><span class="k">Blocks</span><span class="v" id="ovBlocks">—</span></div>
+      <div class="stat"><span class="k">Waiting for live chat</span><span class="v" id="ovWaiting">—</span></div>
+    </div>
+    <div class="card" id="ovSiteState"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="chats">
+    <h2>All Chats (UID groups)</h2>
+    <p class="muted small">Every UID group. Open one to read its full history, remove a member,
+      delete messages, clear history or delete the room.</p>
+    <p class="row"><input class="search" id="roomSearch" type="search"
+      placeholder="Search by UID or chat name…" aria-label="Search rooms" /></p>
+    <div id="roomDetail"></div>
+    <div id="rooms"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="users">
+    <h2>Users</h2>
+    <p class="muted small">Search devices by nickname or ID. See their groups, strikes and status.</p>
+    <p class="row"><input class="search" id="userSearch" type="search"
+      placeholder="Search nickname or ID…" aria-label="Search users" /></p>
+    <div id="users"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="reports">
+    <h2>Reports</h2>
+    <p class="muted small">User and auto reports. Resolve when handled, dismiss to remove,
+      or restrict the reported user.</p>
+    <div id="reports"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="appeals">
+    <h2>Help Center appeals</h2>
+    <p class="muted small">Restricted users talk to you here. Reply, and unban them when they promise to follow the rules.</p>
+    <div id="appeals"></div>
+    <div id="appealThread"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="blocks">
+    <h2>Blocks</h2>
+    <p class="muted small">Device pairs who blocked each other. Removing a block lets them message again.</p>
+    <div id="blocks"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="restricted">
+    <h2>Restricted devices</h2>
+    <p class="muted small">They can enter the site but cannot chat until unbanned.</p>
+    <div id="banned"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="announce">
+    <h2>Announcement</h2>
+    <p class="muted small">Shown as a banner on the homepage and inside chats. You can also
+      send it as a message into every UID group.</p>
+    <div class="card">
+      <label for="announceText" style="font-weight:700">Announcement text</label>
+      <textarea id="announceText" maxlength="300" placeholder="e.g. Welcome to Soulmate! New features are live."></textarea>
+      <div class="toggle-row" style="margin:14px 0">
+        <div class="grow"><b>Show announcement</b><span class="muted small">Banner visible to all visitors</span></div>
+        <label class="switch"><input type="checkbox" id="announceOn" /><span class="track"></span></label>
+      </div>
+      <p class="row">
+        <button id="announceSave" type="button">Save announcement</button>
+        <button class="plain" id="announceBroadcast" type="button">Save + send into all UID groups</button>
+      </p>
+      <p class="muted small" id="announceStatus"></p>
+    </div>
+  </section>
+
+  <section class="panel hidden" data-panel="controls">
+    <h2>Site Controls</h2>
+    <p class="muted small">Changes apply instantly for all visitors. This admin panel always stays open for you.</p>
+    <div class="toggle-row">
+      <div class="grow"><b>Site on / off (maintenance)</b>
+        <span class="muted small">Off = visitors see “Soulmate is taking a short break”</span></div>
+      <label class="switch"><input type="checkbox" id="ctlSiteOn" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Direct Live Chat</b><span class="muted small">Random one-to-one matching</span></div>
+      <label class="switch"><input type="checkbox" id="ctlLive" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>UID group chat</b><span class="muted small">Creating and joining UID groups</span></div>
+      <label class="switch"><input type="checkbox" id="ctlUid" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Audio calls</b><span class="muted small">Mutual-consent calls in 2-person chats</span></div>
+      <label class="switch"><input type="checkbox" id="ctlCalls" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Group member limit</b>
+        <span class="muted small">Maximum people in one UID group (2–20)</span></div>
+      <input id="ctlLimit" type="number" min="2" max="20" step="1" style="width:90px" aria-label="Group member limit" />
+    </div>
+    <p class="row"><button id="controlsSave" type="button">Save site controls</button>
+      <span class="muted small" id="controlsStatus"></span></p>
+  </section>
+
+  <section class="panel hidden" data-panel="log">
+    <h2>Admin action log</h2>
+    <p class="muted small">Recent admin actions and login attempts.</p>
+    <div id="adminLog"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="account">
+    <h2>Account</h2>
+    <div class="card">
+      <b>Change admin password</b>
+      <p class="muted small">Changing the password logs out every other admin session.</p>
+      <form id="changePwForm">
+        <p><label for="pwCurrent" style="font-weight:700">Current password</label><br />
+          <input id="pwCurrent" type="password" autocomplete="current-password" required style="width:min(380px,100%)" /></p>
+        <p><label for="pwNew" style="font-weight:700">New password (at least 10 characters)</label><br />
+          <input id="pwNew" type="password" autocomplete="new-password" required style="width:min(380px,100%)" /></p>
+        <p class="row"><button type="submit">Change password</button>
+          <span class="muted small" id="pwStatus"></span></p>
+      </form>
+    </div>
+  </section>
+</div>
+
 <script>
   const $ = (id) => document.getElementById(id);
-  $('token').value = sessionStorage.getItem('soulmateAdminToken') || '';
-  let openGuestId = null;
-  let pollTimer = null;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const when = (ts) => ts ? new Date(ts).toLocaleString() : '—';
+  const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB'
+    : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+  let pollTimer = null, openGuestId = null, openRoomUid = null;
+  let allRooms = [], allBlocks = [], settings = null;
 
   async function api(path, opts = {}) {
     const res = await fetch(path, {
-      ...opts,
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': $('token').value, ...(opts.headers || {}) },
+      credentials: 'same-origin', ...opts,
+      headers: { 'Content-Type': 'application/json', 'x-soulmate-admin': '1', ...(opts.headers || {}) },
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && path !== '/api/admin/login') { showLogin(); }
     if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
     return data;
   }
+  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function showLogin(msg) {
+    clearInterval(pollTimer);
+    $('dashView').classList.add('hidden');
+    $('logoutBtn').classList.add('hidden');
+    $('whoami').textContent = '';
+    $('loginView').classList.remove('hidden');
+    if (msg) { $('loginError').textContent = msg; $('loginError').classList.remove('hidden'); }
   }
-  const when = (ts) => new Date(ts).toLocaleString();
+  function showDash(username) {
+    $('loginView').classList.add('hidden');
+    $('dashView').classList.remove('hidden');
+    $('logoutBtn').classList.remove('hidden');
+    $('whoami').textContent = username ? 'Signed in as ' + username : '';
+  }
 
+  $('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('loginError').classList.add('hidden');
+    $('loginBtn').disabled = true;
+    try {
+      const res = await post('/api/admin/login', {
+        username: $('loginUser').value.trim(), password: $('loginPass').value,
+      });
+      $('loginPass').value = '';
+      showDash(res.username);
+      await loadAll();
+      startPolling();
+    } catch (err) {
+      $('loginError').textContent = err.message;
+      $('loginError').classList.remove('hidden');
+    } finally { $('loginBtn').disabled = false; }
+  });
+  $('logoutBtn').addEventListener('click', async () => {
+    try { await post('/api/admin/logout'); } catch { /* still show login */ }
+    showLogin();
+  });
+
+  /* tabs */
+  $('tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tab]');
+    if (!btn) return;
+    document.querySelectorAll('#tabs .tab').forEach((t) =>
+      t.classList.toggle('active', t === btn));
+    document.querySelectorAll('[data-panel]').forEach((p) =>
+      p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
+    if (btn.dataset.tab === 'log') loadLog().catch(() => {});
+    if (btn.dataset.tab === 'users') loadUsers().catch(() => {});
+  });
+
+  function setBadge(id, n) {
+    const el = $(id);
+    el.textContent = n || '';
+    el.classList.toggle('hidden', !n);
+  }
+
+  /* overview + controls + announcement state */
+  function renderOverview(stats) {
+    $('ovOnline').textContent = stats.online;
+    $('ovLiveChats').textContent = stats.liveChats;
+    $('ovRooms').textContent = stats.rooms;
+    $('ovMembers').textContent = stats.members;
+    $('ovDevices').textContent = stats.devices;
+    $('ovMessages').textContent = stats.messages;
+    $('ovToday').textContent = stats.messagesToday;
+    $('ovReports').textContent = stats.pendingReports;
+    $('ovAppeals').textContent = stats.pendingAppeals;
+    $('ovRestricted').textContent = stats.restricted;
+    $('ovBlocks').textContent = stats.blocks;
+    $('ovWaiting').textContent = stats.waiting;
+    setBadge('badgeReports', stats.pendingReports);
+    setBadge('badgeAppeals', stats.pendingAppeals);
+    settings = stats.settings;
+    const s = settings;
+    $('ovSiteState').innerHTML =
+      '<b>Site state:</b> ' +
+      (s.maintenance ? '<span class="badge">Maintenance — site off</span>' : '<span class="badge ok">Site on</span>') + ' ' +
+      (s.liveChatEnabled ? '<span class="badge ok">Live chat on</span>' : '<span class="badge warn">Live chat off</span>') + ' ' +
+      (s.uidEnabled ? '<span class="badge ok">UID groups on</span>' : '<span class="badge warn">UID groups off</span>') + ' ' +
+      (s.callsEnabled ? '<span class="badge ok">Calls on</span>' : '<span class="badge warn">Calls off</span>') +
+      ' <span class="badge info">Group limit ' + esc(s.groupLimit) + '</span>' +
+      (s.announcementEnabled && s.announcementText
+        ? '<div class="excerpt">📣 ' + esc(s.announcementText) + '</div>' : '');
+    // Controls (only overwrite when not being edited)
+    if (document.activeElement !== $('ctlLimit')) $('ctlLimit').value = s.groupLimit;
+    $('ctlSiteOn').checked = !s.maintenance;
+    $('ctlLive').checked = s.liveChatEnabled;
+    $('ctlUid').checked = s.uidEnabled;
+    $('ctlCalls').checked = s.callsEnabled;
+    if (document.activeElement !== $('announceText')) $('announceText').value = s.announcementText || '';
+    $('announceOn').checked = s.announcementEnabled;
+  }
+
+  /* rooms */
+  function renderRooms() {
+    const q = $('roomSearch').value.trim().toLowerCase();
+    const rooms = allRooms.filter((r) => !q ||
+      r.uid.toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q));
+    $('rooms').innerHTML = rooms.map((r) => `
+      <div class="card">
+        <div class="row">
+          <b>${esc(r.name || r.uid)}</b>
+          ${r.name ? '<span class="mono muted">' + esc(r.uid) + '</span>' : ''}
+          <span class="badge ${r.memberCount >= r.maxMembers ? 'warn' : 'ok'}">${r.memberCount} / ${r.maxMembers} people</span>
+          <span class="muted small">${r.messageCount} message(s)</span>
+          <span class="spacer"></span>
+          <span class="muted small">last activity ${when(r.lastTs)}</span>
+        </div>
+        <div class="muted small">${(r.members || []).map((m) => esc(m.nickname)).join(' · ') || 'No members yet'}</div>
+        <p class="row">
+          <button class="small" data-open-room="${esc(r.uid)}">Open chat</button>
+          <button class="plain small" data-rename-room="${esc(r.uid)}">Rename</button>
+          <button class="plain small" data-reset-room="${esc(r.uid)}">Reset members</button>
+          <button class="plain small" data-clear-room="${esc(r.uid)}">Clear history</button>
+          <button class="danger small" data-delete-room="${esc(r.uid)}">Delete room</button>
+        </p>
+      </div>`).join('') || '<p class="muted">No UID rooms match.</p>';
+    bindRoomButtons($('rooms'));
+  }
+  function bindRoomButtons(root) {
+    root.querySelectorAll('[data-open-room]').forEach((b) =>
+      b.addEventListener('click', () => openRoom(b.dataset.openRoom)));
+    root.querySelectorAll('[data-rename-room]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const name = prompt('New chat name for ' + b.dataset.renameRoom + ' (empty clears it):');
+        if (name === null) return;
+        await post('/api/admin/rooms/rename', { uid: b.dataset.renameRoom, name });
+        await loadAll();
+        if (openRoomUid === b.dataset.renameRoom) openRoom(openRoomUid);
+      }));
+    root.querySelectorAll('[data-reset-room]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Reset members of "' + b.dataset.resetRoom + '"? Current devices lose their places; history is kept.')) return;
+        await post('/api/admin/rooms/reset-members', { uid: b.dataset.resetRoom });
+        await loadAll();
+      }));
+    root.querySelectorAll('[data-clear-room]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Delete ALL messages in "' + b.dataset.clearRoom + '"? The room and members stay. This cannot be undone.')) return;
+        await post('/api/admin/rooms/clear-history', { uid: b.dataset.clearRoom });
+        await loadAll();
+        if (openRoomUid === b.dataset.clearRoom) openRoom(openRoomUid);
+      }));
+    root.querySelectorAll('[data-delete-room]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Delete room "' + b.dataset.deleteRoom + '" completely, including all messages? This cannot be undone.')) return;
+        await post('/api/admin/rooms/delete', { uid: b.dataset.deleteRoom });
+        if (openRoomUid === b.dataset.deleteRoom) { openRoomUid = null; $('roomDetail').innerHTML = ''; }
+        await loadAll();
+      }));
+  }
+  async function openRoom(uid) {
+    openRoomUid = uid;
+    const data = await api('/api/admin/rooms/' + encodeURIComponent(uid) + '/messages');
+    const r = data.room;
+    $('roomDetail').innerHTML = `
+      <div class="card" style="border-color:var(--line-strong)">
+        <div class="row">
+          <b>${esc(r.name || r.uid)}</b>
+          <span class="mono muted">${esc(r.uid)}</span>
+          <span class="badge ok">${r.memberCount} / ${r.maxMembers} people</span>
+          <span class="muted small">${r.messageCount} message(s) · created ${when(r.createdAt)}</span>
+          <span class="spacer"></span>
+          <button class="plain small" id="closeRoomBtn" type="button">Close</button>
+        </div>
+        <h3 style="margin:18px 0 6px;font-size:1rem">Members</h3>
+        ${data.members.map((m) => `
+          <div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)">
+            <b>${esc(m.nickname)}</b>
+            ${m.online ? '<span class="badge ok">Online</span>' : '<span class="badge info">Offline</span>'}
+            ${m.restricted ? '<span class="badge">Restricted</span>' : ''}
+            ${m.strikeCount ? '<span class="badge warn">' + m.strikeCount + ' strike(s)</span>' : ''}
+            <span class="muted small">joined ${when(m.joinedAt)}</span>
+            <span class="spacer"></span>
+            <button class="danger small" data-kick="${esc(m.deviceHash)}">Remove from group</button>
+          </div>`).join('') || '<p class="muted">No members.</p>'}
+        <h3 style="margin:18px 0 6px;font-size:1rem">Message history</h3>
+        <div style="max-height:560px;overflow-y:auto">
+        ${data.messages.map((m) => `
+          <div class="history-msg">
+            <div class="body">
+              <div class="row" style="gap:8px">
+                <b>${esc(m.fromNickname)}</b>
+                <span class="tag">${esc(m.kind)}</span>
+                ${m.deleted ? '<span class="badge">Deleted</span>' : ''}
+                <span class="muted small">${when(m.ts)}</span>
+              </div>
+              ${m.deleted ? '<span class="muted">[deleted message]</span>'
+                : m.text ? '<div>' + esc(m.text) + '</div>' : ''}
+              ${m.caption ? '<div class="muted small">Caption: ' + esc(m.caption) + '</div>' : ''}
+              ${m.mediaSize ? '<div class="muted small">' + esc(m.mime || m.kind) + ' · ' + fmtSize(m.mediaSize) +
+                (m.duration ? ' · ' + m.duration + 's' : '') + '</div>' : ''}
+              ${m.data ? '<img alt="Chat image" src="' + m.data + '" />' : ''}
+            </div>
+            ${m.deleted ? '' : '<button class="danger small" data-del-msg="' + esc(m.id) + '">Delete</button>'}
+          </div>`).join('') || '<p class="muted">No messages yet.</p>'}
+        </div>
+      </div>`;
+    $('closeRoomBtn').addEventListener('click', () => {
+      openRoomUid = null; $('roomDetail').innerHTML = '';
+    });
+    $('roomDetail').querySelectorAll('[data-kick]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Remove this member from the group? They can rejoin with the UID unless the group is full.')) return;
+        await post('/api/admin/rooms/kick', { uid, deviceHash: b.dataset.kick });
+        await loadAll(); openRoom(uid);
+      }));
+    $('roomDetail').querySelectorAll('[data-del-msg]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Delete this message for everyone?')) return;
+        await post('/api/admin/rooms/delete-message', { uid, messageId: b.dataset.delMsg });
+        openRoom(uid);
+      }));
+    $('roomDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('roomSearch').addEventListener('input', renderRooms);
+
+  /* users */
+  async function loadUsers() {
+    const q = $('userSearch').value.trim();
+    const { users } = await api('/api/admin/users?q=' + encodeURIComponent(q));
+    $('users').innerHTML = users.map((u) => `
+      <div class="card">
+        <div class="row">
+          <b>${esc(u.nickname)}</b>
+          ${u.online ? '<span class="badge ok">Online</span>' : '<span class="badge info">Offline</span>'}
+          ${u.restricted ? '<span class="badge">Restricted</span>' : ''}
+          ${u.strikeCount ? '<span class="badge warn">' + u.strikeCount + ' strike(s)</span>' : ''}
+          <span class="spacer"></span>
+          <span class="muted small">joined ${when(u.createdAt)}</span>
+        </div>
+        <div class="mono muted small">${esc(u.id)}</div>
+        <div class="muted small">Groups: ${u.rooms.length ? u.rooms.map(esc).join(' · ') : 'none'}
+          · Blocks involved: ${u.blockCount}${u.banReason ? ' · Restriction: ' + esc(u.banReason) : ''}</div>
+        <p class="row">
+          ${u.restricted
+            ? '<button class="small" data-unban="' + esc(u.id) + '">Unban</button>'
+            : '<button class="danger small" data-ban="' + esc(u.id) + '">Restrict (ban)</button>'}
+          ${allBlocks.filter((b) => b.blockerId === u.id || b.blockedId === u.id)
+            .map((b) => '<button class="plain small" data-unblock="' + esc(b.id) + '">Remove block with ' +
+              esc(b.blockerId === u.id ? b.blockedNickname : b.blockerNickname) + '</button>').join('')}
+        </p>
+      </div>`).join('') || '<p class="muted">No users match.</p>';
+    bindModeration($('users'));
+  }
+  let userTimer = null;
+  $('userSearch').addEventListener('input', () => {
+    clearTimeout(userTimer);
+    userTimer = setTimeout(() => loadUsers().catch(() => {}), 300);
+  });
+
+  /* reports / appeals / blocks / restricted */
+  function renderReports(reports) {
+    $('reports').innerHTML = reports.map((r) => `
+      <div class="card">
+        <div class="row">
+          <span class="tag">${esc(r.reason)}</span>
+          ${r.auto ? '<span class="tag">Auto-report</span>' : ''}
+          ${r.resolved ? '<span class="badge ok">Resolved</span>' : '<span class="badge warn">Pending</span>'}
+          <span class="spacer"></span><span class="muted small">${when(r.ts)}</span>
+        </div>
+        <div class="muted">Reported: <b>${esc(r.reportedNickname)}</b>
+          · by ${esc(r.reporterNickname)}${r.uid ? ' · group <span class="mono">' + esc(r.uid) + '</span>' : ''}</div>
+        ${r.note ? '<div>Note: ' + esc(r.note) + '</div>' : ''}
+        <div class="excerpt">${(r.excerpt || []).map((m) =>
+          '<div><b>' + esc(m.nickname) + ':</b> ' + esc(m.text) + '</div>').join('')
+          || '<div class="muted">No messages captured.</div>'}</div>
+        <p class="row">
+          ${r.resolved ? '' : '<button class="small" data-resolve="' + esc(r.id) + '">Mark resolved</button>'}
+          <button class="plain small" data-dismiss="' + esc(r.id) + '">Dismiss</button>
+          <button class="danger small" data-ban="${esc(r.reportedId || r.reportedGuestId)}">Restrict reported user</button>
+        </p>
+      </div>`).join('') || '<p class="muted">No reports yet.</p>';
+    $('reports').querySelectorAll('[data-resolve]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        await post('/api/admin/reports/resolve', { id: b.dataset.resolve });
+        await loadAll();
+      }));
+    $('reports').querySelectorAll('[data-dismiss]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Dismiss and delete this report?')) return;
+        await post('/api/admin/reports/dismiss', { id: b.dataset.dismiss });
+        await loadAll();
+      }));
+    bindModeration($('reports'));
+  }
   function renderAppeals(appeals) {
     $('appeals').innerHTML = appeals.map((a) => `
       <div class="card">
         <div class="row">
           <b>${esc(a.nickname)}</b>
           ${a.banned ? '<span class="badge">Restricted</span>' : '<span class="badge ok">Can chat</span>'}
-          ${a.unread ? `<span class="badge unread">${a.unread} new</span>` : ''}
-          <span class="spacer"></span>
-          <span class="muted small">${when(a.updatedAt)}</span>
+          ${a.unread ? '<span class="badge info">' + a.unread + ' new</span>' : ''}
+          <span class="spacer"></span><span class="muted small">${when(a.updatedAt)}</span>
         </div>
-        <div class="muted small">${esc(a.guestId)}
-          ${a.report ? ' · reported for <b>' + esc(a.report.reason) + '</b>' : ''}
-          ${a.ban && a.ban.reason ? ' · ban reason: ' + esc(a.ban.reason) : ''}</div>
-        ${a.lastMessage ? `<div class="excerpt"><b>${a.lastMessage.from === 'admin' ? 'You' : esc(a.nickname)}:</b> ${esc(a.lastMessage.text)}</div>` : ''}
+        ${a.lastMessage ? '<div class="excerpt"><b>' +
+          (a.lastMessage.from === 'admin' ? 'You' : esc(a.nickname)) + ':</b> ' +
+          esc(a.lastMessage.text) + '</div>' : ''}
         <p class="row">
-          <button class="plain" data-open="${esc(a.guestId)}">Open thread</button>
-          ${a.banned ? `<button data-unban="${esc(a.guestId)}">Unban — let them chat again</button>` : ''}
+          <button class="plain small" data-open="${esc(a.guestId)}">Open thread</button>
+          ${a.banned ? '<button class="small" data-unban="' + esc(a.guestId) + '">Unban</button>' : ''}
         </p>
       </div>`).join('') || '<p class="muted">No Help Center appeals yet.</p>';
-    document.querySelectorAll('[data-open]').forEach((b) =>
+    $('appeals').querySelectorAll('[data-open]').forEach((b) =>
       b.addEventListener('click', () => openThread(b.dataset.open)));
-    bindUnban($('appeals'));
+    bindModeration($('appeals'));
   }
-
   async function openThread(guestId) {
     openGuestId = guestId;
     const { appeal } = await api('/api/admin/appeals/' + encodeURIComponent(guestId));
     $('appealThread').innerHTML = `
       <div class="card">
-        <div class="row">
-          <b>Help Center — ${esc(appeal.nickname)}</b>
+        <div class="row"><b>Help Center — ${esc(appeal.nickname)}</b>
           ${appeal.banned ? '<span class="badge">Restricted</span>' : '<span class="badge ok">Can chat</span>'}
           <span class="spacer"></span>
-          ${appeal.banned ? `<button data-unban="${esc(appeal.guestId)}">Unban — let them chat again</button>` : ''}
+          ${appeal.banned ? '<button class="small" data-unban="' + esc(appeal.guestId) + '">Unban</button>' : ''}
         </div>
-        <div class="muted small">${esc(appeal.guestId)}
-          ${appeal.report ? ' · reported for <b>' + esc(appeal.report.reason) + '</b>' : ''}</div>
         <div class="thread" id="threadMessages">
           ${(appeal.messages || []).map((m) => `
-            <div class="msg ${m.from}">
-              ${esc(m.text)}
+            <div class="msg ${m.from}">${esc(m.text)}
               <span class="when">${m.from === 'admin' ? 'You' : esc(appeal.nickname)} · ${when(m.ts)}</span>
             </div>`).join('') || '<p class="muted">No messages yet.</p>'}
         </div>
-        <form class="reply-row" id="replyForm">
-          <input id="replyText" type="text" maxlength="1000"
-            placeholder="Reply as the Help Center…" autocomplete="off" />
+        <form class="row" id="replyForm">
+          <input id="replyText" type="text" maxlength="1000" placeholder="Reply as the Help Center…"
+            autocomplete="off" style="flex:1;min-width:0" />
           <button type="submit">Send reply</button>
         </form>
       </div>`;
     const box = $('threadMessages');
     box.scrollTop = box.scrollHeight;
-    bindUnban($('appealThread'));
+    bindModeration($('appealThread'));
     $('replyForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = $('replyText').value.trim();
       if (!text) return;
       $('replyText').value = '';
-      await api('/api/admin/appeals/reply', {
-        method: 'POST', body: JSON.stringify({ userId: guestId, text }),
-      });
+      await post('/api/admin/appeals/reply', { userId: guestId, text });
       await openThread(guestId);
-      await loadLists();
-    });
-    $('appealThread').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-
-  function renderRooms(rooms) {
-    $('rooms').innerHTML = rooms.map((r) => `
-      <div class="card">
-        <div class="row">
-          <b>${esc(r.uid)}</b>
-          <span class="badge ${r.memberCount >= 20 ? 'warn' : r.memberCount >= 2 ? 'ok' : ''}">${r.memberCount} / 20 people</span>
-          <span class="muted small">${r.messageCount} message(s)</span>
-          <span class="spacer"></span>
-          <span class="muted small">last activity ${when(r.lastTs)}</span>
-        </div>
-        <div class="muted small">${(r.members || []).map((m) =>
-          'Side ' + esc(m.side.toUpperCase()) + ': ' + esc(m.nickname) +
-          ' (joined ' + when(m.joinedAt) + ')').join(' · ') || 'No members yet'}</div>
-        <p><button class="plain" data-reset-room="${esc(r.uid)}">Reset members (keep history)</button></p>
-      </div>`).join('') || '<p class="muted">No UID rooms yet.</p>';
-    document.querySelectorAll('[data-reset-room]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        if (!confirm('Reset members of UID "' + b.dataset.resetRoom +
-          '"? The two current devices lose their places and two devices can claim the room again. History is kept.')) return;
-        await api('/api/admin/rooms/reset-members', {
-          method: 'POST', body: JSON.stringify({ uid: b.dataset.resetRoom }),
-        });
-        await loadLists();
-      });
+      await loadAll();
     });
   }
-
-  function renderReports(reports) {
-    $('reports').innerHTML = reports.map((r) => `
-      <div class="card">
-        <div><span class="tag">${esc(r.reason)}</span>${r.auto ? ' <span class="tag">Auto-report</span>' : ''}${r.strike ? ' <span class="tag">Strike ' + esc(r.strike) + '</span>' : ''} · ${when(r.ts)}</div>
-        <div class="muted">Reported: <b>${esc(r.reportedNickname)}</b> (${esc(r.reportedId || r.reportedGuestId)})
-          · by ${esc(r.reporterNickname)} (${esc(r.reporterId || r.reporterGuestId)})</div>
-        ${r.note ? '<div>Note: ' + esc(r.note) + '</div>' : ''}
-        <div class="excerpt">${(r.excerpt || []).map((m) =>
-          '<div><b>' + esc(m.nickname) + ':</b> ' + esc(m.text) + '</div>').join('')
-          || '<div class="muted">No messages captured.</div>'}</div>
-        <p><button class="danger" data-ban="${esc(r.reportedId || r.reportedGuestId)}">Restrict (ban) this user</button></p>
-      </div>`).join('') || '<p class="muted">No reports yet.</p>';
-    document.querySelectorAll('[data-ban]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        if (!confirm('Restrict user ' + b.dataset.ban +
-          '? They can still enter the site but cannot chat until unbanned.')) return;
-        await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ userId: b.dataset.ban }) });
-        await loadLists();
-      });
-    });
-  }
-
   function renderBlocks(blocks) {
+    allBlocks = blocks;
     $('blocks').innerHTML = blocks.map((b) => `
       <div class="card">
         <div class="row">
           <span><b>${esc(b.blockerNickname)}</b> blocked <b>${esc(b.blockedNickname)}</b></span>
-          <span class="badge ok">${esc(b.source)}</span>
-          <span class="spacer"></span>
-          <span class="muted small">${when(b.ts)}</span>
+          <span class="badge info">${esc(b.source)}</span>
+          <span class="spacer"></span><span class="muted small">${when(b.ts)}</span>
         </div>
-        <div class="muted small">${esc(b.blockerId || b.blockerGuestId)} → ${esc(b.blockedId || b.blockedGuestId)}</div>
-        <p><button class="plain" data-unblock="${esc(b.id)}">Remove block</button></p>
+        <p><button class="plain small" data-unblock="${esc(b.id)}">Remove block</button></p>
       </div>`).join('') || '<p class="muted">No blocks.</p>';
-    document.querySelectorAll('[data-unblock]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        if (!confirm('Remove this block? They can message each other again.')) return;
-        await api('/api/admin/blocks/remove', {
-          method: 'POST', body: JSON.stringify({ id: b.dataset.unblock }),
-        });
-        await loadLists();
-      });
-    });
+    bindModeration($('blocks'));
   }
-
   function renderBanned(banned) {
     $('banned').innerHTML = banned.map((b) => `
       <div class="card">
-        <div class="row">
-          <b>${esc(b.nickname || b.userId)}</b>
+        <div class="row"><b>${esc(b.nickname || b.userId)}</b>
           <span class="badge">Restricted</span>
-          <span class="spacer"></span>
-          <span class="muted small">since ${when(b.ts)}</span>
-        </div>
-        <div class="muted small">${esc(b.userId || b.guestId)}${b.reason ? ' · reason: ' + esc(b.reason) : ''}</div>
+          <span class="spacer"></span><span class="muted small">since ${when(b.ts)}</span></div>
+        <div class="muted small">${b.reason ? 'Reason: ' + esc(b.reason) : ''}</div>
         <p class="row">
-          <button class="plain" data-open="${esc(b.userId || b.guestId)}">Open Help Center thread</button>
-          <button data-unban="${esc(b.userId || b.guestId)}">Unban — let them chat again</button>
+          <button class="plain small" data-open="${esc(b.userId || b.guestId)}">Open Help Center thread</button>
+          <button class="small" data-unban="${esc(b.userId || b.guestId)}">Unban</button>
         </p>
       </div>`).join('') || '<p class="muted">Nobody is restricted right now.</p>';
-    document.querySelectorAll('#banned [data-open]').forEach((b) =>
-      b.addEventListener('click', () => openThread(b.dataset.open)));
-    bindUnban($('banned'));
+    $('banned').querySelectorAll('[data-open]').forEach((b) =>
+      b.addEventListener('click', () => {
+        document.querySelector('[data-tab="appeals"]').click();
+        openThread(b.dataset.open);
+      }));
+    bindModeration($('banned'));
   }
-
-  function bindUnban(root) {
-    root.querySelectorAll('[data-unban]').forEach((b) => {
+  function bindModeration(root) {
+    root.querySelectorAll('[data-ban]').forEach((b) => {
+      if (b.dataset.bound) return; b.dataset.bound = '1';
       b.addEventListener('click', async () => {
-        if (!confirm('Unban user ' + b.dataset.unban + '? They can chat again right away.')) return;
-        await api('/api/admin/unban', { method: 'POST', body: JSON.stringify({ userId: b.dataset.unban }) });
-        await loadLists();
-        if (openGuestId) await openThread(openGuestId);
+        if (!confirm('Restrict this user? They can enter the site but cannot chat until unbanned.')) return;
+        await post('/api/admin/ban', { userId: b.dataset.ban });
+        await loadAll();
+      });
+    });
+    root.querySelectorAll('[data-unban]').forEach((b) => {
+      if (b.dataset.bound) return; b.dataset.bound = '1';
+      b.addEventListener('click', async () => {
+        if (!confirm('Unban this user? They can chat again right away.')) return;
+        await post('/api/admin/unban', { userId: b.dataset.unban });
+        await loadAll();
+        if (openGuestId) openThread(openGuestId).catch(() => {});
+      });
+    });
+    root.querySelectorAll('[data-unblock]').forEach((b) => {
+      if (b.dataset.bound) return; b.dataset.bound = '1';
+      b.addEventListener('click', async () => {
+        if (!confirm('Remove this block? They can message each other again.')) return;
+        await post('/api/admin/blocks/remove', { id: b.dataset.unblock });
+        await loadAll();
       });
     });
   }
 
-  async function loadLists() {
-    const [rooms, appeals, reports, blocks, banned, stats] = await Promise.all([
-      api('/api/admin/rooms'),
-      api('/api/admin/appeals'),
-      api('/api/admin/reports'),
-      api('/api/admin/blocks'),
-      api('/api/admin/banned'),
-      api('/api/admin/stats'),
+  /* announcement + controls */
+  async function saveAnnouncement(broadcast) {
+    const text = $('announceText').value.trim();
+    const enabled = $('announceOn').checked;
+    if (broadcast && !text) { $('announceStatus').textContent = 'Write the announcement first.'; return; }
+    if (broadcast && !confirm('Send this announcement as a message into ALL UID groups?')) return;
+    const res = await post('/api/admin/announcement', { text, enabled, broadcast });
+    $('announceStatus').textContent = 'Saved.' +
+      (res.broadcastRooms ? ' Sent into ' + res.broadcastRooms + ' group(s).' : '');
+    await loadAll();
+  }
+  $('announceSave').addEventListener('click', () => saveAnnouncement(false).catch((e) => {
+    $('announceStatus').textContent = 'Error: ' + e.message;
+  }));
+  $('announceBroadcast').addEventListener('click', () => saveAnnouncement(true).catch((e) => {
+    $('announceStatus').textContent = 'Error: ' + e.message;
+  }));
+  $('controlsSave').addEventListener('click', async () => {
+    const maintenance = !$('ctlSiteOn').checked;
+    if (maintenance && !confirm('Turn the site OFF for visitors? They will see a maintenance page. You can turn it back on here anytime.')) return;
+    try {
+      await post('/api/admin/settings', {
+        maintenance,
+        liveChatEnabled: $('ctlLive').checked,
+        uidEnabled: $('ctlUid').checked,
+        callsEnabled: $('ctlCalls').checked,
+        groupLimit: Number($('ctlLimit').value) || 20,
+      });
+      $('controlsStatus').textContent = 'Saved — live for all visitors now.';
+      await loadAll();
+    } catch (e) { $('controlsStatus').textContent = 'Error: ' + e.message; }
+  });
+
+  /* log + account */
+  async function loadLog() {
+    const { log } = await api('/api/admin/log');
+    $('adminLog').innerHTML = log.map((l) => `
+      <div class="log-row">
+        <span class="tag">${esc(l.action)}</span>
+        <span style="flex:1;min-width:0" class="mono">${esc(l.detail || '')}</span>
+        <span class="muted small">${when(l.ts)}</span>
+      </div>`).join('') || '<p class="muted">No admin actions yet.</p>';
+  }
+  $('changePwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await post('/api/admin/change-password', {
+        currentPassword: $('pwCurrent').value, newPassword: $('pwNew').value,
+      });
+      $('pwCurrent').value = ''; $('pwNew').value = '';
+      $('pwStatus').textContent = 'Password changed. Other admin sessions are logged out.';
+    } catch (err) { $('pwStatus').textContent = 'Error: ' + err.message; }
+  });
+
+  async function loadAll() {
+    const [stats, rooms, appeals, reports, blocks, banned] = await Promise.all([
+      api('/api/admin/stats'), api('/api/admin/rooms'), api('/api/admin/appeals'),
+      api('/api/admin/reports'), api('/api/admin/blocks'), api('/api/admin/banned'),
     ]);
-    renderRooms(rooms.rooms);
+    renderOverview(stats);
+    allRooms = rooms.rooms;
+    renderRooms();
     renderAppeals(appeals.appeals);
     renderReports(reports.reports);
     renderBlocks(blocks.blocks);
     renderBanned(banned.banned);
-    $('statAppeals').textContent = appeals.appeals.length;
-    $('statReports').textContent = reports.reports.length;
-    $('statBlocks').textContent = blocks.blocks.length;
-    $('statBanned').textContent = banned.banned.length;
-    $('statRooms').textContent = stats.rooms;
-    $('statLiveOnline').textContent = stats.liveOnline;
-    const unread = appeals.appeals.reduce((n, a) => n + (a.unread || 0), 0);
-    $('status').textContent =
-      `${appeals.appeals.length} appeal(s)${unread ? ' · ' + unread + ' new message(s)' : ''}` +
-      ` · ${reports.reports.length} report(s) · ${blocks.blocks.length} block(s)` +
-      ` · ${banned.banned.length} restricted`;
+    $('status').textContent = 'Updated ' + new Date().toLocaleTimeString() +
+      ' · ' + stats.pendingReports + ' report(s) pending · ' +
+      stats.pendingAppeals + ' unread appeal message(s)';
   }
+  function startPolling() {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(() => {
+      if (!document.hidden && !$('dashView').classList.contains('hidden')) {
+        loadAll().catch(() => {});
+      }
+    }, 20000);
+  }
+  $('refreshBtn').addEventListener('click', () => loadAll().catch((e) => {
+    $('status').textContent = 'Error: ' + e.message;
+  }));
 
-  async function load() {
-    sessionStorage.setItem('soulmateAdminToken', $('token').value);
-    $('status').textContent = 'Loading…';
+  (async () => {
     try {
-      await loadLists();
-      // Keep the inbox fresh without wiping a reply being typed.
-      clearInterval(pollTimer);
-      pollTimer = setInterval(() => {
-        if (!document.hidden) loadLists().catch(() => {});
-      }, 20000);
-    } catch (e) {
-      $('status').textContent = 'Error: ' + e.message;
-    }
-  }
-  $('load').addEventListener('click', load);
-  if ($('token').value) load();
+      const s = await api('/api/admin/session');
+      if (!s.configured) {
+        showLogin('Admin login is not set up yet. Set ADMIN_USERNAME and ADMIN_PASSWORD on the server (Render → Environment), then reload.');
+        return;
+      }
+      if (s.authenticated) {
+        showDash(s.username);
+        await loadAll();
+        startPolling();
+      } else showLogin();
+    } catch { showLogin(); }
+  })();
 </script>
 </body>
 </html>

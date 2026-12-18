@@ -11,7 +11,9 @@ const assert = require('assert');
 const { io: clientIo } = require('socket.io-client');
 const { createServer } = require('../src/server');
 
-const ADMIN_TOKEN = 'test-admin-token';
+const ADMIN_TOKEN = 'test-session-secret';
+const ADMIN_USERNAME = 'owner';
+const ADMIN_PASSWORD = 'correct-horse-42';
 let passed = 0;
 function ok(name) { passed += 1; console.log('  ✓', name); }
 function waitEvent(socket, event, timeoutMs = 6000) {
@@ -44,7 +46,8 @@ const newDeviceToken = () =>
 
 async function main() {
   const { httpServer, io, db } = createServer({
-    adminToken: ADMIN_TOKEN, dbFile: ':memory:',
+    adminToken: ADMIN_TOKEN, adminUsername: ADMIN_USERNAME,
+    adminPassword: ADMIN_PASSWORD, dbFile: ':memory:',
   });
   await new Promise((r) => httpServer.listen(0, '127.0.0.1', r));
   const port = httpServer.address().port;
@@ -62,11 +65,32 @@ async function main() {
       ...opts,
       headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     });
-    return { status: res.status, data: await res.json().catch(() => ({})) };
+    return { status: res.status, headers: res.headers,
+      data: await res.json().catch(() => ({})) };
   }
-  const adminApi = (path, opts = {}) => api(path, {
-    ...opts, headers: { 'x-admin-token': ADMIN_TOKEN, ...(opts.headers || {}) },
-  });
+  let adminCookie = '';
+  async function adminLogin(password = ADMIN_PASSWORD, username = ADMIN_USERNAME) {
+    const res = await api('/api/admin/login', {
+      method: 'POST',
+      headers: { 'x-soulmate-admin': '1' },
+      body: JSON.stringify({ username, password }),
+    });
+    const setCookie = res.headers.get('set-cookie') || '';
+    if (res.status === 200) adminCookie = setCookie.split(';')[0];
+    return { ...res, setCookie };
+  }
+  async function adminApi(path, opts = {}) {
+    if (!adminCookie) {
+      const login = await adminLogin();
+      assert.strictEqual(login.status, 200, 'admin login works: ' + JSON.stringify(login.data));
+      assert.ok(/HttpOnly/i.test(login.setCookie), 'session cookie httpOnly');
+      assert.ok(/SameSite=Strict/i.test(login.setCookie), 'session cookie SameSite=Strict');
+    }
+    return api(path, {
+      ...opts,
+      headers: { 'x-soulmate-admin': '1', cookie: adminCookie, ...(opts.headers || {}) },
+    });
+  }
   async function connectDevice(token = newDeviceToken()) {
     const s = newClient();
     await waitEvent(s, 'connect');
@@ -1110,6 +1134,237 @@ async function main() {
     assert.strictEqual(flaggedReport.excerpt[0].text, 'report this one');
     assert.strictEqual(flaggedReport.reportedMessageId, l1Send2.id);
     ok('protocol: report messageId excerpt is that message only');
+
+
+    /* ---------- full-control admin + login hardening ---------- */
+    // Unauthenticated + old token header are both rejected.
+    assert.strictEqual((await api('/api/admin/stats')).status, 401,
+      'admin API blocked without session');
+    assert.strictEqual((await api('/api/admin/stats', {
+      headers: { 'x-admin-token': ADMIN_TOKEN },
+    })).status, 401, 'token-header auth removed');
+    const badLogin = await api('/api/admin/login', {
+      method: 'POST', headers: { 'x-soulmate-admin': '1' },
+      body: JSON.stringify({ username: 'owner', password: 'wrong-password' }),
+    });
+    assert.strictEqual(badLogin.status, 401);
+    assert.strictEqual(badLogin.data.error, 'Invalid username or password.',
+      'generic login error');
+    const session = await adminApi('/api/admin/session');
+    assert.strictEqual(session.data.authenticated, true);
+    assert.strictEqual(session.data.username, ADMIN_USERNAME);
+    ok('admin auth: session required, generic error, token header dead');
+
+    // Overview numbers.
+    const overview = (await adminApi('/api/admin/overview')).data;
+    assert.ok(overview.rooms >= 1 && overview.devices >= 4, 'overview counts');
+    assert.ok(typeof overview.messages === 'number' &&
+      typeof overview.messagesToday === 'number' &&
+      typeof overview.liveChats === 'number' &&
+      typeof overview.pendingReports === 'number', 'overview fields');
+    assert.strictEqual(overview.settings.groupLimit, 20);
+    assert.strictEqual(overview.settings.adminPasswordHash, undefined,
+      'password hash never exposed');
+    ok('admin: overview dashboard numbers');
+
+    // Dedicated room for admin operations.
+    const admA = await connectDevice();
+    const admB = await connectDevice();
+    const admUid = 'admin-room-777';
+    const admJoinA = await emitAck(admA.socket, 'room_join', { uid: admUid });
+    const admJoinB = await emitAck(admB.socket, 'room_join', { uid: admUid });
+    assert.ok(admJoinA.ok && admJoinB.ok);
+    const admChan = admJoinA.channelId;
+    const admMsgP = waitEvent(admB.socket, 'message');
+    const admSend = await emitAck(admA.socket, 'message',
+      { channelId: admChan, text: 'admin history check' });
+    await admMsgP;
+    const admImgP = waitEvent(admB.socket, 'image');
+    await emitAck(admA.socket, 'image',
+      { channelId: admChan, data: PNG, caption: 'pic' });
+    await admImgP;
+    const searchRooms = (await adminApi('/api/admin/rooms?q=admin-room')).data.rooms;
+    assert.ok(searchRooms.some((r) => r.uid === admUid), 'room search by UID');
+    const history = (await adminApi(
+      '/api/admin/rooms/' + admUid + '/messages')).data;
+    assert.strictEqual(history.messages.length, 2, 'admin reads full history');
+    assert.strictEqual(history.messages[0].text, 'admin history check');
+    assert.ok(history.messages[1].data.startsWith('data:image/'),
+      'admin can view image');
+    assert.strictEqual(history.members.length, 2);
+    ok('admin: all-chats search + full history viewer');
+
+    // Delete one message for everyone.
+    const admDelP = waitEvent(admB.socket, 'message_deleted');
+    const admDel = await adminApi('/api/admin/rooms/delete-message', {
+      method: 'POST',
+      body: JSON.stringify({ uid: admUid, messageId: admSend.id }),
+    });
+    assert.strictEqual(admDel.data.ok, true);
+    assert.strictEqual((await admDelP).byAdmin, true);
+    const history2 = (await adminApi(
+      '/api/admin/rooms/' + admUid + '/messages')).data;
+    assert.strictEqual(history2.messages[0].deleted, true);
+    assert.strictEqual(history2.messages[0].text, null);
+    ok('admin: delete single message for everyone');
+
+    // Rename + user search.
+    const renamed = await adminApi('/api/admin/rooms/rename', {
+      method: 'POST', body: JSON.stringify({ uid: admUid, name: 'Admin Renamed' }),
+    });
+    assert.strictEqual(renamed.data.name, 'Admin Renamed');
+    const userSearch = (await adminApi('/api/admin/users?q=' +
+      encodeURIComponent(admA.hello.nickname))).data.users;
+    const foundUser = userSearch.find((u) => u.rooms.includes(admUid));
+    assert.ok(foundUser, 'user search finds member with rooms');
+    assert.ok('strikeCount' in foundUser && 'restricted' in foundUser);
+    ok('admin: rename room + user search');
+
+    // Announcement banner + broadcast into rooms.
+    const ann = await adminApi('/api/admin/announcement', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Hello from admin', enabled: true, broadcast: true }),
+    });
+    assert.strictEqual(ann.data.ok, true);
+    assert.ok(ann.data.broadcastRooms >= 1, 'broadcast into rooms');
+    const pubSettings = (await api('/api/site-settings')).data.settings;
+    assert.strictEqual(pubSettings.announcement, 'Hello from admin');
+    const history3 = (await adminApi(
+      '/api/admin/rooms/' + admUid + '/messages')).data;
+    assert.ok(history3.messages.some((m) => (m.text || '').includes('Hello from admin')),
+      'announcement message in room history');
+    await adminApi('/api/admin/announcement', {
+      method: 'POST', body: JSON.stringify({ text: '', enabled: false }),
+    });
+    assert.strictEqual((await api('/api/site-settings')).data.settings.announcement, null);
+    ok('admin: announcement banner + broadcast');
+
+    // Kick member.
+    const kickTarget = history.members.find((m) => m.side === 'b');
+    const kicked = await adminApi('/api/admin/rooms/kick', {
+      method: 'POST',
+      body: JSON.stringify({ uid: admUid, deviceHash: kickTarget.deviceHash }),
+    });
+    assert.strictEqual(kicked.data.ok, true);
+    const afterKick = (await adminApi(
+      '/api/admin/rooms/' + admUid + '/messages')).data;
+    assert.strictEqual(afterKick.members.length, 1, 'member kicked');
+    ok('admin: kick member');
+
+    // Feature toggles enforced server-side.
+    await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ liveChatEnabled: false, uidEnabled: false,
+        callsEnabled: false, groupLimit: 2 }),
+    });
+    const tog = await connectDevice();
+    assert.strictEqual((await emitAck(tog.socket, 'live_join', {})).error, 'live_disabled');
+    assert.strictEqual((await emitAck(tog.socket, 'room_join',
+      { uid: 'toggle-room-1' })).error, 'uid_disabled');
+    assert.strictEqual((await emitAck(admA.socket, 'call_consent',
+      { channelId: admChan, allow: true })).error, 'calls_disabled');
+    await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ liveChatEnabled: true, uidEnabled: true,
+        callsEnabled: true }),
+    });
+    // Group limit 2: third member rejected with the new limit.
+    const limA = await connectDevice(); const limB = await connectDevice();
+    const limC = await connectDevice();
+    await emitAck(limA.socket, 'room_join', { uid: 'limit-room-2' });
+    await emitAck(limB.socket, 'room_join', { uid: 'limit-room-2' });
+    const limThird = await emitAck(limC.socket, 'room_join', { uid: 'limit-room-2' });
+    assert.strictEqual(limThird.error, 'room_full');
+    assert.ok(limThird.message.includes('2 people'), 'limit in message');
+    await adminApi('/api/admin/settings', {
+      method: 'POST', body: JSON.stringify({ groupLimit: 20 }),
+    });
+    ok('admin: live/uid/calls toggles + group limit enforced');
+
+    // Maintenance mode blocks visitors, admin still works.
+    await adminApi('/api/admin/settings', {
+      method: 'POST', body: JSON.stringify({ maintenance: true }),
+    });
+    assert.strictEqual((await api('/api/site-settings')).data.settings.maintenance, true);
+    const maint = await connectDevice();
+    assert.strictEqual((await emitAck(maint.socket, 'live_join', {})).error, 'maintenance');
+    assert.strictEqual((await emitAck(maint.socket, 'room_join',
+      { uid: 'maint-room-1' })).error, 'maintenance');
+    assert.strictEqual((await adminApi('/api/admin/stats')).status, 200,
+      'admin works during maintenance');
+    await adminApi('/api/admin/settings', {
+      method: 'POST', body: JSON.stringify({ maintenance: false }),
+    });
+    ok('admin: maintenance mode on/off');
+
+    // Report resolve/dismiss + action log.
+    const repList = (await adminApi('/api/admin/reports')).data.reports;
+    if (repList.length) {
+      const resolved = await adminApi('/api/admin/reports/resolve', {
+        method: 'POST', body: JSON.stringify({ id: repList[0].id }),
+      });
+      assert.strictEqual(resolved.data.resolved, true);
+    }
+    const log = (await adminApi('/api/admin/log')).data.log;
+    assert.ok(log.some((l) => l.action === 'admin_login'), 'login in action log');
+    assert.ok(log.some((l) => l.action === 'delete_room' ||
+      l.action === 'kick_member' || l.action === 'site_settings'),
+      'admin actions logged');
+    ok('admin: report resolve + action log');
+
+    // Clear history + delete room.
+    const cleared = await adminApi('/api/admin/rooms/clear-history', {
+      method: 'POST', body: JSON.stringify({ uid: admUid }),
+    });
+    assert.ok(cleared.data.removed >= 1);
+    assert.strictEqual((await adminApi(
+      '/api/admin/rooms/' + admUid + '/messages')).data.messages.length, 0);
+    const deletedRoom = await adminApi('/api/admin/rooms/delete', {
+      method: 'POST', body: JSON.stringify({ uid: admUid }),
+    });
+    assert.strictEqual(deletedRoom.data.existed, true);
+    assert.strictEqual((await adminApi(
+      '/api/admin/rooms/' + admUid + '/messages')).status, 404);
+    ok('admin: clear history + delete room');
+
+    // Change password: old session + old password die, new works.
+    const oldCookie = adminCookie;
+    const changed = await adminApi('/api/admin/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword: ADMIN_PASSWORD,
+        newPassword: 'new-password-99' }),
+    });
+    assert.strictEqual(changed.data.ok, true, JSON.stringify(changed.data));
+    adminCookie = (changed.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(adminCookie && adminCookie !== oldCookie, 'fresh session cookie');
+    assert.strictEqual((await api('/api/admin/stats', {
+      headers: { cookie: oldCookie },
+    })).status, 401, 'old session invalidated by password change');
+    assert.strictEqual((await adminLogin(ADMIN_PASSWORD)).status, 401,
+      'old password rejected');
+    // adminLogin overwrote adminCookie only on success; restore current.
+    adminCookie = (changed.headers.get('set-cookie') || '').split(';')[0];
+    const relogin = await adminLogin('new-password-99');
+    assert.strictEqual(relogin.status, 200, 'new password logs in');
+    ok('admin: change password invalidates old sessions');
+
+    // Logout, then brute-force lockout.
+    const logout = await adminApi('/api/admin/logout', { method: 'POST' });
+    assert.strictEqual(logout.data.ok, true);
+    adminCookie = '';
+    assert.strictEqual((await api('/api/admin/stats')).status, 401,
+      'logged out session blocked');
+    let lastStatus = 0;
+    for (let i = 0; i < 5; i++) {
+      lastStatus = (await api('/api/admin/login', {
+        method: 'POST', headers: { 'x-soulmate-admin': '1' },
+        body: JSON.stringify({ username: 'owner', password: 'wrong-' + i }),
+      })).status;
+    }
+    assert.strictEqual(lastStatus, 429, 'lockout after 5 failures');
+    assert.strictEqual((await adminLogin('new-password-99')).status, 429,
+      'correct password also locked during lockout');
+    ok('admin: logout + brute-force lockout');
 
     console.log(`\nALL ${passed} CHECKS PASSED`);
   } finally {
