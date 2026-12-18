@@ -1,0 +1,24 @@
+{
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.1"
+  },
+  "description": "Soulmate \u2014 private one-to-one chat by ID. English-only, mobile-first PWA.",
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "server.js",
+  "name": "soulmate-chat",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "test": "node test/e2e.js"
+  },
+  "type": "commonjs",
+  "version": "0.2.0"
+}

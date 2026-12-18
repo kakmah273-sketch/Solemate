@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Soulmate — Private Chat by ID</title>
+  <meta name="description" content="Soulmate is a private one-to-one chat by ID. Create your ID, share it with the person you want to talk to, and chat — text, images, voice messages and consent-based audio calls. No email, no phone number." />
+  <meta name="keywords" content="private chat, chat by ID, Soulmate" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#060b16" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Soulmate" />
+  <meta property="og:title" content="Soulmate — Private Chat by ID" />
+  <meta property="og:description" content="Create your ID, share it, and chat privately — text, images, voice and audio calls." />
+  <meta property="og:image" content="/icon.svg" />
+  <meta property="og:locale" content="en_US" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Soulmate — Private Chat by ID" />
+  <meta name="twitter:description" content="Private one-to-one chat with the people you choose, by ID." />
+  <meta name="twitter:image" content="/icon.svg" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
+       Arabic and other scripts must render beautifully too. -->
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Soulmate",
+    "applicationCategory": "CommunicationApplication",
+    "operatingSystem": "Web",
+    "inLanguage": "en",
+    "description": "Private one-to-one chat by ID. No email or phone number needed.",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Soulmate home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="32" height="32"><rect width="48" height="48" rx="8" fill="#0d1626" stroke="#2a3d5f"/><path d="M12 14h24v15H25l-8 7v-7h-5z" fill="#29b6e8"/><circle cx="19" cy="21.5" r="2" fill="#060b16"/><circle cx="24" cy="21.5" r="2" fill="#060b16"/><circle cx="29" cy="21.5" r="2" fill="#060b16"/></svg>
+      </span>
+      <span class="brand-text">Soulmate</span>
+      <span class="brand-tag">Private Chat</span>
+    </a>
+    <p class="online" title="People online now">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="onlineCount">—</span>&nbsp;online
+    </p>
+  </header>
+
+  <main>
+    <!-- Landing: name, one line, create ID / log in -->
+    <section id="screen-home" class="screen">
+      <div class="hero">
+        <div class="hero-main">
+          <p class="eyebrow">Private · One-to-one · Moderated</p>
+          <h1>Soulmate</h1>
+          <p class="hero-sub">Create your ID, share it with the person you want to talk to, and chat privately.</p>
+
+          <div class="auth-card" id="authCard">
+            <div class="auth-tabs" role="tablist" aria-label="Create ID or log in">
+              <button type="button" id="tabRegister" class="auth-tab active" role="tab" aria-selected="true">Create ID</button>
+              <button type="button" id="tabLogin" class="auth-tab" role="tab" aria-selected="false">Log in</button>
+            </div>
+            <label class="field">
+              <span class="micro">Your ID</span>
+              <input id="authId" type="text" maxlength="24" autocomplete="username"
+                     placeholder="e.g. blue_sky_7" autocapitalize="none" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span class="micro">Password</span>
+              <input id="authPassword" type="password" maxlength="128"
+                     autocomplete="new-password" placeholder="At least 6 characters" />
+            </label>
+            <p class="auth-error hidden" id="authError" role="alert"></p>
+            <button class="start-btn auth-submit" id="authSubmit" type="button">Create my ID</button>
+            <p class="auth-note" id="authNote">No email, no phone number. Your ID is how people find you — choose one you can share.</p>
+          </div>
+        </div>
+        <div class="status-strip" aria-label="Service status">
+          <div class="status-cell">
+            <span class="k">Status</span>
+            <span class="v"><span class="dot" aria-hidden="true"></span>Live</span>
+          </div>
+          <div class="status-cell">
+            <span class="k">Mode</span>
+            <span class="v">1-to-1 private</span>
+          </div>
+          <div class="status-cell">
+            <span class="k">Access</span>
+            <span class="v">ID + password</span>
+          </div>
+        </div>
+      </div>
+
+      <footer class="footer">
+        <p>18+ only · By continuing you agree to the
+          <button type="button" class="link-btn" id="openSafety">Safety Rules</button></p>
+      </footer>
+    </section>
+
+    <!-- Inbox: my ID, search by ID, requests, friends -->
+    <section id="screen-inbox" class="screen hidden">
+      <div class="inbox-wrap">
+        <div class="panel myid-panel">
+          <div class="myid-main">
+            <span class="micro">My ID — share this</span>
+            <div class="myid-row">
+              <strong id="myIdText">—</strong>
+              <button class="plain-btn small" id="copyIdBtn" type="button">Copy</button>
+            </div>
+            <p class="panel-sub">Give this ID to the person you want to talk to. When they search it and you accept, you become friends.</p>
+          </div>
+          <button class="plain-btn small" id="logoutBtn" type="button">Log out</button>
+        </div>
+
+        <div class="panel">
+          <span class="micro">Add a friend by ID</span>
+          <div class="search-row">
+            <input id="searchInput" type="text" maxlength="24" placeholder="Enter their ID"
+                   autocapitalize="none" spellcheck="false" autocomplete="off" />
+            <button class="send-btn" id="searchBtn" type="button">Search</button>
+          </div>
+          <div class="search-result hidden" id="searchResult" aria-live="polite"></div>
+        </div>
+
+        <div class="panel hidden" id="requestsPanel">
+          <span class="micro">Connect requests</span>
+          <div id="requestsList" class="rows"></div>
+        </div>
+
+        <div class="panel">
+          <span class="micro">Friends</span>
+          <div id="friendsList" class="rows"></div>
+          <p class="panel-sub empty-note" id="friendsEmpty">No friends yet. Search someone's ID above, or share your ID and wait for their request.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chat with a friend -->
+    <section id="screen-chat" class="screen hidden">
+      <div class="chat-shell">
+        <div class="chat-head">
+          <div class="peer">
+            <button class="plain-btn small back-btn" id="backBtn" type="button" aria-label="Back to friends">←</button>
+            <span class="avatar" id="peerAvatar" aria-hidden="true">S</span>
+            <div class="peer-meta">
+              <strong id="peerName">Friend</strong>
+              <small id="peerStatus">Connected</small>
+            </div>
+          </div>
+          <div class="chat-actions">
+            <button class="call-btn" id="callBtn" type="button" disabled
+              title="Audio call — both of you must allow it first" aria-label="Start audio call">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.4 21 3 13.6 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
+              <span>Call</span>
+            </button>
+            <button class="report-btn" id="reportBtn" type="button">Report</button>
+            <button class="plain-btn small" id="unfriendBtn" type="button">Unfriend</button>
+          </div>
+        </div>
+
+        <div class="consent-bar">
+          <label class="switch-label" for="callConsentToggle">
+            <span class="switch">
+              <input type="checkbox" id="callConsentToggle" />
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+            Allow audio call
+          </label>
+          <span class="consent-status" id="callConsentStatus">Both of you must allow audio calls before either can call.</span>
+        </div>
+
+        <div class="call-bar hidden" id="callBar" role="status">
+          <span class="call-bar-text" id="callBarText"></span>
+          <span class="call-bar-actions">
+            <button class="call-accept hidden" id="callAcceptBtn" type="button">Accept</button>
+            <button class="call-decline hidden" id="callDeclineBtn" type="button">Decline</button>
+            <button class="plain-btn small hidden" id="callMuteBtn" type="button">Mute</button>
+            <button class="call-end hidden" id="callEndBtn" type="button">End call</button>
+          </span>
+        </div>
+
+        <div class="blocked-bar hidden" id="blockedBar" role="status">
+          <span>This conversation is blocked. Messages cannot be sent.</span>
+          <button class="plain-btn small hidden" id="unblockBtn" type="button">Unblock</button>
+        </div>
+
+        <div class="messages" id="messages" aria-live="polite"></div>
+        <div class="typing" id="typingRow" hidden>Typing…</div>
+
+        <div class="attach-bar hidden" id="imagePreviewBar">
+          <img id="imagePreviewImg" alt="Image to send" />
+          <span class="attach-bar-text">Send this image?</span>
+          <button class="plain-btn small" id="imageCancelBtn" type="button">Remove</button>
+          <button class="send-btn small" id="imageSendBtn" type="button">Send image</button>
+        </div>
+
+        <div class="attach-bar hidden" id="recordBar">
+          <span class="record-dot" aria-hidden="true"></span>
+          <span class="attach-bar-text">Recording <span id="recordTimer">0:00</span></span>
+          <button class="plain-btn small" id="recordCancelBtn" type="button">Cancel</button>
+          <button class="send-btn small" id="recordSendBtn" type="button">Send voice</button>
+        </div>
+
+        <div class="reply-bar hidden" id="replyBar">
+          <span class="reply-bar-text">
+            <strong id="replyBarTitle">Replying</strong>
+            <span id="replyBarSnippet"></span>
+          </span>
+          <button class="plain-btn small" id="replyCancelBtn" type="button" aria-label="Cancel reply">Cancel</button>
+        </div>
+
+        <form class="composer" id="composer">
+          <button class="icon-btn" id="attachBtn" type="button" title="Send an image" aria-label="Send an image">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+          </button>
+          <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <button class="icon-btn" id="voiceBtn" type="button" title="Send a voice message" aria-label="Record a voice message">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+          </button>
+          <input id="messageInput" type="text" maxlength="1000" placeholder="Write a message…" autocomplete="off" enterkeyhint="send" />
+          <button class="send-btn" id="sendBtn" type="button">Send</button>
+        </form>
+
+        <div class="msg-menu hidden" id="msgMenu" role="menu" aria-label="Message actions">
+          <div class="msg-menu-reactions" id="msgMenuReactions"></div>
+          <button class="msg-menu-reply" id="msgMenuReply" type="button" role="menuitem">Reply</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Restricted (banned): can enter, cannot chat -->
+    <section id="screen-restricted" class="screen hidden">
+      <div class="restricted-wrap">
+        <div class="restricted-card">
+          <span class="restricted-badge">Restricted</span>
+          <h2>Your access is restricted</h2>
+          <p>You can still open Soulmate, but you cannot chat with anyone
+             right now. This usually happens after reports about your
+             behaviour.</p>
+          <p>To get your access back, talk to our Help Center team.
+             If you promise to follow the rules, they can restore
+             your access.</p>
+          <button class="start-btn" id="helpOpenBtn" type="button">Talk to Help Center</button>
+          <button class="plain-btn" id="restrictedLogoutBtn" type="button">Log out</button>
+        </div>
+
+        <div class="help-panel hidden" id="helpPanel">
+          <div class="help-head">
+            <strong>Help Center</strong>
+            <small>Write to our team here. Replies appear in this thread.</small>
+          </div>
+          <div class="messages help-messages" id="helpMessages" aria-live="polite"></div>
+          <form class="composer" id="helpComposer">
+            <input id="helpInput" type="text" maxlength="1000" placeholder="Write to the Help Center…" autocomplete="off" enterkeyhint="send" />
+            <button class="send-btn" id="helpSendBtn" type="button">Send</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Safety rules -->
+  <div class="modal-backdrop hidden" id="safetyModal" role="dialog" aria-modal="true" aria-labelledby="safetyTitle">
+    <div class="modal">
+      <h2 id="safetyTitle">Safety rules</h2>
+      <ul class="safety-list">
+        <li>Soulmate is for adults aged 18 and over only.</li>
+        <li>Only share your ID with people you want to talk to. Never share your password, phone number, address, email or payment details.</li>
+        <li>Abusive, harassing or threatening behaviour is not allowed. Reports can lead to restricted access; you would then need to talk to the Help Center to get it back.</li>
+        <li>Anyone asking for money or pushing links and offers is running a scam — report them.</li>
+        <li>Your conversations are saved so you and your friend can always come back to them. The other person can keep anything you send.</li>
+        <li>Audio calls only work when both people switch on "Allow audio call". Either person can switch it off at any time.</li>
+      </ul>
+      <button class="start-btn" id="closeSafety" type="button">I understand</button>
+    </div>
+  </div>
+
+  <!-- Report / block -->
+  <div class="modal-backdrop hidden" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <div class="modal">
+      <h2 id="reportTitle">Report this person</h2>
+      <p class="modal-sub">What happened? They will be blocked and cannot message you.</p>
+      <div class="report-reasons" id="reportReasons">
+        <button type="button" data-reason="abuse">Abuse or harassment</button>
+        <button type="button" data-reason="sexual">Sexual behaviour</button>
+        <button type="button" data-reason="spam">Spam or advertising</button>
+        <button type="button" data-reason="scam">Scam or asking for money</button>
+        <button type="button" data-reason="underage">Seems to be under 18</button>
+        <button type="button" data-reason="other">Something else</button>
+      </div>
+      <button class="plain-btn wide" id="blockOnlyBtn" type="button">Just block them</button>
+      <button class="link-btn center" id="closeReport" type="button">Cancel</button>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <!-- Abuse warning alert -->
+  <div class="warning-alert hidden" id="warningAlert" role="alertdialog" aria-labelledby="warningTitle">
+    <div class="warning-card">
+      <h2 id="warningTitle">⚠️ Warning</h2>
+      <p id="warningText">This kind of language is not allowed on Soulmate. Continuing may get you banned.</p>
+      <button class="start-btn" id="warningOkBtn" type="button">I understand</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

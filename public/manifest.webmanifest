@@ -1,0 +1,19 @@
+{
+  "name": "Soulmate \u2014 Private Chat by ID",
+  "short_name": "Soulmate",
+  "description": "Private one-to-one chat by ID. Create your ID, share it, and chat.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#060b16",
+  "theme_color": "#060b16",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

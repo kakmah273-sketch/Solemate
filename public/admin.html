@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Soulmate — Moderation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  /* Soulmate admin — Professional Security Dashboard.
+     Dark navy panels, 1px borders, mono readouts, one cyan accent. */
+  :root{
+    --bg:#060b16;--panel:#0a1220;--surface:#0d1626;--surface-2:#111d33;
+    --ink:#e9eff8;--ink-soft:#c3cede;--muted:#8494ab;
+    --line:#1b2a44;--line-strong:#2a3d5f;
+    --accent:#29b6e8;--accent-ink:#04121d;--accent-soft:rgba(41,182,232,.12);
+    --ok:#2fbf8f;--ok-soft:rgba(47,191,143,.12);
+    --danger:#f0564f;--danger-soft:rgba(240,86,79,.12);
+    --font:'Plus Jakarta Sans','Hind Siliguri','Noto Sans Devanagari',
+      'Noto Sans Arabic',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    --font-display:'Space Grotesk','Plus Jakarta Sans','Hind Siliguri',sans-serif;
+    --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{font-family:var(--font);background:var(--bg);color:var(--ink);
+    margin:0;padding:0 0 64px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  .topbar{position:sticky;top:0;z-index:20;background:var(--panel);
+    border-bottom:1px solid var(--line);padding:14px clamp(16px,4vw,36px);
+    display:flex;align-items:center;justify-content:space-between;gap:14px}
+  .brand{display:flex;align-items:center;gap:11px}
+  .brand-text{font-family:var(--font-display);font-size:1.3rem;font-weight:700;line-height:1}
+  .brand-tag{font-family:var(--font-mono);font-size:.62rem;font-weight:600;
+    letter-spacing:.16em;text-transform:uppercase;color:var(--accent);
+    border:1px solid var(--line-strong);border-radius:4px;padding:3px 7px}
+  .sys-status{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);
+    font-size:.7rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--muted);border:1px solid var(--line);border-radius:6px;
+    padding:7px 12px;background:var(--surface);white-space:nowrap}
+  .sys-status .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .wrap{max-width:980px;margin:0 auto;padding:28px clamp(16px,4vw,32px) 0}
+  h1{font-family:var(--font-display);font-size:1.9rem;font-weight:700;
+    letter-spacing:-.01em;margin:0 0 6px}
+  .eyebrow{font-family:var(--font-mono);font-size:.68rem;font-weight:600;
+    letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
+  h2{font-family:var(--font-mono);font-size:.78rem;font-weight:600;
+    letter-spacing:.16em;text-transform:uppercase;color:var(--ink);
+    margin:40px 0 4px;display:flex;align-items:center;gap:12px}
+  h2::after{content:"";flex:1;height:1px;background:var(--line)}
+  .muted{color:var(--muted)} .small{font-size:.88rem}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 6px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .stat .k{display:block;font-family:var(--font-mono);font-size:.62rem;font-weight:600;
+    letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+  .stat .v{font-family:var(--font-display);font-size:1.75rem;font-weight:700;
+    line-height:1;font-variant-numeric:tabular-nums}
+  .stat.alert .v{color:var(--danger)}
+  .auth-panel{background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:18px 20px;margin:20px 0 4px}
+  .card{background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:16px 18px;margin:10px 0}
+  .card p{margin:12px 0 0}
+  input,textarea{font-family:inherit;background:var(--surface);
+    border:1px solid var(--line-strong);color:var(--ink);
+    border-radius:8px;padding:11px 15px;font-size:.96rem;outline:none}
+  input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  input::placeholder{color:#5d6d85}
+  #token{width:min(420px,100%);font-family:var(--font-mono);font-size:.9rem}
+  button{font-family:inherit;background:var(--accent);color:var(--accent-ink);
+    border:1px solid var(--accent);border-radius:8px;padding:10px 19px;
+    font-weight:800;font-size:.92rem;cursor:pointer;transition:background .15s ease}
+  button:hover{background:#4cc4ef}
+  button:disabled{opacity:.55;cursor:default}
+  button.danger{background:var(--danger);border-color:var(--danger);color:#1d0505}
+  button.danger:hover{background:#ff6f69}
+  button.plain{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong)}
+  button.plain:hover{border-color:var(--accent);color:var(--accent)}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .spacer{flex:1}
+  .tag{color:var(--accent);font-family:var(--font-mono);font-size:.74rem;
+    font-weight:600;letter-spacing:.1em;text-transform:uppercase}
+  .badge{display:inline-block;background:var(--danger-soft);color:var(--danger);
+    border:1px solid rgba(240,86,79,.4);
+    font-family:var(--font-mono);font-size:.64rem;font-weight:600;
+    letter-spacing:.13em;text-transform:uppercase;padding:3px 9px;border-radius:4px}
+  .badge.ok{background:var(--ok-soft);color:var(--ok);border-color:rgba(47,191,143,.4)}
+  .badge.unread{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .excerpt{background:var(--surface);border:1px solid var(--line);
+    border-left:3px solid var(--accent);border-radius:6px;
+    padding:12px 16px;margin-top:12px;font-size:.94rem;line-height:1.65}
+  .excerpt div{margin:4px 0}
+  .thread{display:flex;flex-direction:column;gap:8px;margin:14px 0;
+    max-height:420px;overflow-y:auto;padding:4px 2px}
+  .msg{max-width:78%;padding:9px 14px;border-radius:14px;font-size:.96rem;
+    line-height:1.62;white-space:pre-wrap;word-break:break-word}
+  .msg.user{align-self:flex-start;background:var(--surface-2);
+    border:1px solid var(--line);border-bottom-left-radius:4px}
+  .msg.admin{align-self:flex-end;background:#1593c9;color:#fff;
+    border-bottom-right-radius:4px}
+  .msg .when{display:block;font-family:var(--font-mono);font-size:.68rem;
+    letter-spacing:.05em;opacity:.7;margin-top:4px}
+  .reply-row{display:flex;gap:9px}
+  .reply-row input{flex:1;min-width:0}
+  code{background:var(--accent-soft);color:var(--accent);padding:1px 7px;
+    border-radius:4px;font-family:var(--font-mono);font-size:.86em}
+  .mono-id{font-family:var(--font-mono);font-size:.8rem;letter-spacing:.02em}
+  @media (max-width:640px){
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .brand-tag{display:none}
+    .msg{max-width:88%}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><rect width="48" height="48" rx="8" fill="#0d1626" stroke="#2a3d5f"/><path d="M12 14h24v15H25l-8 7v-7h-5z" fill="#29b6e8"/><circle cx="19" cy="21.5" r="2" fill="#060b16"/><circle cx="24" cy="21.5" r="2" fill="#060b16"/><circle cx="29" cy="21.5" r="2" fill="#060b16"/></svg>
+    <span class="brand-text">Soulmate</span>
+    <span class="brand-tag">Admin Console</span>
+  </div>
+  <p class="sys-status"><span class="dot" aria-hidden="true"></span>Moderation online</p>
+</header>
+<div class="wrap">
+  <p class="eyebrow">Security Dashboard</p>
+  <h1>Soulmate — Moderation</h1>
+  <p class="muted">Reports, Help Center appeals, blocks and restricted users.
+     Enter the admin token (set as <code>ADMIN_TOKEN</code> on the server);
+     it is kept only in this tab's session storage.</p>
+  <div class="auth-panel">
+    <p class="row" style="margin:0">
+      <input id="token" type="password" placeholder="Admin token" autocomplete="off" />
+      <button id="load">Load dashboard</button>
+      <span id="status" class="muted small"></span>
+    </p>
+  </div>
+
+  <div class="stats" aria-label="Moderation summary">
+    <div class="stat"><span class="k">Appeals</span><span class="v" id="statAppeals">—</span></div>
+    <div class="stat"><span class="k">Reports</span><span class="v" id="statReports">—</span></div>
+    <div class="stat"><span class="k">Blocks</span><span class="v" id="statBlocks">—</span></div>
+    <div class="stat alert"><span class="k">Restricted</span><span class="v" id="statBanned">—</span></div>
+    <div class="stat"><span class="k">Users</span><span class="v" id="statUsers">—</span></div>
+    <div class="stat"><span class="k">Conversations</span><span class="v" id="statConversations">—</span></div>
+  </div>
+
+  <h2>Help Center appeals</h2>
+  <p class="muted small">Restricted users talk to you here. Reply, and unban them
+     when they promise to follow the rules.</p>
+  <div id="appeals"></div>
+  <div id="appealThread"></div>
+
+  <h2>Reports</h2>
+  <div id="reports"></div>
+
+  <h2>Blocks</h2>
+  <p class="muted small">Friends who blocked each other. Removing a block lets
+     them message each other again.</p>
+  <div id="blocks"></div>
+
+  <h2>Restricted (banned) users</h2>
+  <p class="muted small">They can still enter the site but cannot chat until unbanned.</p>
+  <div id="banned"></div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $('token').value = sessionStorage.getItem('soulmateAdminToken') || '';
+  let openGuestId = null;
+  let pollTimer = null;
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', 'x-admin-token': $('token').value, ...(opts.headers || {}) },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  const when = (ts) => new Date(ts).toLocaleString();
+
+  function renderAppeals(appeals) {
+    $('appeals').innerHTML = appeals.map((a) => `
+      <div class="card">
+        <div class="row">
+          <b>${esc(a.nickname)}</b>
+          ${a.banned ? '<span class="badge">Restricted</span>' : '<span class="badge ok">Can chat</span>'}
+          ${a.unread ? `<span class="badge unread">${a.unread} new</span>` : ''}
+          <span class="spacer"></span>
+          <span class="muted small">${when(a.updatedAt)}</span>
+        </div>
+        <div class="muted small">${esc(a.guestId)}
+          ${a.report ? ' · reported for <b>' + esc(a.report.reason) + '</b>' : ''}
+          ${a.ban && a.ban.reason ? ' · ban reason: ' + esc(a.ban.reason) : ''}</div>
+        ${a.lastMessage ? `<div class="excerpt"><b>${a.lastMessage.from === 'admin' ? 'You' : esc(a.nickname)}:</b> ${esc(a.lastMessage.text)}</div>` : ''}
+        <p class="row">
+          <button class="plain" data-open="${esc(a.guestId)}">Open thread</button>
+          ${a.banned ? `<button data-unban="${esc(a.guestId)}">Unban — let them chat again</button>` : ''}
+        </p>
+      </div>`).join('') || '<p class="muted">No Help Center appeals yet.</p>';
+    document.querySelectorAll('[data-open]').forEach((b) =>
+      b.addEventListener('click', () => openThread(b.dataset.open)));
+    bindUnban($('appeals'));
+  }
+
+  async function openThread(guestId) {
+    openGuestId = guestId;
+    const { appeal } = await api('/api/admin/appeals/' + encodeURIComponent(guestId));
+    $('appealThread').innerHTML = `
+      <div class="card">
+        <div class="row">
+          <b>Help Center — ${esc(appeal.nickname)}</b>
+          ${appeal.banned ? '<span class="badge">Restricted</span>' : '<span class="badge ok">Can chat</span>'}
+          <span class="spacer"></span>
+          ${appeal.banned ? `<button data-unban="${esc(appeal.guestId)}">Unban — let them chat again</button>` : ''}
+        </div>
+        <div class="muted small">${esc(appeal.guestId)}
+          ${appeal.report ? ' · reported for <b>' + esc(appeal.report.reason) + '</b>' : ''}</div>
+        <div class="thread" id="threadMessages">
+          ${(appeal.messages || []).map((m) => `
+            <div class="msg ${m.from}">
+              ${esc(m.text)}
+              <span class="when">${m.from === 'admin' ? 'You' : esc(appeal.nickname)} · ${when(m.ts)}</span>
+            </div>`).join('') || '<p class="muted">No messages yet.</p>'}
+        </div>
+        <form class="reply-row" id="replyForm">
+          <input id="replyText" type="text" maxlength="1000"
+            placeholder="Reply as the Help Center…" autocomplete="off" />
+          <button type="submit">Send reply</button>
+        </form>
+      </div>`;
+    const box = $('threadMessages');
+    box.scrollTop = box.scrollHeight;
+    bindUnban($('appealThread'));
+    $('replyForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = $('replyText').value.trim();
+      if (!text) return;
+      $('replyText').value = '';
+      await api('/api/admin/appeals/reply', {
+        method: 'POST', body: JSON.stringify({ userId: guestId, text }),
+      });
+      await openThread(guestId);
+      await loadLists();
+    });
+    $('appealThread').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function renderReports(reports) {
+    $('reports').innerHTML = reports.map((r) => `
+      <div class="card">
+        <div><span class="tag">${esc(r.reason)}</span>${r.auto ? ' <span class="tag">Auto-report</span>' : ''}${r.strike ? ' <span class="tag">Strike ' + esc(r.strike) + '</span>' : ''} · ${when(r.ts)}</div>
+        <div class="muted">Reported: <b>${esc(r.reportedNickname)}</b> (${esc(r.reportedId || r.reportedGuestId)})
+          · by ${esc(r.reporterNickname)} (${esc(r.reporterId || r.reporterGuestId)})</div>
+        ${r.note ? '<div>Note: ' + esc(r.note) + '</div>' : ''}
+        <div class="excerpt">${(r.excerpt || []).map((m) =>
+          '<div><b>' + esc(m.nickname) + ':</b> ' + esc(m.text) + '</div>').join('')
+          || '<div class="muted">No messages captured.</div>'}</div>
+        <p><button class="danger" data-ban="${esc(r.reportedId || r.reportedGuestId)}">Restrict (ban) this user</button></p>
+      </div>`).join('') || '<p class="muted">No reports yet.</p>';
+    document.querySelectorAll('[data-ban]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!confirm('Restrict user ' + b.dataset.ban +
+          '? They can still enter the site but cannot chat until unbanned.')) return;
+        await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ userId: b.dataset.ban }) });
+        await loadLists();
+      });
+    });
+  }
+
+  function renderBlocks(blocks) {
+    $('blocks').innerHTML = blocks.map((b) => `
+      <div class="card">
+        <div class="row">
+          <span><b>${esc(b.blockerNickname)}</b> blocked <b>${esc(b.blockedNickname)}</b></span>
+          <span class="badge ok">${esc(b.source)}</span>
+          <span class="spacer"></span>
+          <span class="muted small">${when(b.ts)}</span>
+        </div>
+        <div class="muted small">${esc(b.blockerId || b.blockerGuestId)} → ${esc(b.blockedId || b.blockedGuestId)}</div>
+        <p><button class="plain" data-unblock="${esc(b.id)}">Remove block</button></p>
+      </div>`).join('') || '<p class="muted">No blocks.</p>';
+    document.querySelectorAll('[data-unblock]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!confirm('Remove this block? They can message each other again.')) return;
+        await api('/api/admin/blocks/remove', {
+          method: 'POST', body: JSON.stringify({ id: b.dataset.unblock }),
+        });
+        await loadLists();
+      });
+    });
+  }
+
+  function renderBanned(banned) {
+    $('banned').innerHTML = banned.map((b) => `
+      <div class="card">
+        <div class="row">
+          <b>${esc(b.nickname || b.userId)}</b>
+          <span class="badge">Restricted</span>
+          <span class="spacer"></span>
+          <span class="muted small">since ${when(b.ts)}</span>
+        </div>
+        <div class="muted small">${esc(b.userId || b.guestId)}${b.reason ? ' · reason: ' + esc(b.reason) : ''}</div>
+        <p class="row">
+          <button class="plain" data-open="${esc(b.userId || b.guestId)}">Open Help Center thread</button>
+          <button data-unban="${esc(b.userId || b.guestId)}">Unban — let them chat again</button>
+        </p>
+      </div>`).join('') || '<p class="muted">Nobody is restricted right now.</p>';
+    document.querySelectorAll('#banned [data-open]').forEach((b) =>
+      b.addEventListener('click', () => openThread(b.dataset.open)));
+    bindUnban($('banned'));
+  }
+
+  function bindUnban(root) {
+    root.querySelectorAll('[data-unban]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!confirm('Unban user ' + b.dataset.unban + '? They can chat again right away.')) return;
+        await api('/api/admin/unban', { method: 'POST', body: JSON.stringify({ userId: b.dataset.unban }) });
+        await loadLists();
+        if (openGuestId) await openThread(openGuestId);
+      });
+    });
+  }
+
+  async function loadLists() {
+    const [appeals, reports, blocks, banned, stats] = await Promise.all([
+      api('/api/admin/appeals'),
+      api('/api/admin/reports'),
+      api('/api/admin/blocks'),
+      api('/api/admin/banned'),
+      api('/api/admin/stats'),
+    ]);
+    renderAppeals(appeals.appeals);
+    renderReports(reports.reports);
+    renderBlocks(blocks.blocks);
+    renderBanned(banned.banned);
+    $('statAppeals').textContent = appeals.appeals.length;
+    $('statReports').textContent = reports.reports.length;
+    $('statBlocks').textContent = blocks.blocks.length;
+    $('statBanned').textContent = banned.banned.length;
+    $('statUsers').textContent = stats.users;
+    $('statConversations').textContent = stats.conversations;
+    const unread = appeals.appeals.reduce((n, a) => n + (a.unread || 0), 0);
+    $('status').textContent =
+      `${appeals.appeals.length} appeal(s)${unread ? ' · ' + unread + ' new message(s)' : ''}` +
+      ` · ${reports.reports.length} report(s) · ${blocks.blocks.length} block(s)` +
+      ` · ${banned.banned.length} restricted`;
+  }
+
+  async function load() {
+    sessionStorage.setItem('soulmateAdminToken', $('token').value);
+    $('status').textContent = 'Loading…';
+    try {
+      await loadLists();
+      // Keep the inbox fresh without wiping a reply being typed.
+      clearInterval(pollTimer);
+      pollTimer = setInterval(() => {
+        if (!document.hidden) loadLists().catch(() => {});
+      }, 20000);
+    } catch (e) {
+      $('status').textContent = 'Error: ' + e.message;
+    }
+  }
+  $('load').addEventListener('click', load);
+  if ($('token').value) load();
+</script>
+</body>
+</html>
