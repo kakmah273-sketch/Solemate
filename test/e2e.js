@@ -97,7 +97,9 @@ async function main() {
     assert.ok(home.includes('Looking for someone…'), 'waiting screen without counts');
     const pubStats = (await api('/api/stats')).data;
     assert.strictEqual(pubStats.online, undefined, 'public stats hide online count');
-    assert.ok(!/password/i.test(home), 'no password anywhere on homepage');
+    // PIN-lock inputs use type="password"; no password account wording.
+    assert.ok(!/password/i.test(home.replace(/type="password"/g, '')),
+      'no password anywhere on homepage (PIN input type aside)');
     assert.ok(!home.includes('Create my ID'), 'no account creation');
     assert.ok(!/[ঀ-৿]/.test(home), 'homepage has no Bengali text (English UI)');
     assert.ok(home.includes('Hind+Siliguri'), 'Bengali chat font loaded');
@@ -732,6 +734,382 @@ async function main() {
     await emitAck(E.socket, 'live_leave', {});
     await emitAck(F.socket, 'live_leave', {});
     ok('Help Center: appeal, admin reply, unban restores chat');
+
+    /* ---------- protocol: recording/ticks/edit/delete/star/pin/
+       forward/rename/recent/caption (UID room) ---------- */
+    const U = await connectDevice();
+    const V = await connectDevice();
+    const protoUid = 'protocol-room-99';
+    const uJoin = await emitAck(U.socket, 'room_join', { uid: protoUid });
+    const vJoin = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    const protoId = uJoin.channelId;
+    assert.strictEqual(vJoin.chatName, null);
+    assert.strictEqual(vJoin.pinned, null);
+    assert.deepStrictEqual(vJoin.starredIds, []);
+    assert.strictEqual(vJoin.unreadCount, 0);
+    assert.strictEqual(vJoin.mySeenMessageId, null);
+
+    const vRecordingP = waitEvent(V.socket, 'recording');
+    U.socket.emit('recording',
+      { channelId: protoId, kind: 'voice', isRecording: true });
+    const recordingEvt = await vRecordingP;
+    assert.strictEqual(recordingEvt.kind, 'voice');
+    assert.strictEqual(recordingEvt.isRecording, true);
+    assert.strictEqual(recordingEvt.nickname, U.hello.nickname);
+    assert.strictEqual(recordingEvt.slot, uJoin.side);
+    ok('protocol: recording indicator broadcast with who/kind');
+
+    const vCaptionP = waitEvent(V.socket, 'image');
+    const captionSend = await emitAck(U.socket, 'image',
+      { channelId: protoId, data: PNG, caption: '  hello caption  ' });
+    assert.strictEqual(captionSend.ok, true);
+    assert.strictEqual(captionSend.status, 'sent');
+    assert.ok(captionSend.ts > 0, 'media ack carries ts');
+    assert.strictEqual(captionSend.meta.caption, 'hello caption');
+    const vCaption = await vCaptionP;
+    assert.strictEqual(vCaption.meta.caption, 'hello caption',
+      'caption delivered in meta');
+
+    const vTextP = waitEvent(V.socket, 'message');
+    const uText = await emitAck(U.socket, 'message',
+      { channelId: protoId, text: 'ticks please' });
+    assert.strictEqual(uText.ok, true);
+    assert.strictEqual(uText.status, 'sent');
+    assert.ok(uText.ts > 0, 'message ack carries ts');
+    const vText = await vTextP;
+    assert.strictEqual(vText.id, uText.id);
+
+    const uDeliveredP = waitEvent(U.socket, 'delivered');
+    const deliveredAck = await emitAck(V.socket, 'delivered',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(deliveredAck.ok, true);
+    const deliveredEvt = await uDeliveredP;
+    assert.strictEqual(deliveredEvt.messageId, uText.id);
+    assert.strictEqual(deliveredEvt.slot, vJoin.side);
+    assert.strictEqual(deliveredEvt.nickname, V.hello.nickname);
+    assert.ok(deliveredEvt.ts > 0, 'delivered event carries ts');
+    const ownDelivered = await emitAck(U.socket, 'delivered',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(ownDelivered.error, 'own_message');
+    const uSeenP = waitEvent(U.socket, 'seen');
+    const seenAck = await emitAck(V.socket, 'seen',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(seenAck.ok, true);
+    const seenEvt2 = await uSeenP;
+    assert.strictEqual(seenEvt2.messageId, uText.id);
+    assert.ok(seenEvt2.ts > 0, 'seen event carries ts');
+    const info = await emitAck(U.socket, 'message_info',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(info.ok, true);
+    assert.strictEqual(info.info.sentAt, uText.ts);
+    assert.strictEqual(info.info.delivered.length, 1);
+    assert.strictEqual(info.info.delivered[0].slot, vJoin.side);
+    assert.strictEqual(info.info.read.length, 1);
+    assert.strictEqual(info.info.read[0].nickname, V.hello.nickname);
+    assert.ok(info.info.read[0].ts > 0, 'message_info read ts');
+    assert.strictEqual(info.info.editedAt, null);
+    assert.strictEqual(info.info.forwarded, false);
+    ok('protocol: delivered + read ticks, seen ts, message_info lists');
+
+    const vEditedP = waitEvent(V.socket, 'message_edited');
+    const editAck = await emitAck(U.socket, 'edit_message',
+      { channelId: protoId, messageId: uText.id, text: 'ticks please (edited)' });
+    assert.strictEqual(editAck.ok, true);
+    assert.strictEqual(editAck.text, 'ticks please (edited)');
+    assert.ok(editAck.editedAt >= uText.ts, 'edit ack editedAt');
+    const editedEvt = await vEditedP;
+    assert.strictEqual(editedEvt.messageId, uText.id);
+    assert.strictEqual(editedEvt.text, 'ticks please (edited)');
+    assert.strictEqual(editedEvt.editedAt, editAck.editedAt);
+    const editOther = await emitAck(V.socket, 'edit_message',
+      { channelId: protoId, messageId: uText.id, text: 'hijack' });
+    assert.strictEqual(editOther.ok, false);
+    assert.strictEqual(editOther.error, 'not_own', 'editing others rejected');
+    const editMedia = await emitAck(U.socket, 'edit_message',
+      { channelId: protoId, messageId: captionSend.id, text: 'nope' });
+    assert.strictEqual(editMedia.error, 'invalid_message');
+    const infoEdited = await emitAck(U.socket, 'message_info',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(infoEdited.info.editedAt, editAck.editedAt);
+    ok('protocol: edit own + editedAt broadcast; edit others/media rejected');
+
+    const star1 = await emitAck(V.socket, 'star_message',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(star1.starred, true);
+    const starOff = await emitAck(V.socket, 'star_message',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(starOff.starred, false, 'star toggles off');
+    const starOn = await emitAck(V.socket, 'star_message',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(starOn.starred, true);
+    const vStarred = await emitAck(V.socket, 'starred_list',
+      { channelId: protoId });
+    assert.strictEqual(vStarred.ok, true);
+    assert.strictEqual(vStarred.messages.length, 1);
+    assert.strictEqual(vStarred.messages[0].id, uText.id);
+    assert.strictEqual(vStarred.messages[0].starred, true);
+    assert.strictEqual(vStarred.messages[0].meta.editedAt, editAck.editedAt);
+    const uStarred = await emitAck(U.socket, 'starred_list',
+      { channelId: protoId });
+    assert.deepStrictEqual(uStarred.messages, [], 'stars are per-person');
+    ok('protocol: star toggle + starred_list (per-person)');
+
+    const uPinnedP = waitEvent(U.socket, 'pinned_message');
+    const pinAck = await emitAck(V.socket, 'pin_message',
+      { channelId: protoId, messageId: uText.id });
+    assert.strictEqual(pinAck.ok, true);
+    assert.strictEqual(pinAck.pinned.id, uText.id);
+    assert.strictEqual(pinAck.pinned.snippet, 'ticks please (edited)');
+    assert.strictEqual(pinAck.pinned.senderName, U.hello.nickname);
+    assert.strictEqual(pinAck.pinned.ts, uText.ts);
+    assert.strictEqual((await uPinnedP).pinned.id, uText.id);
+    const vRejoin1 = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    assert.strictEqual(vRejoin1.pinned.id, uText.id, 'pinned in join response');
+    assert.deepStrictEqual(vRejoin1.starredIds, [uText.id]);
+    assert.strictEqual(vRejoin1.mySeenMessageId, uText.id);
+    assert.strictEqual(vRejoin1.unreadCount, 0);
+    const histCaption = vRejoin1.messages.find((m) => m.id === captionSend.id);
+    assert.ok(histCaption && histCaption.meta.caption === 'hello caption',
+      'caption preserved in history');
+    const histOwn = vRejoin1.messages.find((m) => m.id === uText.id);
+    assert.strictEqual(histOwn.starred, true, 'starred flag in history');
+    const uRejoin1 = await emitAck(U.socket, 'room_join', { uid: protoUid });
+    const histMine = uRejoin1.messages.find((m) => m.id === uText.id);
+    assert.strictEqual(histMine.deliveredCount, 1, 'own history deliveredCount');
+    assert.strictEqual(histMine.readCount, 1, 'own history readCount');
+    assert.strictEqual(histMine.readBy[0].slot, vJoin.side);
+    assert.strictEqual(histMine.meta.editedAt, editAck.editedAt);
+    ok('protocol: pin + pinned/starred/receipts in join history');
+
+    const vRenamedP = waitEvent(V.socket, 'chat_renamed');
+    const renameAck = await emitAck(U.socket, 'rename_chat',
+      { channelId: protoId, name: '  My Chat  ' });
+    assert.strictEqual(renameAck.ok, true);
+    assert.strictEqual(renameAck.name, 'My Chat');
+    const renamedEvt = await vRenamedP;
+    assert.strictEqual(renamedEvt.name, 'My Chat');
+    assert.strictEqual(renamedEvt.byNickname, U.hello.nickname);
+    const vRejoin2 = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    assert.strictEqual(vRejoin2.chatName, 'My Chat', 'chatName in join response');
+    ok('protocol: rename chat shared (event + join chatName)');
+
+    const vHideP = waitEvent(V.socket, 'message');
+    const hideSend = await emitAck(U.socket, 'message',
+      { channelId: protoId, text: 'hide me' });
+    await vHideP;
+    const hideAck = await emitAck(V.socket, 'delete_message',
+      { channelId: protoId, messageId: hideSend.id, scope: 'me' });
+    assert.strictEqual(hideAck.ok, true);
+    const vRejoin3 = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    assert.ok(!vRejoin3.messages.some((m) => m.id === hideSend.id),
+      'delete-for-me hidden in my history');
+    const uRejoin2 = await emitAck(U.socket, 'room_join', { uid: protoUid });
+    assert.ok(uRejoin2.messages.some((m) => m.id === hideSend.id),
+      'delete-for-me still in sender history');
+
+    const vDelP = waitEvent(V.socket, 'message');
+    const delSend = await emitAck(U.socket, 'message',
+      { channelId: protoId, text: 'delete me' });
+    await vDelP;
+    const vDeletedP = waitEvent(V.socket, 'message_deleted');
+    const delAck = await emitAck(U.socket, 'delete_message',
+      { channelId: protoId, messageId: delSend.id, scope: 'everyone' });
+    assert.strictEqual(delAck.ok, true);
+    const deletedEvt = await vDeletedP;
+    assert.strictEqual(deletedEvt.messageId, delSend.id);
+    assert.strictEqual(deletedEvt.scope, 'everyone');
+    const delOther = await emitAck(V.socket, 'delete_message',
+      { channelId: protoId, messageId: uText.id, scope: 'everyone' });
+    assert.strictEqual(delOther.error, 'not_own');
+    const vRejoin4 = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    const placeholder = vRejoin4.messages.find((m) => m.id === delSend.id);
+    assert.ok(placeholder, 'deleted placeholder stays in history');
+    assert.strictEqual(placeholder.text, null);
+    assert.strictEqual(placeholder.meta.deleted, true);
+    assert.strictEqual(placeholder.data, undefined, 'deleted carries no media');
+    ok('protocol: delete-for-me (mine only) + delete-everyone placeholder');
+
+    /* Forward text + captioned image into another UID room. */
+    const W = await connectDevice();
+    const fwdUid = 'forward-target-99';
+    const wJoin = await emitAck(W.socket, 'room_join', { uid: fwdUid });
+    assert.strictEqual(wJoin.ok, true);
+    const wTextP = waitEvent(W.socket, 'message');
+    const wImageP = waitEvent(W.socket, 'image');
+    const fwdAck = await emitAck(U.socket, 'forward_message', {
+      channelId: protoId,
+      messageIds: [uText.id, captionSend.id],
+      targetUid: fwdUid,
+    });
+    assert.strictEqual(fwdAck.ok, true, JSON.stringify(fwdAck));
+    assert.strictEqual(fwdAck.targetUid, fwdUid);
+    assert.strictEqual(fwdAck.forwarded.length, 2);
+    assert.strictEqual(fwdAck.messages.length, 2);
+    assert.strictEqual(fwdAck.messages[0].meta.forwarded, true);
+    assert.strictEqual(fwdAck.messages[0].meta.editedAt, undefined,
+      'forward drops edited label');
+    assert.strictEqual(fwdAck.messages[1].meta.forwarded, true);
+    assert.strictEqual(fwdAck.messages[1].meta.caption, 'hello caption',
+      'forward preserves caption');
+    const wText = await wTextP;
+    assert.strictEqual(wText.text, 'ticks please (edited)');
+    assert.strictEqual(wText.meta.forwarded, true);
+    assert.strictEqual(wText.mine, false);
+    const wImage = await wImageP;
+    assert.strictEqual(wImage.meta.forwarded, true);
+    assert.strictEqual(wImage.meta.caption, 'hello caption');
+    assert.ok(Buffer.from(wImage.data).equals(PNG), 'forwarded image bytes');
+    const wRejoin = await emitAck(W.socket, 'room_join', { uid: fwdUid });
+    assert.strictEqual(wRejoin.messages.length, 2, 'forwarded in target history');
+    assert.ok(wRejoin.messages.every((m) => m.meta.forwarded));
+    const uTargetJoin = await emitAck(U.socket, 'room_join', { uid: fwdUid });
+    assert.strictEqual(uTargetJoin.ok, true, 'forwarder joined target room');
+    assert.strictEqual(uTargetJoin.memberCount, 2);
+    // Forward to a manually entered (not yet existing) UID joins it.
+    await emitAck(U.socket, 'room_join', { uid: protoUid });
+    const enteredUid = 'entered-uid-123';
+    const fwdEntered = await emitAck(U.socket, 'forward_message', {
+      channelId: protoId, messageIds: [uText.id], targetUid: enteredUid,
+    });
+    assert.strictEqual(fwdEntered.ok, true, JSON.stringify(fwdEntered));
+    const uEnteredJoin = await emitAck(U.socket, 'room_join',
+      { uid: enteredUid });
+    assert.strictEqual(uEnteredJoin.ok, true);
+    assert.strictEqual(uEnteredJoin.messages.length, 1);
+    assert.strictEqual(uEnteredJoin.messages[0].meta.forwarded, true);
+    const fwdMissing = await emitAck(U.socket, 'forward_message', {
+      channelId: uEnteredJoin.channelId,
+      messageIds: ['no-such-message'], targetUid: fwdUid,
+    });
+    assert.strictEqual(fwdMissing.error, 'invalid_message');
+    ok('protocol: forward text+image (meta, target receives, history, joins)');
+
+    /* recent_summary: unread excludes hidden/deleted; no leak. */
+    await emitAck(U.socket, 'room_join', { uid: protoUid });
+    await emitAck(V.socket, 'room_leave', {});
+    const unreadSend = await emitAck(U.socket, 'message',
+      { channelId: protoId, text: 'unread one' });
+    assert.strictEqual(unreadSend.ok, true);
+    const summary = await emitAck(V.socket, 'recent_summary', {
+      uids: [protoUid, 'no-such-room-99', enteredUid],
+    });
+    assert.strictEqual(summary.ok, true);
+    const protoSummary = summary.chats.find((c) => c.uid === protoUid);
+    assert.strictEqual(protoSummary.exists, true);
+    assert.strictEqual(protoSummary.name, 'My Chat');
+    assert.strictEqual(protoSummary.memberCount, 2);
+    assert.strictEqual(protoSummary.unreadCount, 1,
+      'unread excludes hidden + deleted');
+    assert.strictEqual(protoSummary.lastSnippet, 'unread one');
+    assert.strictEqual(protoSummary.lastFromNickname, U.hello.nickname);
+    assert.ok(protoSummary.lastTs >= unreadSend.ts);
+    assert.strictEqual(protoSummary.mySeenMessageId, uText.id);
+    assert.deepStrictEqual(
+      summary.chats.find((c) => c.uid === 'no-such-room-99'),
+      { uid: 'no-such-room-99', exists: false });
+    assert.deepStrictEqual(
+      summary.chats.find((c) => c.uid === enteredUid),
+      { uid: enteredUid, exists: false }, 'non-member room does not leak');
+    ok('protocol: recent_summary unread/name/last, non-member hidden');
+
+    const vRejoin5 = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    assert.strictEqual(vRejoin5.unreadCount, 1, 'join unreadCount');
+    const uUnpinnedP = waitEvent(U.socket, 'pinned_message');
+    const unpinAck = await emitAck(V.socket, 'pin_message',
+      { channelId: protoId, messageId: null });
+    assert.strictEqual(unpinAck.ok, true);
+    assert.strictEqual(unpinAck.pinned, null);
+    assert.strictEqual((await uUnpinnedP).pinned, null, 'unpin broadcast');
+    const vRejoin6 = await emitAck(V.socket, 'room_join', { uid: protoUid });
+    assert.strictEqual(vRejoin6.pinned, null, 'unpinned in join response');
+    ok('protocol: unpin broadcast + join pinned null');
+
+    /* Live mode: same protocol on the ephemeral pair. */
+    const L1 = await connectDevice();
+    const L2 = await connectDevice();
+    await emitAck(L1.socket, 'live_join', {});
+    const l1MatchedP = waitEvent(L1.socket, 'live_matched');
+    const l2Join = await emitAck(L2.socket, 'live_join', {});
+    const l1Matched = await l1MatchedP;
+    const liveProtoId = l2Join.channelId;
+    assert.strictEqual(l1Matched.pinned, null);
+    assert.deepStrictEqual(l1Matched.starredIds, []);
+    const l2RecordingP = waitEvent(L2.socket, 'recording');
+    L1.socket.emit('recording',
+      { channelId: liveProtoId, kind: 'video', isRecording: true });
+    const liveRecording = await l2RecordingP;
+    assert.strictEqual(liveRecording.kind, 'video');
+    assert.strictEqual(liveRecording.slot, null);
+    const l2MsgP = waitEvent(L2.socket, 'message');
+    const l1Send = await emitAck(L1.socket, 'message',
+      { channelId: liveProtoId, text: 'live ticks' });
+    assert.strictEqual(l1Send.status, 'sent');
+    await l2MsgP;
+    const l1DeliveredP = waitEvent(L1.socket, 'delivered');
+    await emitAck(L2.socket, 'delivered',
+      { channelId: liveProtoId, messageId: l1Send.id });
+    assert.strictEqual((await l1DeliveredP).messageId, l1Send.id);
+    const l1SeenP = waitEvent(L1.socket, 'seen');
+    await emitAck(L2.socket, 'seen',
+      { channelId: liveProtoId, messageId: l1Send.id });
+    assert.ok((await l1SeenP).ts > 0);
+    const liveInfo = await emitAck(L1.socket, 'message_info',
+      { channelId: liveProtoId, messageId: l1Send.id });
+    assert.strictEqual(liveInfo.info.delivered.length, 1);
+    assert.strictEqual(liveInfo.info.read.length, 1);
+    assert.strictEqual(liveInfo.info.read[0].slot, null);
+    const l2EditedP = waitEvent(L2.socket, 'message_edited');
+    const liveEdit = await emitAck(L1.socket, 'edit_message',
+      { channelId: liveProtoId, messageId: l1Send.id, text: 'live ticks edited' });
+    assert.strictEqual(liveEdit.ok, true);
+    assert.strictEqual((await l2EditedP).text, 'live ticks edited');
+    const liveStar = await emitAck(L2.socket, 'star_message',
+      { channelId: liveProtoId, messageId: l1Send.id });
+    assert.strictEqual(liveStar.starred, true);
+    const liveStarred = await emitAck(L2.socket, 'starred_list',
+      { channelId: liveProtoId });
+    assert.strictEqual(liveStarred.messages.length, 1);
+    assert.strictEqual(liveStarred.messages[0].text, 'live ticks edited');
+    const l1PinnedP = waitEvent(L1.socket, 'pinned_message');
+    const livePin = await emitAck(L2.socket, 'pin_message',
+      { channelId: liveProtoId, messageId: l1Send.id });
+    assert.strictEqual(livePin.pinned.id, l1Send.id);
+    assert.strictEqual((await l1PinnedP).pinned.snippet, 'live ticks edited');
+    const liveRename = await emitAck(L1.socket, 'rename_chat',
+      { channelId: liveProtoId, name: 'Live Name' });
+    assert.deepStrictEqual(liveRename, { ok: true, name: 'Live Name' },
+      'live rename is ack-only');
+    const liveFwdUid = 'live-forward-55';
+    const liveFwd = await emitAck(L1.socket, 'forward_message', {
+      channelId: liveProtoId, messageIds: [l1Send.id], targetUid: liveFwdUid,
+    });
+    assert.strictEqual(liveFwd.ok, true, JSON.stringify(liveFwd));
+    assert.strictEqual(liveFwd.messages[0].meta.forwarded, true);
+    const l2DeletedP = waitEvent(L2.socket, 'message_deleted');
+    const liveDelete = await emitAck(L1.socket, 'delete_message',
+      { channelId: liveProtoId, messageId: l1Send.id, scope: 'everyone' });
+    assert.strictEqual(liveDelete.ok, true);
+    assert.strictEqual(liveDelete.pinned, null,
+      'deleting pinned message clears the pin');
+    assert.strictEqual((await l2DeletedP).scope, 'everyone');
+    ok('protocol live: recording/ticks/info/edit/star/pin/rename/forward/delete');
+
+    // Report with messageId: excerpt is exactly that message.
+    const l2Msg2P = waitEvent(L2.socket, 'message');
+    const l1Send2 = await emitAck(L1.socket, 'message',
+      { channelId: liveProtoId, text: 'report this one' });
+    await l2Msg2P;
+    const msgReport = await emitAck(L2.socket, 'report', {
+      channelId: liveProtoId, reason: 'spam', messageId: l1Send2.id,
+    });
+    assert.strictEqual(msgReport.ok, true);
+    const allReports = (await adminApi('/api/admin/reports')).data.reports;
+    const flaggedReport = allReports.find((r) => r.id === msgReport.reportId);
+    assert.ok(flaggedReport, 'message report reaches admin');
+    assert.strictEqual(flaggedReport.excerpt.length, 1);
+    assert.strictEqual(flaggedReport.excerpt[0].text, 'report this one');
+    assert.strictEqual(flaggedReport.reportedMessageId, l1Send2.id);
+    ok('protocol: report messageId excerpt is that message only');
 
     console.log(`\nALL ${passed} CHECKS PASSED`);
   } finally {

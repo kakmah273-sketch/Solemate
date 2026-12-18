@@ -33,8 +33,11 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=16') && html.includes('styles.css?v=16'),
-  'cache version bumped to v16');
+assert(html.includes('app.js?v=17') && html.includes('styles.css?v=17'),
+  'cache version bumped to v17');
+const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+assert(sw.includes('soulmate-v17') && sw.includes('app.js?v=17') && sw.includes('styles.css?v=17'),
+  'service worker cache v17 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -123,5 +126,115 @@ assert(app.includes("facingMode: 'user'") && app.includes('MAX_VIDEO_SECONDS = 6
 assert(app.includes('function addVideoMessage') && app.includes("socket.on('video'") &&
   app.includes('STR.cameraDenied'),
   'inline video bubble + graceful camera-denied handling');
+
+/* ---- v17: full message controls + chat settings ---- */
+assert(html.includes('id="chatSettingsBtn"') && html.includes('id="settingsModal"') &&
+  html.includes('Chat settings'), 'overflow has Chat settings sheet');
+assert(html.includes('id="starredBtn"') && html.includes('id="starredModal"') &&
+  app.includes("emitAck('starred_list'"), 'starred messages view');
+assert(html.includes('id="selectBtn"') && html.includes('id="selectBar"') &&
+  html.includes('id="selectCopyBtn"') && html.includes('id="selectForwardBtn"') &&
+  html.includes('id="selectStarBtn"') && html.includes('id="selectDeleteBtn"') &&
+  app.includes('function enterSelectMode'), 'select multiple bar');
+assert(html.includes('id="pinnedBanner"') && html.includes('id="pinnedUnpinBtn"') &&
+  app.includes("emitAck('pin_message'") && app.includes("socket.on('pinned_message'"),
+  'pinned banner + pin/unpin');
+assert(html.includes('id="forwardModal"') && html.includes('id="forwardUidInput"') &&
+  app.includes("emitAck('forward_message'") && app.includes('targetUid === currentConv.uid'),
+  'forward modal, same-chat forwards render as mine');
+assert(html.includes('id="infoModal"') && app.includes("emitAck('message_info'"),
+  'message info modal');
+assert(app.includes("emitAck('edit_message'") && html.includes('id="editBar"') &&
+  app.includes("socket.on('message_edited'") && app.includes('15 * 60 * 1000'),
+  'edit own text within 15 minutes, inline edit bar');
+assert(app.includes("'delete_message'") && app.includes('confirmDeleteMessage') &&
+  app.includes('🚫 This message was deleted') && app.includes("socket.on('message_deleted'"),
+  'delete for everyone/me with placeholder + confirm');
+assert(app.includes("emitAck('star_message'") && app.includes('entry.starred'),
+  'star/unstar');
+assert(css.includes('.msg-ticks.read') && css.includes('#38bdf8') &&
+  app.includes('function renderTicks') && app.includes("socket.on('delivered'") &&
+  app.includes("socket.emit('delivered'"), 'ticks sent/delivered/read-blue + delivered emit');
+assert(app.includes('✓✓') && app.includes('isGroupChat() ? read'),
+  'group read tick shows count');
+assert(app.includes('↪ Forwarded') && app.includes("'Edited'") &&
+  css.includes('.msg-forwarded') && css.includes('.msg-caption'),
+  'forwarded/edited labels + media caption');
+assert(app.includes('function fmtDayLabel') && app.includes("'Today'") &&
+  app.includes("'Yesterday'") && css.includes('.date-divider'),
+  'date separators Today/Yesterday/date');
+assert(app.includes('unreadDividerBeforeId') && app.includes('Unread messages') &&
+  app.includes('mySeenMessageId') && css.includes('.unread-divider'),
+  'unread divider from mySeenMessageId/unreadCount');
+assert(app.includes('scrollToMessage(replyTo.id)') && css.includes('highlight-flash'),
+  'reply quote tap jumps + highlights');
+assert(app.includes("socket.on('recording'") && app.includes('is recording a ') &&
+  app.includes("emitRecording('voice', true)") && app.includes("emitRecording('video', true)") &&
+  html.includes('id="recordingIcon"'), 'recording indicator + emit on record');
+assert(html.includes('id="attachCameraBtn"') && html.includes('id="cameraInput"') &&
+  html.includes('capture="environment"') && html.includes('id="cameraBtn"'),
+  'camera in attach sheet + composer, capture input');
+assert(app.includes("store.get('drafts'") && app.includes('saveDraft(chatKey()') &&
+  app.includes("'Draft: '") && css.includes('.draft-preview'),
+  'per-chat drafts + recent Draft preview');
+assert(html.includes('id="recordStopBtn"') && html.includes('id="recordPlayBtn"') &&
+  html.includes('id="recordDeleteBtn"') && app.includes('function sendPendingVoice') &&
+  app.includes('function toggleVoicePreview'), 'voice record stop -> preview -> send/delete');
+assert(html.includes('id="imageCaptionInput"') && html.includes('id="videoCaptionInput"') &&
+  app.includes('caption } : {}') && app.includes("slice(0, 200)"),
+  'attachment caption input sent as caption <=200');
+assert(css.includes('.msg-body{user-select:text') && app.includes('Select text') &&
+  app.includes('function selectMessageText'), 'text selection');
+assert(app.includes("addEventListener('paste'") && app.includes('clipboardData'),
+  'paste image into composer');
+assert(app.includes("emitAck('rename_chat'") && app.includes("socket.on('chat_renamed'") &&
+  html.includes('id="chatNameInput"'), 'chat name rename (shared in room)');
+assert(html.includes('data-wallpaper="aurora"') && html.includes('data-wallpaper="hearts"') &&
+  html.includes('data-wallpaper="stars"') && html.includes('id="wallpaperUpload"') &&
+  app.includes('compressWallpaper') && css.includes('[data-wallpaper="aurora"]'),
+  'wallpaper choices + upload photo');
+assert(html.includes('data-theme="violet"') && html.includes('data-theme="mono"') &&
+  css.includes('[data-theme="emerald"]') && css.includes('--chat-accent'),
+  'theme choices drive accent + own bubble');
+assert(html.includes('data-bubble="pill"') && html.includes('data-bubble="sharp"') &&
+  css.includes('[data-bubble="soft"]'), 'bubble styles');
+assert(html.includes('data-fontsize="xl"') && css.includes('[data-fontsize="xl"]'),
+  'font sizes S/M/L/XL');
+assert(html.includes('data-tone="chime"') && html.includes('data-tone="none"') &&
+  html.includes('id="notifToggleBtn"') && app.includes('TONE_PATTERNS') &&
+  app.includes('createOscillator'), 'notification tones synthesized, on/off toggle');
+assert(html.includes('data-ringtone="classic"') && app.includes('RING_PATTERNS') &&
+  app.includes('ringToneInt'), 'ringtone patterns loop while ringing');
+assert(html.includes('id="mediaHideToggleBtn"') && css.includes('hide-media') &&
+  css.includes('blur(18px)'), 'media visibility blur, tap to reveal');
+assert(html.includes('id="pinModal"') && html.includes('id="lockSetBtn"') &&
+  app.includes('hashPin') && app.includes('crypto.subtle') &&
+  html.includes('on this device only') && css.includes('.shake'),
+  'chat lock PIN (hashed, device-only note, wrong-PIN shake)');
+assert(html.includes('id="archivedToggle"') && html.includes('id="archivedList"') &&
+  app.includes('pinnedChat') && app.includes("emitAck('recent_summary'") &&
+  app.includes('handleOtherRoomMessage') && css.includes('.unread-badge'),
+  'archive/mute/pin recent + summary + unread badge');
+assert(app.includes("store.get('chatPrefs'") || app.includes("allChatPrefs"),
+  'per-chat prefs in soulmate:chatPrefs');
+assert(app.includes('reportMessageId') && app.includes('messageId: reportMessageId'),
+  'report a specific message');
+/* ---- design clarity audit asserts ---- */
+assert(css.includes('.msg-menu-item{') && /msg-menu-item\{[^}]*min-height:44px/.test(css),
+  'menu items 44px touch targets');
+assert(/\.chip\{[^}]*min-height:44px/.test(css) || css.includes('.chip,.toggle-btn{min-height:44px}'),
+  'settings chips 44px');
+assert(css.includes('width:min(560px,calc(100vw - 24px))'),
+  'modals/settings capped to viewport width');
+assert(css.includes('width:min(300px,calc(100vw - 24px))') &&
+  css.includes('max-height:min(46dvh,380px)'),
+  'message menu fits mobile and scrolls');
+assert(css.includes('@media (max-width:460px)') && css.includes('.camera-btn{display:none}'),
+  'composer never squeezed at 360px (camera moves to attach sheet)');
+assert(css.includes('--muted:#a7b8cf'), 'muted text contrast raised');
+assert(/\.overflow-item\{min-height:44px/.test(css), 'overflow items 44px');
+assert(css.includes('.recent-dots{') && /recent-dots\{[^}]*min-width:44px;min-height:44px/.test(css),
+  'recent row menu button 44px');
+
 console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');

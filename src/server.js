@@ -371,18 +371,29 @@ function createServer(options = {}) {
     return out;
   }
 
-  /* Present a message to one recipient (mine / peer relative). */
+  const isDeleted = (m) => Boolean(m && m.meta && m.meta.deleted);
+  /* Present a message to one recipient (mine / peer relative).
+     meta (editedAt / forwarded / deleted / caption / stickerId) is
+     always included when present. Deleted = placeholder: text null,
+     no media. Own messages carry receipt summary when m.receipts is
+     provided ({deliveredBy, readBy}); starred when m.starred is set. */
   function presentMessage(m, recipientHash, channelId, reactions) {
     const meta = m.meta || null;
+    const deleted = isDeleted(m);
+    const mine = m.fromDevice === recipientHash;
+    const receipts = mine && m.receipts ? m.receipts : null;
+    const deliveredBy = receipts ? (receipts.deliveredBy || []) : null;
+    const readBy = receipts ? (receipts.readBy || []) : null;
     return {
       id: m.id, channelId,
-      mine: m.fromDevice === recipientHash,
+      mine,
       fromNickname: m.fromNickname || null,
       fromSlot: m.fromSlot || m.fromSide || null,
-      kind: m.kind, text: m.text,
+      kind: m.kind, text: deleted ? null : (m.text ?? null),
       ...(meta ? { meta } : {}),
-      ...(m.media ? { data: m.media, mime: m.mime } : {}),
-      ...(m.kind === 'voice' || m.kind === 'video' ? { duration: m.duration } : {}),
+      ...(!deleted && m.media ? { data: m.media, mime: m.mime } : {}),
+      ...(!deleted && (m.kind === 'voice' || m.kind === 'video')
+        ? { duration: m.duration } : {}),
       ...(m.replyTo ? {
         replyTo: {
           id: m.replyTo.id,
@@ -392,10 +403,22 @@ function createServer(options = {}) {
         },
       } : {}),
       ...(reactions ? { reactions } : {}),
+      ...(m.starred !== undefined ? { starred: Boolean(m.starred) } : {}),
+      ...(receipts ? {
+        deliveredCount: deliveredBy.length,
+        readCount: readBy.length,
+        deliveredBy, readBy,
+        status: readBy.length ? 'read'
+          : deliveredBy.length ? 'delivered' : 'sent',
+      } : {}),
       ts: m.ts,
     };
   }
   function snippetOf(m) {
+    if (isDeleted(m)) return '[deleted message]';
+    if (m.meta && m.meta.caption) {
+      return String(m.meta.caption).slice(0, MAX_SNIPPET_LEN);
+    }
     return (m.kind === 'text' ? (m.text || '')
       : m.kind === 'image' ? '[image]'
       : m.kind === 'video' ? '[video message]'
@@ -403,6 +426,80 @@ function createServer(options = {}) {
       : m.kind === 'gif' ? '[GIF]'
       : '[voice message]')
       .slice(0, MAX_SNIPPET_LEN);
+  }
+  function pinnedObject(m) {
+    if (!m || isDeleted(m)) return null;
+    return {
+      id: m.id, snippet: snippetOf(m),
+      senderName: m.fromNickname || null, ts: m.ts,
+    };
+  }
+  /* Live-pair protocol state (receipts / stars / hidden / pin),
+     initialised in tryMatch; lazy-init guards older pair objects. */
+  function ensureLivePair(pair) {
+    if (!pair) return pair;
+    if (!pair.receipts) pair.receipts = new Map();
+    if (!pair.stars) pair.stars = new Map();
+    if (!pair.hidden) pair.hidden = new Set();
+    if (pair.pinnedMessageId === undefined) pair.pinnedMessageId = null;
+    return pair;
+  }
+  function liveReceiptSummary(pair, messageId) {
+    const byDevice = pair && pair.receipts
+      ? pair.receipts.get(messageId) : null;
+    const deliveredBy = [];
+    const readBy = [];
+    if (byDevice) {
+      for (const r of byDevice.values()) {
+        if (r.deliveredAt || r.readAt) {
+          deliveredBy.push({
+            slot: r.slot || null, nickname: r.nickname || null,
+            ts: r.deliveredAt || r.readAt || null,
+          });
+        }
+        if (r.readAt) {
+          readBy.push({
+            slot: r.slot || null, nickname: r.nickname || null, ts: r.readAt,
+          });
+        }
+      }
+    }
+    return { deliveredBy, readBy };
+  }
+  function liveReactionsFor(pair, messageId, recipientHash) {
+    const list = [];
+    if (pair && pair.reactions) {
+      for (const [key, emoji] of pair.reactions) {
+        const sep = key.lastIndexOf('|');
+        if (key.slice(0, sep) !== messageId) continue;
+        const sender = pair.sockets.find((s) => s.id === key.slice(sep + 1));
+        const senderHash = sender && sender.data.device
+          ? sender.data.device.id : null;
+        list.push({
+          emoji, slot: null,
+          nickname: sender && sender.data.device
+            ? sender.data.device.nickname : 'Partner',
+          mine: senderHash === recipientHash,
+        });
+      }
+    }
+    const mine = list.find((r) => r.mine);
+    const peer = list.find((r) => !r.mine);
+    return {
+      list,
+      me: mine ? mine.emoji : null,
+      peer: peer ? peer.emoji : null,
+    };
+  }
+  function presentLiveMessage(pair, m, recipientHash, channelId) {
+    ensureLivePair(pair);
+    const myStars = pair.stars.get(recipientHash);
+    return presentMessage({
+      ...m,
+      starred: Boolean(myStars && myStars.has(m.id)),
+      ...(m.fromDevice === recipientHash
+        ? { receipts: liveReceiptSummary(pair, m.id) } : {}),
+    }, recipientHash, channelId, liveReactionsFor(pair, m.id, recipientHash));
   }
 
   async function applyRestriction(hash) {
@@ -515,6 +612,10 @@ function createServer(options = {}) {
         consent: new Map([[socket.id, false], [other.id, false]]),
         messages: new Map(), recent: [],
         reactions: new Map(),
+        receipts: new Map(), // msgId -> Map(deviceHash -> receipt)
+        stars: new Map(),    // deviceHash -> Set(messageId)
+        hidden: new Set(),   // `${deviceHash}|${messageId}`
+        pinnedMessageId: null,
       };
       livePairs.set(channelId, pair);
       socket.data.channel = { type: 'live', id: channelId };
@@ -525,6 +626,8 @@ function createServer(options = {}) {
         youNickname: s.data.device.nickname,
         consent: { you: false, peer: false, both: false },
         messages: [],
+        chatName: null, pinned: null, starredIds: [],
+        unreadCount: 0, mySeenMessageId: null,
       });
       other.emit('live_matched', payloadFor(other, socket));
       emitStats();
@@ -679,6 +782,137 @@ function createServer(options = {}) {
       return { error: 'room_full' };
     }
 
+    /* ---- protocol helpers (receipts / pin / unread) ---- */
+    const memberSeenId = (member, room) => member.seenMessageId ||
+      (room && member.slot === 'a' ? room.seenA
+        : room && member.slot === 'b' ? room.seenB : null) || null;
+    async function seenTsOf(seenId, messages) {
+      if (!seenId) return 0;
+      const found = (messages || []).find((m) => m.id === seenId);
+      if (found) return found.ts;
+      const msg = await db.getRoomMessageLight(seenId);
+      return msg ? msg.ts : 0;
+    }
+    function countUnread(messages, deviceId, seenTs, hiddenSet, blockedSet) {
+      let n = 0;
+      for (const m of messages) {
+        if (m.fromDevice === deviceId || m.ts <= seenTs) continue;
+        if (isDeleted(m) || hiddenSet.has(m.id)) continue;
+        if (blockedSet && blockedSet.has(m.fromDevice)) continue;
+        n += 1;
+      }
+      return n;
+    }
+    async function roomReactionsMap(uid, side, presence) {
+      const rows = await db.roomReactions(uid);
+      const slotNickname = new Map(
+        presence.members.map((m) => [m.slot, m.nickname]));
+      const byMsg = new Map();
+      for (const r of rows) {
+        if (!byMsg.has(r.message_id)) byMsg.set(r.message_id, []);
+        byMsg.get(r.message_id).push({
+          emoji: r.emoji, slot: r.side,
+          nickname: slotNickname.get(r.side) || 'Partner',
+          mine: r.side === side,
+        });
+      }
+      const out = new Map();
+      for (const [id, list] of byMsg) {
+        const mine = list.find((r) => r.mine);
+        const peer = list.find((r) => !r.mine);
+        out.set(id, {
+          list,
+          me: mine ? mine.emoji : null,
+          peer: peer ? peer.emoji : null,
+        });
+      }
+      return out;
+    }
+    const emptyReactions = () => ({ list: [], me: null, peer: null });
+    /* Per-message delivered/read lists from receipts + seen pointers
+       (a member whose seen pointer is at/after the message counts as
+       read; ts from their read receipt when one exists). */
+    async function roomReceiptSummaries(uid, presence, room, messages, receiptRows) {
+      const rows = receiptRows || await db.roomReceipts(uid);
+      const receiptsByMsg = new Map();
+      for (const r of rows) {
+        if (!receiptsByMsg.has(r.messageId)) receiptsByMsg.set(r.messageId, []);
+        receiptsByMsg.get(r.messageId).push(r);
+      }
+      const memberSeen = [];
+      for (const m of presence.members) {
+        memberSeen.push({
+          slot: m.slot, nickname: m.nickname, deviceHash: m.deviceHash,
+          seenTs: await seenTsOf(memberSeenId(m, room), messages),
+        });
+      }
+      const nicknameCache = new Map(
+        presence.members.map((m) => [m.deviceHash, m.nickname]));
+      const nicknameFor = async (deviceHash, slot) => {
+        const member = presence.members.find((m) => m.slot === slot);
+        if (member && member.deviceHash === deviceHash) return member.nickname;
+        if (!nicknameCache.has(deviceHash)) {
+          const d = await db.getDevice(deviceHash);
+          nicknameCache.set(deviceHash, d ? d.nickname : 'Partner');
+        }
+        return nicknameCache.get(deviceHash);
+      };
+      const out = new Map();
+      for (const m of messages) {
+        const delivered = new Map();
+        const read = new Map();
+        for (const r of receiptsByMsg.get(m.id) || []) {
+          if (r.deviceHash === m.fromDevice) continue;
+          const nickname = await nicknameFor(r.deviceHash, r.slot);
+          if (r.deliveredAt || r.readAt) {
+            delivered.set(r.slot, {
+              slot: r.slot, nickname, ts: r.deliveredAt || r.readAt || null,
+            });
+          }
+          if (r.readAt) read.set(r.slot, { slot: r.slot, nickname, ts: r.readAt });
+        }
+        for (const member of memberSeen) {
+          if (member.deviceHash === m.fromDevice) continue;
+          if (!member.seenTs || member.seenTs < m.ts) continue;
+          if (!read.has(member.slot)) {
+            read.set(member.slot, {
+              slot: member.slot, nickname: member.nickname, ts: null,
+            });
+          }
+          if (!delivered.has(member.slot)) {
+            delivered.set(member.slot, {
+              slot: member.slot, nickname: member.nickname,
+              ts: read.get(member.slot).ts,
+            });
+          }
+        }
+        const bySlot = (a, b) => String(a.slot).localeCompare(String(b.slot));
+        out.set(m.id, {
+          deliveredBy: [...delivered.values()].sort(bySlot),
+          readBy: [...read.values()].sort(bySlot),
+        });
+      }
+      return out;
+    }
+    async function pinnedForRoom(room, presence) {
+      if (!room || !room.pinnedMessageId) return null;
+      const msg = await db.getRoomMessageLight(room.pinnedMessageId);
+      if (!msg || msg.roomUid !== room.uid || isDeleted(msg)) {
+        await db.setRoomPinned(room.uid, null).catch(() => {});
+        room.pinnedMessageId = null;
+        return null;
+      }
+      const sender = presence
+        ? presence.members.find((m) => m.deviceHash === msg.fromDevice)
+        : null;
+      const senderDevice = sender ? null : await db.getDevice(msg.fromDevice);
+      return pinnedObject({
+        ...msg,
+        fromNickname: sender ? sender.nickname
+          : (senderDevice ? senderDevice.nickname : 'Partner'),
+      });
+    }
+
     async function handleRoomJoin(payload, done) {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
@@ -711,31 +945,20 @@ function createServer(options = {}) {
       const blockedSlots = presence.members
         .filter((m) => blockedHashes.has(m.deviceHash)).map((m) => m.slot);
       const stored = await db.listRoomMessages(uid, 200);
-      const reactionRows = await db.roomReactions(uid);
-      const slotNickname = new Map(
-        presence.members.map((m) => [m.slot, m.nickname]));
-      const reactionsByMsg = new Map();
-      for (const r of reactionRows) {
-        if (!reactionsByMsg.has(r.message_id)) reactionsByMsg.set(r.message_id, []);
-        reactionsByMsg.get(r.message_id).push({
-          emoji: r.emoji, slot: r.side,
-          nickname: slotNickname.get(r.side) || 'Partner',
-          mine: r.side === side,
-        });
-      }
-      const presentReactions = (list) => {
-        const items = list || [];
-        const mine = items.find((r) => r.mine);
-        const peer = items.find((r) => !r.mine);
-        return {
-          list: items,
-          me: mine ? mine.emoji : null,
-          peer: peer ? peer.emoji : null,
-        };
-      };
+      const reactionsByMsg = await roomReactionsMap(uid, side, presence);
+      const [hiddenIds, starredIds, lightMessages] = await Promise.all([
+        db.roomHiddenIds(uid, device.id),
+        db.roomStarredIds(uid, device.id),
+        db.listRoomMessagesLight(uid),
+      ]);
+      const hiddenSet = new Set(hiddenIds);
+      const starredSet = new Set(starredIds);
+      const receiptSummaries = await roomReceiptSummaries(
+        uid, presence, room, stored);
       const messages = [];
       for (const m of stored) {
         if (blockedHashes.has(m.fromDevice)) continue;
+        if (hiddenSet.has(m.id)) continue; // deleted for me
         const sender = presence.members.find((x) => x.deviceHash === m.fromDevice);
         const senderDevice = sender ? null : await db.getDevice(m.fromDevice);
         messages.push(presentMessage({
@@ -743,8 +966,19 @@ function createServer(options = {}) {
           fromNickname: sender ? sender.nickname
             : (senderDevice ? senderDevice.nickname : 'Partner'),
           fromSlot: m.fromSide,
-        }, device.id, channelId, presentReactions(reactionsByMsg.get(m.id))));
+          starred: starredSet.has(m.id),
+          ...(m.fromDevice === device.id
+            ? { receipts: receiptSummaries.get(m.id) } : {}),
+        }, device.id, channelId,
+        reactionsByMsg.get(m.id) || emptyReactions()));
       }
+      const myMemberRow = presence.members.find((m) => m.me);
+      const mySeenMessageId = myMemberRow
+        ? memberSeenId(myMemberRow, room) : null;
+      const mySeenTs = await seenTsOf(mySeenMessageId, lightMessages);
+      const unreadCount = countUnread(
+        lightMessages, device.id, mySeenTs, hiddenSet, blockedHashes);
+      const pinned = await pinnedForRoom(room, presence);
       const myMember = presence.members.find((m) => m.me);
       const legacyYou = side === 'a' ? room.consentA
         : side === 'b' ? room.consentB : false;
@@ -759,8 +993,7 @@ function createServer(options = {}) {
       consent.both = consent.you && consent.peer && presence.memberCount === 2;
       const seenState = [];
       for (const m of presence.members) {
-        const seenId = m.seenMessageId ||
-          (m.slot === 'a' ? room.seenA : m.slot === 'b' ? room.seenB : null);
+        const seenId = memberSeenId(m, room);
         if (!seenId) continue;
         const seenMsg = stored.find((x) => x.id === seenId);
         seenState.push({
@@ -781,12 +1014,26 @@ function createServer(options = {}) {
         youNickname: device.nickname,
         blocked: solePeer ? blockedHashes.has(solePeer.deviceHash) : false,
         blockedSlots, consent, seenState,
-        peerSeenMessageId: solePeer
-          ? (solePeer.seenMessageId ||
-             (solePeer.slot === 'a' ? room.seenA : room.seenB))
-          : null,
+        peerSeenMessageId: solePeer ? memberSeenId(solePeer, room) : null,
+        chatName: room.name || null,
+        pinned, mySeenMessageId, unreadCount, starredIds,
         messages,
       });
+      // Joining = those peer messages reached my device: mark
+      // delivered receipts (last 50 in history) and tell senders.
+      const peerHistory = stored.filter((m) =>
+        m.fromDevice !== device.id && !blockedHashes.has(m.fromDevice) &&
+        !hiddenSet.has(m.id) && !isDeleted(m)).slice(-50);
+      for (const m of peerHistory) {
+        const receipt = await db.upsertRoomReceipt(
+          m.id, side, device.id, { deliveredAt: Date.now() });
+        if (receipt.deliveredNew) {
+          emitToDevice(m.fromDevice, 'delivered', {
+            channelId, messageId: m.id, slot: side,
+            nickname: device.nickname, ts: receipt.deliveredAt,
+          });
+        }
+      }
       // Tell the group: presence for everyone, join note only for a
       // genuinely new member (not a same-device re-entry).
       for (const m of others) {
@@ -842,16 +1089,36 @@ function createServer(options = {}) {
         }
         removeFromWaiting(socket);
         socket.data.channel = { type: 'live', id: channelId };
+        ensureLivePair(pair);
         const partner = pair.sockets.find((s2) => s2 !== socket);
         const you = Boolean(pair.consent.get(socket.id));
         const peer = partner ? Boolean(pair.consent.get(partner.id)) : false;
+        const allLive = [...pair.messages.values()];
+        const myStars = pair.stars.get(device.id) || new Set();
+        let mySeenMessageId = null;
+        let unreadCount = 0;
+        for (const m of allLive) {
+          if (m.fromDevice === device.id) continue;
+          const receipt = pair.receipts.get(m.id)?.get(device.id);
+          if (receipt && receipt.readAt) mySeenMessageId = m.id;
+          else if (!isDeleted(m) && !pair.hidden.has(device.id + '|' + m.id)) {
+            unreadCount += 1;
+          }
+        }
+        const pinnedMsg = pair.pinnedMessageId
+          ? pair.messages.get(pair.pinnedMessageId) : null;
         return done({
           ok: true, state: 'matched', channelId, mode: 'live',
           peerNickname: partner ? partner.data.device.nickname : 'Partner',
           youNickname: device.nickname,
           consent: { you, peer, both: you && peer },
-          messages: [...pair.messages.values()]
-            .map((m) => presentMessage(m, device.id, channelId)),
+          chatName: null,
+          pinned: pinnedObject(pinnedMsg),
+          starredIds: [...myStars].filter((id) => pair.messages.has(id)),
+          unreadCount, mySeenMessageId,
+          messages: allLive
+            .filter((m) => !pair.hidden.has(device.id + '|' + m.id))
+            .map((m) => presentLiveMessage(pair, m, device.id, channelId)),
         });
       }
       return done({ ok: false, error: 'no_call' });
@@ -986,6 +1253,41 @@ function createServer(options = {}) {
         replyTo: msg.replyTo, meta: msg.meta || null, ts: msg.ts,
       });
     }
+    /* Look a message up inside the current channel (either mode),
+       normalised with fromNickname / fromSlot. Live returns the
+       stored object itself so edits/deletes mutate in place. */
+    async function findChannelMessage(ch, messageId) {
+      const id = String(messageId || '');
+      if (!id) return null;
+      if (ch.type === 'live') {
+        const pair = ensureLivePair(livePairs.get(ch.id));
+        return pair ? (pair.messages.get(id) || null) : null;
+      }
+      const m = await db.getRoomMessage(id);
+      if (!m || m.roomUid !== ch.uid) return null;
+      const sender = await db.getDevice(m.fromDevice);
+      return {
+        ...m,
+        fromNickname: sender ? sender.nickname : 'Partner',
+        fromSlot: m.fromSide,
+      };
+    }
+    /* Optional media caption: cleaned like a message, max 200 chars.
+       Serious abuse blocks the whole send (strike + warning). */
+    async function cleanCaption(device, ch, payload) {
+      if (payload.caption === undefined || payload.caption === null) {
+        return { caption: null };
+      }
+      const raw = String(payload.caption).slice(0, 200).trim();
+      if (!raw) return { caption: null };
+      const { text, abuse } = cleanMessage(raw);
+      if (abuse && abuse.severity === 'serious') {
+        const warning = await handleSeriousAbuse(
+          device, raw, abuse, ch.type + '_chat');
+        return { error: 'abuse_blocked', abuse: warning };
+      }
+      return { caption: text.slice(0, 200) };
+    }
 
     socket.on('message', guard(async (payload, done) => {
       const { device, ch, error, restricted } = await channelGate(payload);
@@ -1014,6 +1316,7 @@ function createServer(options = {}) {
         { filterBlocked: true });
       done({
         ok: true, id: msg.id, text, maskedProfanity, maskedContact, delivered,
+        ts: msg.ts, status: 'sent',
         ...(replyTo ? { replyTo: presentMessage(msg, device.id, ch.id).replyTo } : {}),
         ...(abuse ? { abuse: { severity: 'mild', category: abuse.category, message: 'Please keep it friendly — rough words are hidden.' } } : {}),
       });
@@ -1040,13 +1343,19 @@ function createServer(options = {}) {
       }
       const { replyTo, error: replyError } = await resolveReply(ch, payload);
       if (replyError) return done({ ok: false, error: replyError });
+      const { caption, error: captionError, abuse: captionAbuse } =
+        await cleanCaption(device, ch, payload);
+      if (captionError) {
+        return done({ ok: false, error: captionError, abuse: captionAbuse });
+      }
       if (!takeToken(`${device.id}:media`, 3, 4000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
       const msg = {
         id: crypto.randomUUID(), fromDevice: device.id,
         fromNickname: device.nickname, fromSlot: ch.side || null,
-        kind, media: buf, mime, duration, replyTo, ts: Date.now(), meta: null,
+        kind, media: buf, mime, duration, replyTo, ts: Date.now(),
+        meta: caption ? { caption } : null,
       };
       if (ch.type === 'room') await storeRoom(ch, msg);
       else rememberLive(ch, msg);
@@ -1054,7 +1363,7 @@ function createServer(options = {}) {
         (r) => presentMessage(msg, r.deviceHash, ch.id),
         { filterBlocked: true });
       done({
-        ok: true, id: msg.id, delivered,
+        ok: true, id: msg.id, delivered, ts: msg.ts, status: 'sent',
         ...(msg.meta ? { meta: msg.meta } : {}),
         ...(replyTo ? { replyTo: presentMessage(msg, device.id, ch.id).replyTo } : {}),
       });
@@ -1074,7 +1383,8 @@ function createServer(options = {}) {
         (r) => presentMessage(msg, r.deviceHash, ch.id),
         { filterBlocked: true });
       done({
-        ok: true, id: msg.id, delivered,
+        ok: true, id: msg.id, delivered, ts: msg.ts, status: 'sent',
+        ...(msg.meta ? { meta: msg.meta } : {}),
         ...(replyTo ? { replyTo: presentMessage(msg, msg.fromDevice, ch.id).replyTo } : {}),
       });
     }
@@ -1090,10 +1400,16 @@ function createServer(options = {}) {
       }
       const { replyTo, error: replyError } = await resolveReply(ch, payload);
       if (replyError) return done({ ok: false, error: replyError });
+      const { caption, error: captionError, abuse: captionAbuse } =
+        await cleanCaption(device, ch, payload);
+      if (captionError) {
+        return done({ ok: false, error: captionError, abuse: captionAbuse });
+      }
       await sendStructured({
         id: crypto.randomUUID(), fromDevice: device.id,
         fromNickname: device.nickname, fromSlot: ch.side || null,
-        kind, replyTo, ts: Date.now(), meta: { stickerId },
+        kind, replyTo, ts: Date.now(),
+        meta: { stickerId, ...(caption ? { caption } : {}) },
       }, done, replyTo);
     }));
 
@@ -1136,40 +1452,504 @@ function createServer(options = {}) {
       done({ ok: true, ...event });
     }));
 
+    /* Record a delivered/read receipt for a peer message in either
+       mode; returns the stored timestamps. */
+    async function recordReceipt(ch, device, target, { deliveredAt = null, readAt = null }) {
+      if (ch.type === 'room') {
+        const receipt = await db.upsertRoomReceipt(
+          target.id, ch.side, device.id, { deliveredAt, readAt });
+        return { deliveredAt: receipt.deliveredAt, readAt: receipt.readAt };
+      }
+      const pair = ensureLivePair(livePairs.get(ch.id));
+      if (!pair.receipts.has(target.id)) pair.receipts.set(target.id, new Map());
+      const byDevice = pair.receipts.get(target.id);
+      const existing = byDevice.get(device.id) || {
+        deliveredAt: null, readAt: null,
+        nickname: device.nickname, slot: null,
+      };
+      if (deliveredAt && !existing.deliveredAt) existing.deliveredAt = deliveredAt;
+      if (readAt && !existing.readAt) existing.readAt = readAt;
+      if (readAt && !existing.deliveredAt) existing.deliveredAt = readAt;
+      existing.nickname = device.nickname;
+      byDevice.set(device.id, existing);
+      return { deliveredAt: existing.deliveredAt, readAt: existing.readAt };
+    }
+
+    socket.on('delivered', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:receipt`, 30, 200)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const target = await findChannelMessage(ch, payload.messageId);
+      if (!target) return done({ ok: false, error: 'invalid_message' });
+      if (target.fromDevice === device.id) {
+        return done({ ok: false, error: 'own_message' });
+      }
+      if (isDeleted(target)) return done({ ok: true, messageId: target.id });
+      const { deliveredAt } = await recordReceipt(
+        ch, device, target, { deliveredAt: Date.now() });
+      if (!(await db.isBlockedPair(device.id, target.fromDevice))) {
+        emitToDevice(target.fromDevice, 'delivered', {
+          channelId: ch.id, messageId: target.id,
+          slot: ch.side || null, nickname: device.nickname, ts: deliveredAt,
+        });
+      }
+      done({ ok: true, messageId: target.id, ts: deliveredAt });
+    }));
+
     socket.on('seen', guard(async (payload, done) => {
       const device = me();
       const ch = channel();
       if (!device || !ch || payload.channelId !== ch.id) {
         return done({ ok: false, error: 'not_in_channel' });
       }
-      const messageId = String(payload.messageId || '');
-      if (ch.type === 'room') {
-        const target = await db.getRoomMessage(messageId);
-        if (!target || target.roomUid !== ch.uid) {
-          return done({ ok: false, error: 'invalid_message' });
-        }
-        if (target.fromDevice === device.id) return done({ ok: false, error: 'own_message' });
-        await db.setRoomSeen(ch.uid, ch.side, messageId, device.id);
-      } else {
-        const pair = livePairs.get(ch.id);
-        const target = pair && pair.messages.get(messageId);
-        if (!target) return done({ ok: false, error: 'invalid_message' });
-        if (target.fromDevice === device.id) return done({ ok: false, error: 'own_message' });
+      if (device.restricted) {
+        return done({ ok: false, error: 'restricted', restricted: true });
       }
+      if (!takeToken(`${device.id}:receipt`, 30, 200)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const messageId = String(payload.messageId || '');
+      const target = await findChannelMessage(ch, messageId);
+      if (!target) return done({ ok: false, error: 'invalid_message' });
+      if (target.fromDevice === device.id) return done({ ok: false, error: 'own_message' });
+      if (ch.type === 'room') {
+        await db.setRoomSeen(ch.uid, ch.side, messageId, device.id);
+      }
+      const now = Date.now();
+      const { readAt } = await recordReceipt(
+        ch, device, target, { deliveredAt: now, readAt: now });
       await deliverToOthers('seen', {
         channelId: ch.id, messageId,
-        slot: ch.side || null, nickname: device.nickname,
+        slot: ch.side || null, nickname: device.nickname, ts: readAt,
       }, { filterBlocked: true });
-      done({ ok: true, messageId });
+      done({ ok: true, messageId, ts: readAt });
     }));
 
     socket.on('typing', guard(async (payload) => {
       const ch = channel();
-      if (!me() || !ch || payload.channelId !== ch.id) return;
+      if (!me() || me().restricted || !ch || payload.channelId !== ch.id) return;
       await deliverToOthers('typing', {
         channelId: ch.id, isTyping: Boolean(payload.isTyping),
         slot: ch.side || null, nickname: me().nickname,
       }, { filterBlocked: true });
+    }));
+
+    socket.on('recording', guard(async (payload) => {
+      const ch = channel();
+      if (!me() || me().restricted || !ch || payload.channelId !== ch.id) return;
+      if (!takeToken(`${me().id}:recording`, 10, 500)) return;
+      const kind = payload.kind === 'video' ? 'video' : 'voice';
+      await deliverToOthers('recording', {
+        channelId: ch.id, kind,
+        isRecording: Boolean(payload.isRecording),
+        slot: ch.side || null, nickname: me().nickname,
+      }, { filterBlocked: true });
+    }));
+
+    /* ---- message actions: edit / delete / star / pin / forward ---- */
+    socket.on('edit_message', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:edit`, 5, 1000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const target = await findChannelMessage(ch, payload.messageId);
+      if (!target) return done({ ok: false, error: 'invalid_message' });
+      if (target.fromDevice !== device.id) {
+        return done({ ok: false, error: 'not_own' });
+      }
+      if (target.kind !== 'text' || isDeleted(target)) {
+        return done({ ok: false, error: 'invalid_message' });
+      }
+      if (Date.now() - target.ts > 15 * 60 * 1000) {
+        return done({ ok: false, error: 'edit_expired' });
+      }
+      const raw = String(payload.text || '').slice(0, MAX_MESSAGE_LEN).trim();
+      if (!raw) return done({ ok: false, error: 'invalid_message' });
+      const { text, abuse } = cleanMessage(raw);
+      if (abuse && abuse.severity === 'serious') {
+        const warning = await handleSeriousAbuse(
+          device, raw, abuse, ch.type + '_chat');
+        return done({ ok: false, error: 'abuse_blocked', abuse: warning });
+      }
+      const editedAt = Date.now();
+      const meta = { ...(target.meta || {}), editedAt };
+      if (ch.type === 'room') {
+        await db.updateRoomMessageText(target.id, text, meta);
+      } else {
+        target.text = text;
+        target.meta = meta;
+      }
+      await deliverToOthers('message_edited', {
+        channelId: ch.id, messageId: target.id, text, editedAt,
+      }, { filterBlocked: true });
+      done({ ok: true, messageId: target.id, text, editedAt });
+    }));
+
+    socket.on('delete_message', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:delete`, 10, 1000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const scope = payload.scope === 'me' ? 'me'
+        : payload.scope === 'everyone' ? 'everyone' : null;
+      if (!scope) return done({ ok: false, error: 'invalid_scope' });
+      const target = await findChannelMessage(ch, payload.messageId);
+      if (!target) return done({ ok: false, error: 'invalid_message' });
+      if (scope === 'me') {
+        if (ch.type === 'room') await db.hideRoomMessage(target.id, device.id);
+        else {
+          ensureLivePair(livePairs.get(ch.id))
+            .hidden.add(device.id + '|' + target.id);
+        }
+        return done({ ok: true, messageId: target.id, scope });
+      }
+      if (target.fromDevice !== device.id) {
+        return done({ ok: false, error: 'not_own' });
+      }
+      const meta = { ...(target.meta || {}), deleted: true };
+      delete meta.caption;
+      let wasPinned = false;
+      if (ch.type === 'room') {
+        await db.deleteRoomMessageContent(target.id, meta);
+        const room = await db.getRoom(ch.uid);
+        if (room && room.pinnedMessageId === target.id) {
+          wasPinned = true;
+          await db.setRoomPinned(ch.uid, null);
+        }
+      } else {
+        target.text = null;
+        target.media = null;
+        target.mime = null;
+        target.duration = null;
+        target.meta = meta;
+        const pair = ensureLivePair(livePairs.get(ch.id));
+        if (pair.pinnedMessageId === target.id) {
+          wasPinned = true;
+          pair.pinnedMessageId = null;
+        }
+      }
+      await deliverToOthers('message_deleted', {
+        channelId: ch.id, messageId: target.id, scope: 'everyone',
+      }, { filterBlocked: true });
+      if (wasPinned) {
+        await deliverToOthers('pinned_message', {
+          channelId: ch.id, pinned: null,
+        }, { filterBlocked: true });
+      }
+      done({
+        ok: true, messageId: target.id, scope,
+        ...(wasPinned ? { pinned: null } : {}),
+      });
+    }));
+
+    socket.on('star_message', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:star`, 10, 500)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const target = await findChannelMessage(ch, payload.messageId);
+      if (!target || isDeleted(target)) {
+        return done({ ok: false, error: 'invalid_message' });
+      }
+      let starred;
+      if (ch.type === 'room') {
+        starred = await db.toggleRoomStar(target.id, device.id);
+      } else {
+        const pair = ensureLivePair(livePairs.get(ch.id));
+        if (!pair.stars.has(device.id)) pair.stars.set(device.id, new Set());
+        const mine = pair.stars.get(device.id);
+        if (mine.has(target.id)) { mine.delete(target.id); starred = false; }
+        else { mine.add(target.id); starred = true; }
+      }
+      done({ ok: true, messageId: target.id, starred });
+    }));
+
+    socket.on('starred_list', guard(async (payload, done) => {
+      const { device, ch, error, restricted, presence } =
+        await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:starlist`, 10, 1000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      let messages;
+      if (ch.type === 'room') {
+        const [starred, hiddenIds, reactionsByMsg, room] = await Promise.all([
+          db.roomStarredMessages(ch.uid, device.id),
+          db.roomHiddenIds(ch.uid, device.id),
+          roomReactionsMap(ch.uid, ch.side, presence),
+          db.getRoom(ch.uid),
+        ]);
+        const hiddenSet = new Set(hiddenIds);
+        const visible = starred.filter((m) => !hiddenSet.has(m.id));
+        const summaries = await roomReceiptSummaries(
+          ch.uid, presence, room, visible);
+        messages = [];
+        for (const m of visible) {
+          const sender = presence.members.find(
+            (x) => x.deviceHash === m.fromDevice);
+          const senderDevice = sender ? null : await db.getDevice(m.fromDevice);
+          messages.push(presentMessage({
+            ...m,
+            fromNickname: sender ? sender.nickname
+              : (senderDevice ? senderDevice.nickname : 'Partner'),
+            fromSlot: m.fromSide, starred: true,
+            ...(m.fromDevice === device.id
+              ? { receipts: summaries.get(m.id) } : {}),
+          }, device.id, ch.id, reactionsByMsg.get(m.id) || emptyReactions()));
+        }
+      } else {
+        const pair = ensureLivePair(livePairs.get(ch.id));
+        const mine = pair.stars.get(device.id) || new Set();
+        messages = [...pair.messages.values()]
+          .filter((m) => mine.has(m.id) &&
+            !pair.hidden.has(device.id + '|' + m.id))
+          .map((m) => presentLiveMessage(pair, m, device.id, ch.id));
+      }
+      done({ ok: true, messages });
+    }));
+
+    socket.on('pin_message', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:pin`, 10, 1000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      let pinned = null;
+      if (payload.messageId !== null && payload.messageId !== undefined) {
+        const target = await findChannelMessage(ch, payload.messageId);
+        if (!target || isDeleted(target)) {
+          return done({ ok: false, error: 'invalid_message' });
+        }
+        pinned = pinnedObject(target);
+        if (ch.type === 'room') await db.setRoomPinned(ch.uid, target.id);
+        else ensureLivePair(livePairs.get(ch.id)).pinnedMessageId = target.id;
+      } else if (ch.type === 'room') {
+        await db.setRoomPinned(ch.uid, null);
+      } else {
+        ensureLivePair(livePairs.get(ch.id)).pinnedMessageId = null;
+      }
+      await deliverToOthers('pinned_message', {
+        channelId: ch.id, pinned,
+      }, { filterBlocked: true });
+      done({ ok: true, pinned });
+    }));
+
+    socket.on('forward_message', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:forward`, 5, 2000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const targetUid = normalizeUid(payload.targetUid);
+      if (!UID_RE.test(targetUid)) {
+        return done({ ok: false, error: 'invalid_uid' });
+      }
+      const ids = [...new Set(
+        (Array.isArray(payload.messageIds) ? payload.messageIds : [])
+          .map((id) => String(id)))].slice(0, 20);
+      if (!ids.length) return done({ ok: false, error: 'invalid_message' });
+      const sources = [];
+      for (const id of ids) {
+        const src = await findChannelMessage(ch, id);
+        if (!src) return done({ ok: false, error: 'invalid_message' });
+        if (!isDeleted(src)) sources.push(src);
+      }
+      if (!sources.length) {
+        return done({ ok: true, targetUid, forwarded: [], messages: [] });
+      }
+      // Blocked 2-person target: refuse before joining it.
+      const existingRoom = await db.getRoom(targetUid);
+      if (existingRoom) {
+        const members = await db.roomMembers(targetUid);
+        const amMember = members.some((m) => m.deviceHash === device.id);
+        const others = members.filter((m) => m.deviceHash !== device.id);
+        if (others.length === 1 && members.length <= 2 &&
+            await db.isBlockedPair(device.id, others[0].deviceHash)) {
+          return done({ ok: false, error: 'blocked' });
+        }
+        if (!amMember && members.length >= MAX_GROUP_MEMBERS) {
+          return done({ ok: false, error: 'room_full' });
+        }
+      }
+      const joined = await joinRoom(device, targetUid);
+      if (joined.error) return done({ ok: false, error: joined.error });
+      const targetChannelId = 'room:' + targetUid;
+      const presence = await roomPresence(targetUid, device.id);
+      if (presence.memberCount === 2) {
+        const peer = presence.members.find((m) => !m.me);
+        if (peer && await db.isBlockedPair(device.id, peer.deviceHash)) {
+          return done({ ok: false, error: 'blocked' });
+        }
+      }
+      const blockedHashes = await blockedHashesFor(device.id);
+      const others = presence.members.filter(
+        (m) => !m.me && !blockedHashes.has(m.deviceHash));
+      if (joined.isNew) {
+        for (const m of others) {
+          const rel = await roomPresence(targetUid, m.deviceHash);
+          emitToDevice(m.deviceHash, 'room_member_joined', {
+            channelId: targetChannelId, uid: targetUid,
+            nickname: device.nickname, slot: joined.side,
+            peerNickname: device.nickname,
+            members: publicMembers(rel),
+            memberCount: rel.memberCount, onlineCount: rel.onlineCount,
+            maxMembers: MAX_GROUP_MEMBERS,
+          });
+        }
+      }
+      const baseTs = Date.now();
+      const forwarded = [];
+      const myMessages = [];
+      for (let i = 0; i < sources.length; i++) {
+        const src = sources[i];
+        const meta = { ...(src.meta || {}), forwarded: true };
+        delete meta.editedAt;
+        delete meta.deleted;
+        const msg = {
+          id: crypto.randomUUID(), fromDevice: device.id,
+          fromNickname: device.nickname, fromSlot: joined.side,
+          kind: src.kind, text: src.text || null,
+          media: src.media ? Buffer.from(src.media) : null,
+          mime: src.mime || null, duration: src.duration || null,
+          replyTo: null, meta, ts: baseTs + i,
+        };
+        await db.addRoomMessage({
+          id: msg.id, roomUid: targetUid, fromSide: joined.side,
+          fromDevice: device.id, kind: msg.kind, text: msg.text,
+          media: msg.media, mime: msg.mime, duration: msg.duration,
+          replyTo: null, meta, ts: msg.ts,
+        });
+        forwarded.push(msg.id);
+        myMessages.push(presentMessage(
+          { ...msg, starred: false, receipts: { deliveredBy: [], readBy: [] } },
+          device.id, targetChannelId, emptyReactions()));
+        const event = msg.kind === 'image' ? 'image'
+          : msg.kind === 'video' ? 'video'
+          : msg.kind === 'voice' ? 'voice' : 'message';
+        for (const m of others) {
+          emitToDevice(m.deviceHash, event, presentMessage(
+            { ...msg, starred: false }, m.deviceHash,
+            targetChannelId, emptyReactions()));
+        }
+      }
+      done({ ok: true, targetUid, forwarded, messages: myMessages });
+    }));
+
+    socket.on('message_info', guard(async (payload, done) => {
+      const { device, ch, error, restricted, presence } =
+        await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:msginfo`, 20, 500)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const target = await findChannelMessage(ch, payload.messageId);
+      if (!target) return done({ ok: false, error: 'invalid_message' });
+      let summary;
+      if (ch.type === 'room') {
+        const room = await db.getRoom(ch.uid);
+        const summaries = await roomReceiptSummaries(
+          ch.uid, presence, room, [target],
+          await db.roomReceiptsForMessage(target.id));
+        summary = summaries.get(target.id);
+      } else {
+        summary = liveReceiptSummary(
+          ensureLivePair(livePairs.get(ch.id)), target.id);
+      }
+      done({
+        ok: true,
+        info: {
+          id: target.id, ts: target.ts, sentAt: target.ts,
+          delivered: summary.deliveredBy, read: summary.readBy,
+          editedAt: (target.meta && target.meta.editedAt) || null,
+          forwarded: Boolean(target.meta && target.meta.forwarded),
+        },
+      });
+    }));
+
+    socket.on('rename_chat', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!takeToken(`${device.id}:rename`, 5, 5000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      let name = String(payload.name || '').trim().slice(0, 60).trim();
+      if (name) {
+        const cleaned = cleanMessage(name);
+        if (cleaned.abuse && cleaned.abuse.severity === 'serious') {
+          const warning = await handleSeriousAbuse(
+            device, name, cleaned.abuse, 'rename_chat');
+          return done({ ok: false, error: 'abuse_blocked', abuse: warning });
+        }
+        name = cleaned.text.trim().slice(0, 60).trim();
+      }
+      const finalName = name || null;
+      if (ch.type === 'room') {
+        await db.setRoomName(ch.uid, finalName);
+        await deliverToOthers('chat_renamed', {
+          channelId: ch.id, name: finalName, byNickname: device.nickname,
+        }, { filterBlocked: true });
+      }
+      done({ ok: true, name: finalName });
+    }));
+
+    socket.on('recent_summary', guard(async (payload, done) => {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (device.restricted) {
+        return done({ ok: false, error: 'restricted', restricted: true });
+      }
+      if (!takeToken(`${device.id}:recent`, 20, 1000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const uids = [...new Set(
+        (Array.isArray(payload.uids) ? payload.uids : [])
+          .map((u) => normalizeUid(u)))].slice(0, 20);
+      const blockedHashes = await blockedHashesFor(device.id);
+      const chats = [];
+      for (const uid of uids) {
+        if (!UID_RE.test(uid)) { chats.push({ uid, exists: false }); continue; }
+        const room = await db.getRoom(uid);
+        if (!room) { chats.push({ uid, exists: false }); continue; }
+        const members = await db.roomMembers(uid);
+        const mine = members.find((m) => m.deviceHash === device.id);
+        if (!mine) { chats.push({ uid, exists: false }); continue; }
+        const [light, hiddenIds] = await Promise.all([
+          db.listRoomMessagesLight(uid),
+          db.roomHiddenIds(uid, device.id),
+        ]);
+        const hiddenSet = new Set(hiddenIds);
+        const mySeenMessageId = memberSeenId(
+          { slot: mine.side, seenMessageId: mine.seenMessageId }, room);
+        const mySeenTs = await seenTsOf(mySeenMessageId, light);
+        const visible = light.filter((m) =>
+          !isDeleted(m) && !hiddenSet.has(m.id) &&
+          !blockedHashes.has(m.fromDevice));
+        const last = visible[visible.length - 1] || null;
+        let lastFromNickname = null;
+        if (last) {
+          if (last.fromDevice === device.id) {
+            lastFromNickname = device.nickname;
+          } else {
+            const sender = await db.getDevice(last.fromDevice);
+            lastFromNickname = sender ? sender.nickname : 'Partner';
+          }
+        }
+        chats.push({
+          uid, exists: true, name: room.name || null,
+          memberCount: members.length,
+          unreadCount: countUnread(
+            light, device.id, mySeenTs, hiddenSet, blockedHashes),
+          lastTs: last ? last.ts : null,
+          lastSnippet: last ? snippetOf(last) : null,
+          lastFromNickname, mySeenMessageId,
+        });
+      }
+      done({ ok: true, chats });
     }));
 
     /* ---- block / report ----
@@ -1253,7 +2033,17 @@ function createServer(options = {}) {
       const reason = ['abuse', 'sexual', 'spam', 'scam', 'underage', 'other']
         .includes(payload.reason) ? payload.reason : 'other';
       let excerpt = [];
-      if (ch.type === 'room') {
+      let reportedMessageId = null;
+      const flagged = payload.messageId
+        ? await findChannelMessage(ch, payload.messageId) : null;
+      if (flagged) {
+        reportedMessageId = flagged.id;
+        excerpt = [{
+          from: flagged.fromDevice,
+          nickname: flagged.fromNickname || 'Partner',
+          text: snippetOf(flagged), ts: flagged.ts,
+        }];
+      } else if (ch.type === 'room') {
         const history = await db.listRoomMessages(ch.uid, 10);
         excerpt = [];
         for (const m of history) {
@@ -1271,6 +2061,7 @@ function createServer(options = {}) {
         id: crypto.randomUUID(), ts: Date.now(), reason,
         note: String(payload.note || '').slice(0, 500),
         mode: ch.type, ...(ch.type === 'room' ? { uid: ch.uid } : {}),
+        ...(reportedMessageId ? { reportedMessageId } : {}),
         reporterId: device.id, reporterNickname: device.nickname,
         reportedId: peer.device.id, reportedNickname: peer.nickname,
         excerpt, status: 'open',

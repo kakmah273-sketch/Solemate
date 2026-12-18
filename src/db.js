@@ -120,7 +120,9 @@ const SCHEMA = (blobType, intType) => [
      consent_a INTEGER NOT NULL DEFAULT 0,
      consent_b INTEGER NOT NULL DEFAULT 0,
      seen_a TEXT,
-     seen_b TEXT
+     seen_b TEXT,
+     name TEXT,
+     pinned_message_id TEXT
    )`,
   `CREATE TABLE IF NOT EXISTS room_members (
      room_uid TEXT NOT NULL,
@@ -153,6 +155,26 @@ const SCHEMA = (blobType, intType) => [
      emoji TEXT NOT NULL,
      PRIMARY KEY (message_id, side)
    )`,
+  `CREATE TABLE IF NOT EXISTS room_receipts (
+     message_id TEXT NOT NULL,
+     slot TEXT NOT NULL,
+     device_hash TEXT NOT NULL,
+     delivered_at ${intType},
+     read_at ${intType},
+     PRIMARY KEY (message_id, slot)
+   )`,
+  `CREATE TABLE IF NOT EXISTS room_stars (
+     message_id TEXT NOT NULL,
+     device_hash TEXT NOT NULL,
+     PRIMARY KEY (message_id, device_hash)
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_room_stars_device ON room_stars (device_hash)`,
+  `CREATE TABLE IF NOT EXISTS room_hidden (
+     message_id TEXT NOT NULL,
+     device_hash TEXT NOT NULL,
+     PRIMARY KEY (message_id, device_hash)
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_room_hidden_device ON room_hidden (device_hash)`,
 ];
 
 function num(v) { return v === null || v === undefined ? v : Number(v); }
@@ -203,6 +225,10 @@ class Db {
       // Structured message payloads: sticker/gif
       // details and view-once state (JSON).
       ['room_messages', 'meta TEXT'],
+      // Shared chat name + pinned message (receipts/stars/hidden
+      // tables are created by SCHEMA above on existing databases).
+      ['rooms', 'name TEXT'],
+      ['rooms', 'pinned_message_id TEXT'],
     ]) {
       try {
         if (this.kind === 'postgres') {
@@ -559,7 +585,15 @@ class Db {
       uid: r.uid, createdAt: num(r.created_at), lastTs: num(r.last_ts),
       consentA: Boolean(r.consent_a), consentB: Boolean(r.consent_b),
       seenA: r.seen_a || null, seenB: r.seen_b || null,
+      name: r.name || null, pinnedMessageId: r.pinned_message_id || null,
     };
+  }
+  async setRoomName(uid, name) {
+    await this.q('UPDATE rooms SET name = ? WHERE uid = ?', [name || null, uid]);
+  }
+  async setRoomPinned(uid, messageId) {
+    await this.q('UPDATE rooms SET pinned_message_id = ? WHERE uid = ?',
+      [messageId || null, uid]);
   }
   async roomMembers(uid) {
     const rows = await this.q(
@@ -595,7 +629,9 @@ class Db {
         withNames.push({ side: m.side, nickname: d ? d.nickname : 'Unknown', joinedAt: m.joinedAt });
       }
       out.push({
-        uid: r.uid, createdAt: num(r.created_at), lastTs: num(r.last_ts),
+        uid: r.uid, name: r.name || null,
+        pinnedMessageId: r.pinned_message_id || null,
+        createdAt: num(r.created_at), lastTs: num(r.last_ts),
         memberCount: num(r.members), maxMembers: 20, messageCount: num(r.messages),
         members: withNames,
       });
@@ -659,6 +695,137 @@ class Db {
       meta: r.meta ? JSON.parse(r.meta) : null,
       ts: num(r.ts),
     };
+  }
+
+  /* Light rows (no media blob) for unread counts / summaries. */
+  async listRoomMessagesLight(uid, limit = 10000) {
+    const rows = await this.q(
+      `SELECT id, room_uid, from_side, from_device, kind, text, mime,
+              duration, reply_to, meta, ts
+       FROM room_messages WHERE room_uid = ? ORDER BY ts DESC
+       LIMIT ${Number(limit) || 10000}`, [uid]);
+    return rows.reverse().map((r) => this.mapRoomMessage(r));
+  }
+  async getRoomMessageLight(id) {
+    const r = await this.one(
+      `SELECT id, room_uid, from_side, from_device, kind, text, mime,
+              duration, reply_to, meta, ts
+       FROM room_messages WHERE id = ?`, [id]);
+    return r ? this.mapRoomMessage(r) : null;
+  }
+  async updateRoomMessageMeta(id, meta) {
+    await this.q('UPDATE room_messages SET meta = ? WHERE id = ?',
+      [meta ? JSON.stringify(meta) : null, id]);
+  }
+  async updateRoomMessageText(id, text, meta) {
+    await this.q('UPDATE room_messages SET text = ?, meta = ? WHERE id = ?',
+      [text, meta ? JSON.stringify(meta) : null, id]);
+  }
+  async updateRoomMessageMedia(id, media, mime, duration, meta) {
+    await this.q(
+      'UPDATE room_messages SET media = ?, mime = ?, duration = ?, meta = ? WHERE id = ?',
+      [media || null, mime || null, duration || null,
+       meta ? JSON.stringify(meta) : null, id]);
+  }
+  /* Delete-for-everyone: content gone, placeholder meta remains. */
+  async deleteRoomMessageContent(id, meta) {
+    await this.q(
+      `UPDATE room_messages
+       SET text = NULL, media = NULL, mime = NULL, duration = NULL, meta = ?
+       WHERE id = ?`,
+      [meta ? JSON.stringify(meta) : null, id]);
+  }
+
+  /* ---------------- receipts / stars / hidden ---------------- */
+  mapReceipt(r) {
+    return {
+      messageId: r.message_id, slot: r.slot, deviceHash: r.device_hash,
+      deliveredAt: num(r.delivered_at), readAt: num(r.read_at),
+    };
+  }
+  /* Earliest delivered/read time wins; returns the stored receipt
+     plus whether this call newly set each timestamp. */
+  async upsertRoomReceipt(messageId, slot, deviceHash, { deliveredAt = null, readAt = null } = {}) {
+    const existing = await this.one(
+      'SELECT * FROM room_receipts WHERE message_id = ? AND slot = ?',
+      [messageId, slot]);
+    if (!existing) {
+      await this.q(
+        `INSERT INTO room_receipts (message_id, slot, device_hash, delivered_at, read_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [messageId, slot, deviceHash, deliveredAt, readAt]);
+      return {
+        messageId, slot, deviceHash, deliveredAt, readAt,
+        deliveredNew: Boolean(deliveredAt), readNew: Boolean(readAt),
+      };
+    }
+    const nextDelivered = num(existing.delivered_at) || deliveredAt;
+    const nextRead = num(existing.read_at) || readAt;
+    await this.q(
+      `UPDATE room_receipts SET device_hash = ?, delivered_at = ?, read_at = ?
+       WHERE message_id = ? AND slot = ?`,
+      [deviceHash, nextDelivered, nextRead, messageId, slot]);
+    return {
+      messageId, slot, deviceHash,
+      deliveredAt: nextDelivered, readAt: nextRead,
+      deliveredNew: !existing.delivered_at && Boolean(deliveredAt),
+      readNew: !existing.read_at && Boolean(readAt),
+    };
+  }
+  async roomReceipts(uid) {
+    const rows = await this.q(
+      `SELECT r.* FROM room_receipts r
+       JOIN room_messages m ON m.id = r.message_id WHERE m.room_uid = ?`, [uid]);
+    return rows.map((r) => this.mapReceipt(r));
+  }
+  async roomReceiptsForMessage(messageId) {
+    const rows = await this.q(
+      'SELECT * FROM room_receipts WHERE message_id = ?', [messageId]);
+    return rows.map((r) => this.mapReceipt(r));
+  }
+  async toggleRoomStar(messageId, deviceHash) {
+    const existing = await this.one(
+      'SELECT message_id FROM room_stars WHERE message_id = ? AND device_hash = ?',
+      [messageId, deviceHash]);
+    if (existing) {
+      await this.q(
+        'DELETE FROM room_stars WHERE message_id = ? AND device_hash = ?',
+        [messageId, deviceHash]);
+      return false;
+    }
+    await this.q(
+      'INSERT INTO room_stars (message_id, device_hash) VALUES (?, ?)',
+      [messageId, deviceHash]);
+    return true;
+  }
+  async roomStarredIds(uid, deviceHash) {
+    const rows = await this.q(
+      `SELECT s.message_id FROM room_stars s
+       JOIN room_messages m ON m.id = s.message_id
+       WHERE m.room_uid = ? AND s.device_hash = ? ORDER BY m.ts ASC`,
+      [uid, deviceHash]);
+    return rows.map((r) => r.message_id);
+  }
+  async roomStarredMessages(uid, deviceHash) {
+    const rows = await this.q(
+      `SELECT m.* FROM room_stars s
+       JOIN room_messages m ON m.id = s.message_id
+       WHERE m.room_uid = ? AND s.device_hash = ? ORDER BY m.ts ASC`,
+      [uid, deviceHash]);
+    return rows.map((r) => this.mapRoomMessage(r));
+  }
+  async hideRoomMessage(messageId, deviceHash) {
+    await this.q(
+      `INSERT INTO room_hidden (message_id, device_hash) VALUES (?, ?)
+       ON CONFLICT (message_id, device_hash) DO NOTHING`,
+      [messageId, deviceHash]);
+  }
+  async roomHiddenIds(uid, deviceHash) {
+    const rows = await this.q(
+      `SELECT h.message_id FROM room_hidden h
+       JOIN room_messages m ON m.id = h.message_id
+       WHERE m.room_uid = ? AND h.device_hash = ?`, [uid, deviceHash]);
+    return rows.map((r) => r.message_id);
   }
 
   async setRoomReaction(messageId, side, emoji) {
