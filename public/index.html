@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=12" />
+  <link rel="stylesheet" href="/styles.css?v=13" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -113,6 +113,47 @@
     <!-- Chat (live partner or UID room) -->
     <section id="screen-chat" class="screen hidden">
       <div class="chat-shell">
+        <div class="chat-scene" aria-hidden="true">
+<svg viewBox="0 0 400 700" preserveAspectRatio="xMidYMax slice" focusable="false">
+<defs>
+<radialGradient id="moonGlow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fef9c3" stop-opacity=".55"/><stop offset="45%" stop-color="#fde68a" stop-opacity=".16"/><stop offset="100%" stop-color="#fde68a" stop-opacity="0"/></radialGradient>
+<radialGradient id="puddleGlow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#29b6e8" stop-opacity=".30"/><stop offset="60%" stop-color="#8b5cf6" stop-opacity=".14"/><stop offset="100%" stop-color="#ec4899" stop-opacity="0"/></radialGradient>
+<linearGradient id="canopy" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#123a5e"/><stop offset="45%" stop-color="#155e86"/><stop offset="78%" stop-color="#3b2a6e"/><stop offset="100%" stop-color="#5b2150"/></linearGradient>
+</defs>
+<circle cx="322" cy="92" r="74" fill="url(#moonGlow)"/>
+<circle cx="322" cy="92" r="27" fill="#fef3c7" opacity=".9"/>
+<circle cx="313" cy="84" r="5" fill="#fde68a" opacity=".55"/><circle cx="331" cy="101" r="3.6" fill="#fde68a" opacity=".45"/>
+<circle class="scene-star" cx="354" cy="40" r="1" style="animation-delay:2.0s"/><circle class="scene-star" cx="209" cy="195" r="1.5" style="animation-delay:2.3s"/><circle class="scene-star" cx="312" cy="151" r="1" style="animation-delay:1.0s"/><circle class="scene-star" cx="175" cy="155" r="1" style="animation-delay:3.1s"/><circle class="scene-star" cx="167" cy="29" r="1.2" style="animation-delay:3.5s"/><circle class="scene-star" cx="111" cy="76" r="1.8" style="animation-delay:1.6s"/><circle class="scene-star" cx="383" cy="55" r="1" style="animation-delay:1.7s"/><circle class="scene-star" cx="58" cy="234" r="1.8" style="animation-delay:1.8s"/><circle class="scene-star" cx="161" cy="275" r="1.2" style="animation-delay:3.2s"/><circle class="scene-star" cx="216" cy="137" r="1" style="animation-delay:3.2s"/><circle class="scene-star" cx="207" cy="116" r="1.2" style="animation-delay:0.5s"/><circle class="scene-star" cx="260" cy="71" r="1.8" style="animation-delay:0.0s"/><circle class="scene-star" cx="240" cy="263" r="1" style="animation-delay:2.1s"/><circle class="scene-star" cx="264" cy="270" r="1.5" style="animation-delay:1.7s"/><circle class="scene-star" cx="285" cy="111" r="1" style="animation-delay:1.0s"/><circle class="scene-star" cx="21" cy="256" r="1.8" style="animation-delay:1.8s"/><circle class="scene-star" cx="354" cy="152" r="1.2" style="animation-delay:1.9s"/><circle class="scene-star" cx="238" cy="224" r="1.5" style="animation-delay:2.9s"/><circle class="scene-star" cx="244" cy="242" r="1.5" style="animation-delay:1.2s"/><circle class="scene-star" cx="31" cy="57" r="1.2" style="animation-delay:1.2s"/><circle class="scene-star" cx="223" cy="69" r="1.8" style="animation-delay:0.3s"/><circle class="scene-star" cx="266" cy="249" r="1" style="animation-delay:0.7s"/><circle class="scene-star" cx="340" cy="158" r="1" style="animation-delay:0.3s"/><circle class="scene-star" cx="95" cy="238" r="1.5" style="animation-delay:3.5s"/><circle class="scene-star" cx="65" cy="121" r="1.8" style="animation-delay:3.5s"/><circle class="scene-star" cx="358" cy="52" r="1.8" style="animation-delay:2.6s"/><circle class="scene-star" cx="332" cy="96" r="1" style="animation-delay:3.5s"/><circle class="scene-star" cx="325" cy="166" r="1" style="animation-delay:2.3s"/><circle class="scene-star" cx="309" cy="200" r="1.5" style="animation-delay:0.8s"/><circle class="scene-star" cx="268" cy="180" r="1" style="animation-delay:0.1s"/><circle class="scene-star" cx="151" cy="125" r="1" style="animation-delay:0.8s"/><circle class="scene-star" cx="276" cy="256" r="1.2" style="animation-delay:4.0s"/><circle class="scene-star" cx="270" cy="151" r="1.5" style="animation-delay:2.6s"/><circle class="scene-star" cx="356" cy="288" r="1.5" style="animation-delay:2.6s"/>
+<g class="scene-rain-layer"><line class="scene-rain" x1="295" y1="-51" x2="290" y2="-35" style="animation-duration:1.76s;animation-delay:1.87s"/><line class="scene-rain" x1="118" y1="-121" x2="113" y2="-105" style="animation-duration:1.13s;animation-delay:1.71s"/><line class="scene-rain" x1="63" y1="-29" x2="58" y2="-13" style="animation-duration:1.57s;animation-delay:0.20s"/><line class="scene-rain" x1="371" y1="-41" x2="366" y2="-25" style="animation-duration:1.66s;animation-delay:1.37s"/><line class="scene-rain" x1="172" y1="-66" x2="167" y2="-50" style="animation-duration:1.25s;animation-delay:1.72s"/><line class="scene-rain" x1="173" y1="-136" x2="168" y2="-120" style="animation-duration:1.61s;animation-delay:1.32s"/><line class="scene-rain" x1="234" y1="-55" x2="229" y2="-39" style="animation-duration:1.59s;animation-delay:1.74s"/><line class="scene-rain" x1="51" y1="-79" x2="46" y2="-63" style="animation-duration:1.45s;animation-delay:0.92s"/><line class="scene-rain" x1="378" y1="-67" x2="373" y2="-51" style="animation-duration:1.14s;animation-delay:0.52s"/><line class="scene-rain" x1="49" y1="-103" x2="44" y2="-87" style="animation-duration:1.41s;animation-delay:1.95s"/><line class="scene-rain" x1="88" y1="-40" x2="83" y2="-24" style="animation-duration:1.63s;animation-delay:1.11s"/><line class="scene-rain" x1="367" y1="-29" x2="362" y2="-13" style="animation-duration:1.17s;animation-delay:0.07s"/><line class="scene-rain" x1="227" y1="-149" x2="222" y2="-133" style="animation-duration:1.67s;animation-delay:0.28s"/><line class="scene-rain" x1="170" y1="-98" x2="165" y2="-82" style="animation-duration:1.53s;animation-delay:1.09s"/><line class="scene-rain" x1="21" y1="-90" x2="16" y2="-74" style="animation-duration:1.25s;animation-delay:0.50s"/><line class="scene-rain" x1="66" y1="-10" x2="61" y2="6" style="animation-duration:1.78s;animation-delay:0.26s"/><line class="scene-rain" x1="359" y1="-45" x2="354" y2="-29" style="animation-duration:1.35s;animation-delay:0.81s"/><line class="scene-rain" x1="119" y1="-70" x2="114" y2="-54" style="animation-duration:1.69s;animation-delay:0.21s"/><line class="scene-rain" x1="127" y1="-94" x2="122" y2="-78" style="animation-duration:1.21s;animation-delay:0.92s"/><line class="scene-rain" x1="290" y1="-104" x2="285" y2="-88" style="animation-duration:1.54s;animation-delay:1.78s"/><line class="scene-rain" x1="34" y1="-11" x2="29" y2="5" style="animation-duration:1.78s;animation-delay:0.88s"/><line class="scene-rain" x1="101" y1="-144" x2="96" y2="-128" style="animation-duration:1.49s;animation-delay:0.77s"/><line class="scene-rain" x1="147" y1="-35" x2="142" y2="-19" style="animation-duration:1.38s;animation-delay:1.93s"/><line class="scene-rain" x1="29" y1="-26" x2="24" y2="-10" style="animation-duration:1.44s;animation-delay:1.15s"/><line class="scene-rain" x1="342" y1="-81" x2="337" y2="-65" style="animation-duration:1.55s;animation-delay:0.21s"/><line class="scene-rain" x1="208" y1="-54" x2="203" y2="-38" style="animation-duration:1.61s;animation-delay:1.38s"/><line class="scene-rain" x1="121" y1="-121" x2="116" y2="-105" style="animation-duration:1.47s;animation-delay:1.43s"/><line class="scene-rain" x1="248" y1="-138" x2="243" y2="-122" style="animation-duration:1.32s;animation-delay:0.80s"/></g>
+<ellipse cx="200" cy="648" rx="178" ry="34" fill="url(#puddleGlow)"/>
+<ellipse class="scene-ripple" cx="128" cy="646" rx="16" ry="4"/>
+<ellipse class="scene-ripple" cx="272" cy="654" rx="20" ry="5" style="animation-delay:1.4s"/>
+<ellipse class="scene-ripple" cx="200" cy="664" rx="13" ry="3.4" style="animation-delay:2.5s"/>
+<path d="M0 700 L0 656 Q110 628 200 640 Q300 628 400 652 L400 700 Z" fill="#040916" opacity=".82"/>
+<g class="scene-couple">
+<g class="scene-umbrella">
+<path d="M74 402 Q200 286 326 402 Q296 386 268 402 Q240 386 214 402 Q200 388 186 402 Q160 386 132 402 Q104 386 74 402 Z" fill="url(#canopy)" stroke="rgba(125,211,245,.5)" stroke-width="1.6"/>
+<path d="M200 338 Q150 360 104 398 M200 338 Q200 372 200 400 M200 338 Q252 360 298 398" fill="none" stroke="rgba(233,239,248,.18)" stroke-width="1.4"/>
+<line x1="200" y1="322" x2="200" y2="336" stroke="#a5d8f5" stroke-width="3" stroke-linecap="round"/>
+<path d="M200 400 L200 520 Q200 536 188 536 Q178 536 178 526" fill="none" stroke="#cbd5e1" stroke-width="3.4" stroke-linecap="round"/>
+</g>
+<g class="scene-figures" fill="#060d1e" stroke="rgba(125,211,245,.38)" stroke-width="1.3">
+<circle cx="176" cy="446" r="17"/>
+<path d="M158 466 Q176 456 192 466 L198 548 L190 548 L186 636 L172 636 L166 556 L156 636 L142 636 L150 546 Z"/>
+<path d="M188 478 Q202 496 201 516" fill="none" stroke="#060d1e" stroke-width="11" stroke-linecap="round"/>
+<circle cx="224" cy="452" r="15.5"/>
+<path d="M208 472 Q224 463 240 472 L252 556 Q224 568 198 556 Z"/>
+<path d="M214 556 L210 636 L224 636 L228 566 L236 636 L250 636 L240 554 Z"/>
+<path d="M212 484 Q202 500 200 518" fill="none" stroke="#060d1e" stroke-width="10" stroke-linecap="round"/>
+</g>
+</g>
+<g fill="#f9a8d4">
+<path class="scene-heart" d="M200 428c-7-5-11-8.6-11-13 0-3 2.3-5.3 5.3-5.3 2.3 0 4.4 1.4 5.7 3.3 1.3-1.9 3.4-3.3 5.7-3.3 3 0 5.3 2.3 5.3 5.3 0 4.4-4 8-11 13Z"/>
+<path class="scene-heart small" d="M158 452c-4.6-3.3-7.2-5.7-7.2-8.6 0-2 1.5-3.5 3.5-3.5 1.5 0 2.9.9 3.7 2.1.8-1.2 2.2-2.1 3.7-2.1 2 0 3.5 1.5 3.5 3.5 0 2.9-2.6 5.3-7.2 8.6Z" style="animation-delay:3.2s"/>
+<path class="scene-heart small" d="M246 446c-4.6-3.3-7.2-5.7-7.2-8.6 0-2 1.5-3.5 3.5-3.5 1.5 0 2.9.9 3.7 2.1.8-1.2 2.2-2.1 3.7-2.1 2 0 3.5 1.5 3.5 3.5 0 2.9-2.6 5.3-7.2 8.6Z" style="animation-delay:6.1s"/>
+</g>
+</svg>
+</div>
         <div class="chat-head">
           <div class="peer">
             <button class="plain-btn small back-btn" id="backBtn" type="button" aria-label="Back to home">
@@ -321,6 +362,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=12"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>

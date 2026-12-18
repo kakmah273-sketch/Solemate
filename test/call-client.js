@@ -33,8 +33,8 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=12') && html.includes('styles.css?v=12'),
-  'cache version bumped to v12');
+assert(html.includes('app.js?v=13') && html.includes('styles.css?v=13'),
+  'cache version bumped to v13');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -77,5 +77,16 @@ assert(app.includes('openMsgMenu(id, bubble)') && app.includes('REACTION_EMOJIS'
   'reactions still available via tap/long-press message menu');
 assert(app.includes('reaction-badge') && css.includes('.reaction-badge'),
   'actual reactions still show as small badge on bubble corner');
+assert(css.includes('auroraDrift') && css.includes('rgba(139,92,246') && css.includes('rgba(236,72,153'),
+  'colourful aurora backdrop (cyan/violet/pink glows) present');
+assert(html.includes('chat-scene') && html.includes('scene-umbrella') && html.includes('scene-figures'),
+  'animated scene: two people under one umbrella behind chat');
+assert(css.includes('rainFall') && css.includes('scene-rain') && css.includes('heartFloat') && css.includes('starTwinkle'),
+  'scene animates: rain falling, hearts floating, stars twinkling');
+assert(css.includes('.chat-scene{position:absolute') && css.includes('pointer-events:none'),
+  'scene sits dimmed behind messages, never blocks taps');
+assert(css.includes('prefers-reduced-motion'), 'backdrop drift respects reduced motion');
+assert(css.includes('.msg.system,.time-divider') && css.includes('rgba(5,10,24,.55)'),
+  'system/time labels on dark pill, readable over backdrop');
 console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');
