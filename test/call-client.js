@@ -33,11 +33,11 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=21') && html.includes('styles.css?v=21'),
-  'cache version bumped to v21');
+assert(html.includes('app.js?v=25') && html.includes('styles.css?v=25'),
+  'cache version bumped to v25');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v21') && sw.includes('app.js?v=21') && sw.includes('styles.css?v=21'),
-  'service worker cache v21 everywhere');
+assert(sw.includes('soulmate-v25') && sw.includes('app.js?v=25') && sw.includes('styles.css?v=25'),
+  'service worker cache v25 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
 assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
@@ -114,8 +114,8 @@ assert.strictEqual(formatMessageHtml('<script>alert(1)</script> *x*'),
   'formatting cannot inject HTML');
 assert(!app.includes('mymemory') && !html.includes('msgMenuTranslate'),
   'translation removed (not in owner final list)');
-assert(!html.includes('viewOnceToggle') && !app.includes('view_once'),
-  'view-once removed (not in owner final list)');
+assert(html.includes('imageViewOnceToggle') && app.includes('view_once_open'),
+  'view once added (owner v24 privacy list supersedes earlier exclusion)');
 assert(html.includes('id="attachVideoBtn"') && html.includes('id="videoPanel"') &&
   html.includes('max 60s') && html.includes('max 8 MB'),
   'attachment sheet has Video Message, caps stated in UI');
@@ -273,7 +273,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=20"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=25"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -286,3 +286,99 @@ console.log('call-client checks passed');
 /* ---- v21: composer scrollbar hidden ---- */
 assert(css.includes('.composer textarea::-webkit-scrollbar') && css.includes('scrollbar-width:none'),
   'message box shows no up/down scrollbar arrows beside Send');
+/* ---- v22: compact admin history ---- */
+assert(adminHtml.includes('.history-thread{') && adminHtml.includes('width:fit-content;max-width:78%'),
+  'admin history uses small fit-content chat bubbles');
+assert(adminJs.includes('historyHtml') && adminJs.includes('senderSides') && adminJs.includes('history-del'),
+  'admin history alternates senders with a small delete button');
+assert(!adminHtml.includes('.history-msg{display:flex;gap:12px'),
+  'no big full-width history boxes in admin');
+assert(serverJs.includes('admin\\.html|admin\\.js'),
+  'admin shell served no-cache so fixes appear on reopen');
+/* ---- v23: phone back + compact settings ---- */
+assert(app.includes('handlePhoneBack') && app.includes('closeTopLayer') &&
+  app.includes("window.addEventListener('popstate'"),
+  'phone back closes top layer and returns to chat');
+assert(app.includes("'settingsModal'") && app.includes('ensureBackGuard'),
+  'back guard covers chat settings and other functions');
+assert(html.includes('id="settingsBackBtn"') && app.includes('settingsBackBtn'),
+  'chat settings has a visible back button');
+assert(css.includes('.settings-modal{width:min(380px') &&
+  css.includes('.chip{min-height:34px'),
+  'chat settings minimized with clear compact font');
+/* ---- v24: privacy ---- */
+assert(html.includes('🔒 Private chat') && html.includes('Privacy · 🔒 Private chat'),
+  'visible honest Private chat label in header and settings');
+assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
+  'no fake end-to-end encryption claim anywhere');
+assert(html.includes('id="readReceiptsToggleBtn"') &&
+  html.includes('id="onlineStatusToggleBtn"') &&
+  html.includes('id="lastSeenToggleBtn"') &&
+  html.includes('id="disappearingChips"'),
+  'privacy toggles and disappearing timer in compact settings');
+assert(html.includes('id="privacyBlockBtn"') && html.includes('id="privacyReportBtn"') &&
+  app.includes('privacyBlockBtn') && app.includes('privacyReportBtn'),
+  'block/report contact buttons in privacy section');
+assert(html.includes('id="imageViewOnceToggle"') &&
+  html.includes('id="videoViewOnceToggle"') &&
+  app.includes('view_once_open') && app.includes('addViewOnceMessage'),
+  'view once toggle for photo and video previews');
+assert(app.includes('view-once-hidden') &&
+  app.includes('Screenshots cannot be fully blocked on the web'),
+  'view-once screenshot deterrent with honest wording');
+assert(html.includes('id="fingerprintToggleBtn"') &&
+  html.includes('id="fingerprintUnlockBtn"') &&
+  app.includes('navigator.credentials.create') &&
+  app.includes('navigator.credentials.get') &&
+  app.includes('isUserVerifyingPlatformAuthenticatorAvailable'),
+  'fingerprint lock via WebAuthn with PIN fallback');
+assert(app.includes('Fingerprint unlock is not available in this') &&
+  app.includes('on this device only. Your PIN still works'),
+  'fingerprint unsupported note and local-only wording');
+assert(app.includes("socket.emit('privacy_settings'") &&
+  app.includes('disappearingPayload') && app.includes('expiresAt'),
+  'privacy settings sent to server; disappearing payload wired');
+assert(serverJs.includes('privacy_read_receipts') ||
+  fs.readFileSync(path.join(__dirname, '..', 'src', 'db.js'), 'utf8')
+    .includes('privacy_read_receipts'),
+  'privacy persisted on server device record');
+
+/* ---- v25: whole website under admin control ---- */
+assert(adminHtml.includes('data-feature="viewOnceEnabled"') &&
+  adminHtml.includes('data-feature="imagesEnabled"') &&
+  adminHtml.includes('data-feature="disappearingEnabled"') &&
+  adminHtml.includes('data-feature="chatLockEnabled"') &&
+  adminHtml.includes('data-feature="fingerprintEnabled"') &&
+  adminHtml.includes('data-feature="privacyControlsEnabled"') &&
+  adminHtml.includes('data-feature="typingEnabled"'),
+  'admin Site Controls has feature toggles');
+assert(adminHtml.includes('data-content="siteName"') &&
+  adminHtml.includes('data-content="heroTagline"') &&
+  adminHtml.includes('data-content="liveTitle"') &&
+  adminHtml.includes('data-content="uidTitle"') &&
+  adminHtml.includes('data-content="privateChatLabel"'),
+  'admin Site Controls has editable site content');
+assert(adminHtml.includes('id="ovViewOnce"') &&
+  adminHtml.includes('id="ovDisappearing"') &&
+  adminHtml.includes('id="ovPrivacyOff"'),
+  'admin Overview shows view-once/disappearing/privacy counts');
+assert(adminJs.includes("querySelectorAll('[data-feature]')") &&
+  adminJs.includes("querySelectorAll('[data-content]')") &&
+  adminJs.includes('features, content'),
+  'admin saves feature toggles + content');
+assert(app.includes('FEATURE_DEFAULTS') && app.includes('featureOn(') &&
+  app.includes("querySelectorAll('[data-feature]')") &&
+  app.includes('featureOffToast'),
+  'client hides admin-disabled features and toasts feature-off');
+assert(html.includes('id="heroTitle"') && html.includes('id="liveTitle"') &&
+  html.includes('id="uidTitle"') && html.includes('id="privateChatLabel"') &&
+  app.includes("setText('heroTitle'") &&
+  app.includes("setText('privateChatLabel'") === false &&
+  app.includes('priv.textContent'),
+  'editable content applied via textContent');
+assert(serverJs.includes('FEATURE_KEYS') &&
+  serverJs.includes('feature_disabled') &&
+  serverJs.includes('CONTENT_DEFAULTS'),
+  'server feature gates + content defaults');
+assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
+  'still no fake end-to-end encryption claim anywhere (v25)');

@@ -27,7 +27,11 @@ const SCHEMA = (blobType, intType) => [
      ban_report_id TEXT,
      ban_ts ${intType},
      unban_notice INTEGER NOT NULL DEFAULT 0,
-     strike_count INTEGER NOT NULL DEFAULT 0
+     strike_count INTEGER NOT NULL DEFAULT 0,
+     privacy_read_receipts INTEGER NOT NULL DEFAULT 1,
+     privacy_online_status INTEGER NOT NULL DEFAULT 1,
+     privacy_last_seen INTEGER NOT NULL DEFAULT 1,
+     last_seen_at ${intType}
    )`,
   `CREATE TABLE IF NOT EXISTS sessions (
      token_hash TEXT PRIMARY KEY,
@@ -111,7 +115,11 @@ const SCHEMA = (blobType, intType) => [
      ban_report_id TEXT,
      ban_ts ${intType},
      unban_notice INTEGER NOT NULL DEFAULT 0,
-     strike_count INTEGER NOT NULL DEFAULT 0
+     strike_count INTEGER NOT NULL DEFAULT 0,
+     privacy_read_receipts INTEGER NOT NULL DEFAULT 1,
+     privacy_online_status INTEGER NOT NULL DEFAULT 1,
+     privacy_last_seen INTEGER NOT NULL DEFAULT 1,
+     last_seen_at ${intType}
    )`,
   `CREATE TABLE IF NOT EXISTS rooms (
      uid TEXT PRIMARY KEY,
@@ -241,6 +249,11 @@ class Db {
       // tables are created by SCHEMA above on existing databases).
       ['rooms', 'name TEXT'],
       ['rooms', 'pinned_message_id TEXT'],
+      // v24 privacy controls + last seen (additive).
+      ['devices', 'privacy_read_receipts INTEGER NOT NULL DEFAULT 1'],
+      ['devices', 'privacy_online_status INTEGER NOT NULL DEFAULT 1'],
+      ['devices', 'privacy_last_seen INTEGER NOT NULL DEFAULT 1'],
+      ['devices', 'last_seen_at BIGINT'],
     ]) {
       try {
         if (this.kind === 'postgres') {
@@ -535,7 +548,32 @@ class Db {
       ban_reason: d.ban_reason, ban_report_id: d.ban_report_id,
       ban_ts: num(d.ban_ts), unban_notice: Boolean(d.unban_notice),
       strike_count: num(d.strike_count) || 0,
+      privacy: {
+        readReceipts: d.privacy_read_receipts === null ||
+          d.privacy_read_receipts === undefined
+          ? true : Boolean(d.privacy_read_receipts),
+        onlineStatus: d.privacy_online_status === null ||
+          d.privacy_online_status === undefined
+          ? true : Boolean(d.privacy_online_status),
+        lastSeen: d.privacy_last_seen === null ||
+          d.privacy_last_seen === undefined
+          ? true : Boolean(d.privacy_last_seen),
+      },
+      lastSeenAt: num(d.last_seen_at) || null,
     };
+  }
+  async setDevicePrivacy(deviceHash, privacy) {
+    await this.q(
+      `UPDATE devices SET privacy_read_receipts = ?,
+         privacy_online_status = ?, privacy_last_seen = ?
+       WHERE device_hash = ?`,
+      [privacy.readReceipts ? 1 : 0, privacy.onlineStatus ? 1 : 0,
+       privacy.lastSeen ? 1 : 0, deviceHash]);
+    return this.getDevice(deviceHash);
+  }
+  async touchDeviceLastSeen(deviceHash, ts = Date.now()) {
+    await this.q('UPDATE devices SET last_seen_at = ? WHERE device_hash = ?',
+      [ts, deviceHash]);
   }
   async countDevices() {
     const r = await this.one('SELECT COUNT(*) AS c FROM devices');
@@ -919,7 +957,34 @@ class Db {
   }
   async adminOverview(dayStart) {
     const one = async (sql, params = []) => num((await this.one(sql, params)).c) || 0;
+    // v25 feature visibility. View-once/disappearing live in message
+    // meta JSON; counts only — admin never gets view-once media or
+    // expired disappearing content.
+    const viewOnceSent = await one(
+      "SELECT COUNT(*) AS c FROM room_messages WHERE meta LIKE '%\"viewOnce\":true%'");
+    const viewOnceOpened = await one(
+      "SELECT COUNT(*) AS c FROM room_messages WHERE meta LIKE '%\"viewOnceOpened\":true%'");
+    let disappearingActive = 0, disappearingExpired = 0;
+    const expRows = await this.q(
+      "SELECT meta FROM room_messages WHERE meta LIKE '%\"expiresAt\":%'");
+    for (const r of expRows) {
+      try {
+        const meta = JSON.parse(r.meta);
+        if (meta && meta.expiresAt) {
+          if (Number(meta.expiresAt) > Date.now()) disappearingActive += 1;
+          else disappearingExpired += 1;
+        }
+      } catch { /* ignore malformed meta */ }
+    }
     return {
+      viewOnceSent, viewOnceOpened,
+      disappearingActive, disappearingExpired,
+      privacyReadReceiptsOff: await one(
+        'SELECT COUNT(*) AS c FROM devices WHERE privacy_read_receipts = 0'),
+      privacyOnlineStatusOff: await one(
+        'SELECT COUNT(*) AS c FROM devices WHERE privacy_online_status = 0'),
+      privacyLastSeenOff: await one(
+        'SELECT COUNT(*) AS c FROM devices WHERE privacy_last_seen = 0'),
       rooms: await one('SELECT COUNT(*) AS c FROM rooms'),
       devices: await one('SELECT COUNT(*) AS c FROM devices'),
       members: await one('SELECT COUNT(*) AS c FROM room_members'),
@@ -945,6 +1010,21 @@ class Db {
         restricted: Boolean(d.restricted), banReason: d.ban_reason,
         strikeCount: num(d.strike_count) || 0, rooms,
         blockCount: num(blocks[0].c) || 0,
+        // v25: privacy toggle state + last seen for admin visibility.
+        // Chat-lock PIN / fingerprint credential are device-local and
+        // are never stored server-side, so they cannot appear here.
+        privacy: {
+          readReceipts: d.privacy_read_receipts === null ||
+            d.privacy_read_receipts === undefined
+            ? true : Boolean(d.privacy_read_receipts),
+          onlineStatus: d.privacy_online_status === null ||
+            d.privacy_online_status === undefined
+            ? true : Boolean(d.privacy_online_status),
+          lastSeen: d.privacy_last_seen === null ||
+            d.privacy_last_seen === undefined
+            ? true : Boolean(d.privacy_last_seen),
+        },
+        lastSeenAt: num(d.last_seen_at) || null,
       });
       if (out.length >= limit) break;
     }

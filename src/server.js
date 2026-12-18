@@ -142,7 +142,7 @@ function createServer(options = {}) {
     setHeaders(res, filePath) {
       // App shell must never be stale on phones: a cached old app.js
       // is exactly how fixed call UI "does not appear" for the owner.
-      if (/(index\.html|app\.js|styles\.css|sw\.js)$/.test(filePath)) {
+      if (/(index\.html|app\.js|styles\.css|sw\.js|admin\.html|admin\.js)$/.test(filePath)) {
         res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       }
     },
@@ -153,6 +153,7 @@ function createServer(options = {}) {
   const waiting = [];            // sockets waiting for a live partner
   const livePairs = new Map();   // channelId -> {sockets, consent, messages, recent}
   const calls = new Map();       // channelId -> {caller, callee, state}
+  const viewOnceOpening = new Set(); // messageIds being consumed
   const buckets = new Map();
 
   function takeToken(key, burst, refillMs) {
@@ -172,10 +173,35 @@ function createServer(options = {}) {
   }
 
   /* ---- site settings (admin-controlled, persisted in DB) ---- */
+  /* v25: whole website under admin control. Feature toggles +
+     editable site content, DB-persisted, pushed live to clients,
+     enforced server-side. Defaults = behaviour before v25. */
+  const FEATURE_KEYS = [
+    'imagesEnabled', 'voiceMessagesEnabled', 'videoMessagesEnabled',
+    'stickersEnabled', 'gifsEnabled', 'reactionsEnabled',
+    'messageEditEnabled', 'disappearingEnabled', 'viewOnceEnabled',
+    'chatLockEnabled', 'fingerprintEnabled', 'privacyControlsEnabled',
+    'typingEnabled',
+  ];
+  const CONTENT_DEFAULTS = {
+    siteName: 'Soulmate',
+    heroTagline: 'Chat live, or with your people by UID.',
+    liveTitle: 'Direct Live Chat',
+    liveLine: 'Connect with someone online now.',
+    uidTitle: 'Search UID',
+    uidLine: 'One UID, your group \u2014 up to 20 people.',
+    privateChatLabel: 'Private chat',
+  };
+  const CONTENT_LIMITS = {
+    siteName: 40, heroTagline: 120, liveTitle: 60, liveLine: 140,
+    uidTitle: 60, uidLine: 140, privateChatLabel: 40,
+  };
   const DEFAULT_SETTINGS = {
     maintenance: false, liveChatEnabled: true, uidEnabled: true,
     callsEnabled: true, groupLimit: MAX_GROUP_MEMBERS,
     announcementEnabled: false, announcementText: '',
+    features: Object.fromEntries(FEATURE_KEYS.map((k) => [k, true])),
+    content: { ...CONTENT_DEFAULTS },
   };
   let siteSettings = { ...DEFAULT_SETTINGS };
   let settingsLoaded = null;
@@ -183,7 +209,12 @@ function createServer(options = {}) {
     if (!settingsLoaded) {
       settingsLoaded = db.ready
         .then(() => db.getSiteSettings())
-        .then((saved) => { siteSettings = { ...DEFAULT_SETTINGS, ...saved }; })
+        .then((saved) => {
+        siteSettings = { ...DEFAULT_SETTINGS, ...saved,
+          features: { ...DEFAULT_SETTINGS.features,
+            ...(saved && saved.features) },
+          content: { ...CONTENT_DEFAULTS, ...(saved && saved.content) } };
+      })
         .catch(() => {});
     }
     return settingsLoaded;
@@ -191,24 +222,33 @@ function createServer(options = {}) {
   ensureSettings();
   const groupLimit = () => Math.min(MAX_GROUP_MEMBERS,
     Math.max(2, Number(siteSettings.groupLimit) || MAX_GROUP_MEMBERS));
+  const featureOn = (key) => !siteSettings.features ||
+    siteSettings.features[key] !== false;
+  const featuresView = () => Object.fromEntries(
+    FEATURE_KEYS.map((k) => [k, featureOn(k)]));
+  const contentView = () => Object.fromEntries(
+    Object.keys(CONTENT_DEFAULTS).map((k) => [k,
+      String((siteSettings.content && siteSettings.content[k]) ||
+        CONTENT_DEFAULTS[k])]));
   const publicSettings = () => ({
     maintenance: Boolean(siteSettings.maintenance),
     liveChatEnabled: Boolean(siteSettings.liveChatEnabled),
     uidEnabled: Boolean(siteSettings.uidEnabled),
     callsEnabled: Boolean(siteSettings.callsEnabled),
     groupLimit: groupLimit(),
+    features: featuresView(),
+    content: contentView(),
     announcement: siteSettings.announcementEnabled && siteSettings.announcementText
       ? String(siteSettings.announcementText) : null,
   });
   const adminSettingsView = () => ({
-    maintenance: Boolean(siteSettings.maintenance),
-    liveChatEnabled: Boolean(siteSettings.liveChatEnabled),
-    uidEnabled: Boolean(siteSettings.uidEnabled),
-    callsEnabled: Boolean(siteSettings.callsEnabled),
-    groupLimit: groupLimit(),
+    ...publicSettings(),
     announcementEnabled: Boolean(siteSettings.announcementEnabled),
     announcementText: String(siteSettings.announcementText || ''),
   });
+  const featureDisabled = (label) => ({ ok: false,
+    error: 'feature_disabled',
+    message: label + ' is turned off by the admin right now.' });
   async function adminLog(action, detail) {
     try { await db.addAdminLog(action, detail); } catch { /* log is best-effort */ }
   }
@@ -566,20 +606,41 @@ function createServer(options = {}) {
     const { uid, room } = found;
     const stored = await db.listRoomMessages(uid, 500);
     const messages = [];
+    // v25 markers/counts (content promises unchanged: expired is
+    // gone, view-once is placeholder-only for admin).
+    let viewOnceCount = 0, viewOnceOpenedCount = 0;
+    let disappearingActiveCount = 0, disappearingExpiredCount = 0;
     for (const m of stored) {
+      if (isViewOnce(m)) {
+        viewOnceCount += 1;
+        if (viewOnceOpened(m)) viewOnceOpenedCount += 1;
+      }
+      if (m.meta && m.meta.expiresAt) {
+        if (isExpired(m)) disappearingExpiredCount += 1;
+        else disappearingActiveCount += 1;
+      }
+    }
+    for (const m of stored) {
+      if (isExpired(m)) continue; // disappearing content is gone
       const sender = m.fromDevice === 'admin' ? null : await db.getDevice(m.fromDevice);
       const deleted = Boolean(m.meta && m.meta.deleted);
+      const viewOnce = isViewOnce(m);
       messages.push({
         id: m.id, kind: m.kind, ts: m.ts, deleted,
+        viewOnce, viewOnceOpened: viewOnceOpened(m),
+        disappearing: Boolean(m.meta && m.meta.expiresAt),
+        expiresAt: (m.meta && m.meta.expiresAt) || null,
         fromNickname: m.fromDevice === 'admin' ? 'Soulmate (announcement)'
           : (sender ? sender.nickname : 'Unknown'),
         fromDevice: m.fromDevice, fromSide: m.fromSide,
-        text: deleted ? null : m.text,
-        caption: m.meta && m.meta.caption ? m.meta.caption : null,
-        mime: m.mime, duration: m.duration,
-        mediaSize: m.media ? m.media.length : 0,
+        // View-once: admin sees a placeholder only, opened or not.
+        text: deleted || viewOnce ? null : m.text,
+        caption: !viewOnce && m.meta && m.meta.caption ? m.meta.caption : null,
+        mime: viewOnce ? null : m.mime,
+        duration: viewOnce ? null : m.duration,
+        mediaSize: !viewOnce && m.media ? m.media.length : 0,
         // Images viewable in admin; other media shown as type+size.
-        ...(m.kind === 'image' && m.media && !deleted
+        ...(m.kind === 'image' && m.media && !deleted && !viewOnce
           ? { data: 'data:' + (m.mime || 'image/jpeg') + ';base64,' + m.media.toString('base64') }
           : {}),
       });
@@ -598,7 +659,9 @@ function createServer(options = {}) {
     res.json({
       room: { uid, name: room.name, createdAt: room.createdAt, lastTs: room.lastTs,
         memberCount: members.length, maxMembers: groupLimit(),
-        messageCount: messages.length },
+        messageCount: messages.length,
+        viewOnceCount, viewOnceOpenedCount,
+        disappearingActiveCount, disappearingExpiredCount },
       members, messages,
     });
   });
@@ -718,6 +781,39 @@ function createServer(options = {}) {
     if ('announcementText' in body) {
       patch.announcementText = String(body.announcementText || '').slice(0, 300).trim();
     }
+    // v25 feature toggles: nested {features:{...}} or flat keys.
+    const featIn = (body.features && typeof body.features === 'object')
+      ? body.features : body;
+    const features = { ...featuresView() };
+    let featuresChanged = false;
+    for (const key of FEATURE_KEYS) {
+      if (key in featIn) {
+        features[key] = Boolean(featIn[key]);
+        featuresChanged = true;
+      }
+    }
+    if (featuresChanged) patch.features = features;
+    // v25 editable content: nested {content:{...}} or flat keys.
+    // Length-capped, empty falls back to the default, and false
+    // encryption claims are rejected so admin content can never
+    // reintroduce a fake security label.
+    const contentIn = (body.content && typeof body.content === 'object')
+      ? body.content : body;
+    const content = { ...contentView() };
+    let contentChanged = false;
+    for (const key of Object.keys(CONTENT_DEFAULTS)) {
+      if (!(key in contentIn)) continue;
+      const value = String(contentIn[key] || '')
+        .slice(0, CONTENT_LIMITS[key]).trim();
+      if (/end[\s-]*to[\s-]*end|e2ee|encrypt/i.test(value)) {
+        return res.status(400).json({ error:
+          'That wording claims encryption this site does not provide. ' +
+          'Use honest wording such as "Private chat".' });
+      }
+      content[key] = value || CONTENT_DEFAULTS[key];
+      contentChanged = true;
+    }
+    if (contentChanged) patch.content = content;
     if (!Object.keys(patch).length) {
       return res.status(400).json({ error: 'no settings provided' });
     }
@@ -796,10 +892,16 @@ function createServer(options = {}) {
     const members = [];
     for (const m of rows) {
       const d = await db.getDevice(m.deviceHash);
+      const privacy = privacyOf(d);
+      const actuallyOnline = online.has(m.deviceHash);
       members.push({
         slot: m.side, deviceHash: m.deviceHash,
         nickname: d ? d.nickname : 'Partner',
-        online: online.has(m.deviceHash),
+        // Online-status privacy: appear offline to other members.
+        online: actuallyOnline && privacy.onlineStatus,
+        actuallyOnline, privacy,
+        lastSeenAt: privacy.lastSeen && !actuallyOnline
+          ? (d ? d.lastSeenAt : null) : null,
         me: m.deviceHash === recipientHash,
         consent: m.consent, seenMessageId: m.seenMessageId,
       });
@@ -813,6 +915,7 @@ function createServer(options = {}) {
   }
   const publicMembers = (presence) => presence.members.map((m) => ({
     slot: m.slot, nickname: m.nickname, online: m.online, me: m.me,
+    lastSeenAt: m.online ? null : (m.lastSeenAt || null),
   }));
   async function blockedHashesFor(deviceHash) {
     const blocks = await db.listBlocks();
@@ -824,16 +927,56 @@ function createServer(options = {}) {
     return out;
   }
 
+  function privacyOf(device) {
+    const p = (device && device.privacy) || {};
+    return {
+      readReceipts: p.readReceipts !== false,
+      onlineStatus: p.onlineStatus !== false,
+      lastSeen: p.lastSeen !== false,
+    };
+  }
+  function normalizePrivacy(input, fallback) {
+    const base = privacyOf({ privacy: fallback || {} });
+    if (!input || typeof input !== 'object') return base;
+    return {
+      readReceipts: typeof input.readReceipts === 'boolean'
+        ? input.readReceipts : base.readReceipts,
+      onlineStatus: typeof input.onlineStatus === 'boolean'
+        ? input.onlineStatus : base.onlineStatus,
+      lastSeen: typeof input.lastSeen === 'boolean'
+        ? input.lastSeen : base.lastSeen,
+    };
+  }
   const isDeleted = (m) => Boolean(m && m.meta && m.meta.deleted);
+  const isExpired = (m) => Boolean(m && m.meta && m.meta.expiresAt &&
+    Number(m.meta.expiresAt) <= Date.now());
+  const isViewOnce = (m) => Boolean(m && m.meta && m.meta.viewOnce);
+  const viewOnceOpened = (m) => Boolean(m && m.meta && m.meta.viewOnceOpened);
+  /* Disappearing timer from a send payload. UI offers 1h/24h/7d;
+     the server accepts 1s..7d so expiry is testable and bounded. */
+  const wantsDisappearing = (payload) => {
+    const sec = Number(payload && (payload.expiresInSec ??
+      payload.disappearingSec));
+    return Number.isFinite(sec) && sec > 0;
+  };
+  function disappearingMeta(payload, ts) {
+    const sec = Number(payload && (payload.expiresInSec ??
+      payload.disappearingSec));
+    if (!Number.isFinite(sec) || sec <= 0) return {};
+    const bounded = Math.min(Math.max(Math.round(sec), 1), 7 * 24 * 3600);
+    return { disappearingSec: bounded, expiresAt: ts + bounded * 1000 };
+  }
   /* Present a message to one recipient (mine / peer relative).
      meta (editedAt / forwarded / deleted / caption / stickerId) is
      always included when present. Deleted = placeholder: text null,
      no media. Own messages carry receipt summary when m.receipts is
      provided ({deliveredBy, readBy}); starred when m.starred is set. */
   function presentMessage(m, recipientHash, channelId, reactions) {
-    const meta = m.meta || null;
-    const deleted = isDeleted(m);
+    const deleted = isDeleted(m) || isExpired(m);
     const mine = m.fromDevice === recipientHash;
+    let meta = m.meta ? { ...m.meta } : null;
+    if (isExpired(m) && meta) meta = { ...meta, expired: true };
+    if (isViewOnce(m) && meta && !mine) delete meta.caption;
     const receipts = mine && m.receipts ? m.receipts : null;
     const deliveredBy = receipts ? (receipts.deliveredBy || []) : null;
     const readBy = receipts ? (receipts.readBy || []) : null;
@@ -842,9 +985,13 @@ function createServer(options = {}) {
       mine,
       fromNickname: m.fromNickname || null,
       fromSlot: m.fromSlot || m.fromSide || null,
-      kind: m.kind, text: deleted ? null : (m.text ?? null),
+      kind: m.kind,
+      text: deleted || isViewOnce(m) ? null : (m.text ?? null),
       ...(meta ? { meta } : {}),
-      ...(!deleted && m.media ? { data: m.media, mime: m.mime } : {}),
+      // View-once media is never in a message payload: it is returned
+      // only by the one successful view_once_open, then deleted.
+      ...(!deleted && !isViewOnce(m) && m.media
+        ? { data: m.media, mime: m.mime } : {}),
       ...(!deleted && (m.kind === 'voice' || m.kind === 'video')
         ? { duration: m.duration } : {}),
       ...(m.replyTo ? {
@@ -868,6 +1015,10 @@ function createServer(options = {}) {
     };
   }
   function snippetOf(m) {
+    if (isExpired(m)) return '[message expired]';
+    if (isViewOnce(m)) {
+      return m.kind === 'video' ? '[view once video]' : '[view once photo]';
+    }
     if (isDeleted(m)) return '[deleted message]';
     if (m.meta && m.meta.caption) {
       return String(m.meta.caption).slice(0, MAX_SNIPPET_LEN);
@@ -881,7 +1032,7 @@ function createServer(options = {}) {
       .slice(0, MAX_SNIPPET_LEN);
   }
   function pinnedObject(m) {
-    if (!m || isDeleted(m)) return null;
+    if (!m || isDeleted(m) || isExpired(m)) return null;
     return {
       id: m.id, snippet: snippetOf(m),
       senderName: m.fromNickname || null, ts: m.ts,
@@ -903,14 +1054,19 @@ function createServer(options = {}) {
     const deliveredBy = [];
     const readBy = [];
     if (byDevice) {
-      for (const r of byDevice.values()) {
+      const privacyByDevice = new Map((pair.sockets || [])
+        .filter((s) => s.data.device)
+        .map((s) => [s.data.device.id, privacyOf(s.data.device)]));
+      for (const [deviceHash, r] of byDevice.entries()) {
+        const readAllowed = !privacyByDevice.has(deviceHash) ||
+          privacyByDevice.get(deviceHash).readReceipts;
         if (r.deliveredAt || r.readAt) {
           deliveredBy.push({
             slot: r.slot || null, nickname: r.nickname || null,
             ts: r.deliveredAt || r.readAt || null,
           });
         }
-        if (r.readAt) {
+        if (r.readAt && readAllowed) {
           readBy.push({
             slot: r.slot || null, nickname: r.nickname || null, ts: r.readAt,
           });
@@ -1075,6 +1231,10 @@ function createServer(options = {}) {
       other.data.channel = { type: 'live', id: channelId };
       const payloadFor = (s, peer) => ({
         ok: true, state: 'matched', channelId, mode: 'live',
+        peerOnline: privacyOf(peer.data.device).onlineStatus,
+        peerLastSeenAt: !privacyOf(peer.data.device).onlineStatus &&
+            privacyOf(peer.data.device).lastSeen
+          ? (peer.data.device.lastSeenAt || null) : null,
         peerNickname: peer.data.device.nickname,
         youNickname: s.data.device.nickname,
         consent: { you: false, peer: false, both: false },
@@ -1133,6 +1293,9 @@ function createServer(options = {}) {
           set.delete(socket.id);
           if (!set.size) online.delete(device.id);
         }
+        if (!online.has(device.id)) {
+          await db.touchDeviceLastSeen(device.id).catch(() => {});
+        }
         // Group headers show online counts — refresh them.
         try {
           for (const uid of await db.roomsForDevice(device.id)) {
@@ -1165,7 +1328,14 @@ function createServer(options = {}) {
           if (!oldSet.size) online.delete(socket.data.device.id);
         }
       }
-      const device = await db.getOrCreateDevice(hash, randomNickname());
+      let device = await db.getOrCreateDevice(hash, randomNickname());
+      if (featureOn('privacyControlsEnabled') &&
+          payload.privacy && typeof payload.privacy === 'object') {
+        device = await db.setDevicePrivacy(hash,
+          normalizePrivacy(payload.privacy, device.privacy)) || device;
+      }
+      await db.touchDeviceLastSeen(hash).catch(() => {});
+      device = await db.getDevice(hash) || device;
       socket.data.device = device;
       if (!online.has(hash)) online.set(hash, new Set());
       online.get(hash).add(socket.id);
@@ -1174,10 +1344,51 @@ function createServer(options = {}) {
       if (unbannedNotice) await db.setDeviceUnbanNotice(hash, false);
       done({
         ok: true, nickname: device.nickname, restricted: device.restricted,
+        privacy: privacyOf(device),
         settings: publicSettings(),
         unbannedNotice,
         helpMessages: await db.appealMessages(hash),
       });
+    }));
+
+    socket.on('privacy_settings', guard(async (payload, done) => {
+      const device = me();
+      if (!device) return done({ ok: false, error: 'unauthorized' });
+      if (!featureOn('privacyControlsEnabled')) {
+        return done(featureDisabled('Privacy controls'));
+      }
+      const privacy = normalizePrivacy(
+        payload.privacy || payload, device.privacy);
+      const updated = await db.setDevicePrivacy(device.id, privacy);
+      socket.data.device = updated || { ...device, privacy };
+      // Refresh presence everywhere this device is a member.
+      try {
+        for (const uid of await db.roomsForDevice(device.id)) {
+          const presence = await roomPresence(uid, null);
+          for (const m of presence.members) {
+            const rel = await roomPresence(uid, m.deviceHash);
+            emitToDevice(m.deviceHash, 'room_members', {
+              channelId: 'room:' + uid, uid,
+              members: publicMembers(rel),
+              memberCount: rel.memberCount, onlineCount: rel.onlineCount,
+              maxMembers: groupLimit(),
+            });
+          }
+        }
+      } catch { /* presence refresh is best-effort */ }
+      const ch = channel();
+      if (ch && ch.type === 'live') {
+        const partner = partnerSocket(socket);
+        if (partner) {
+          partner.emit('peer_presence', {
+            channelId: ch.id,
+            peerOnline: privacy.onlineStatus,
+            peerLastSeenAt: privacy.lastSeen && !privacy.onlineStatus
+              ? (socket.data.device.lastSeenAt || null) : null,
+          });
+        }
+      }
+      done({ ok: true, privacy });
     }));
 
     /* ---- option 1: direct live chat ---- */
@@ -1259,7 +1470,7 @@ function createServer(options = {}) {
       let n = 0;
       for (const m of messages) {
         if (m.fromDevice === deviceId || m.ts <= seenTs) continue;
-        if (isDeleted(m) || hiddenSet.has(m.id)) continue;
+        if (isDeleted(m) || isExpired(m) || hiddenSet.has(m.id)) continue;
         if (blockedSet && blockedSet.has(m.fromDevice)) continue;
         n += 1;
       }
@@ -1305,9 +1516,12 @@ function createServer(options = {}) {
       for (const m of presence.members) {
         memberSeen.push({
           slot: m.slot, nickname: m.nickname, deviceHash: m.deviceHash,
+          readReceipts: !m.privacy || m.privacy.readReceipts,
           seenTs: await seenTsOf(memberSeenId(m, room), messages),
         });
       }
+      const privacyByDevice = new Map(presence.members.map(
+        (m) => [m.deviceHash, m.privacy || { readReceipts: true }]));
       const nicknameCache = new Map(
         presence.members.map((m) => [m.deviceHash, m.nickname]));
       const nicknameFor = async (deviceHash, slot) => {
@@ -1325,16 +1539,24 @@ function createServer(options = {}) {
         const read = new Map();
         for (const r of receiptsByMsg.get(m.id) || []) {
           if (r.deviceHash === m.fromDevice) continue;
+          if (!privacyByDevice.has(r.deviceHash)) {
+            const d = await db.getDevice(r.deviceHash);
+            privacyByDevice.set(r.deviceHash, privacyOf(d));
+          }
+          const readAllowed = privacyByDevice.get(r.deviceHash).readReceipts;
           const nickname = await nicknameFor(r.deviceHash, r.slot);
           if (r.deliveredAt || r.readAt) {
             delivered.set(r.slot, {
               slot: r.slot, nickname, ts: r.deliveredAt || r.readAt || null,
             });
           }
-          if (r.readAt) read.set(r.slot, { slot: r.slot, nickname, ts: r.readAt });
+          if (r.readAt && readAllowed) {
+            read.set(r.slot, { slot: r.slot, nickname, ts: r.readAt });
+          }
         }
         for (const member of memberSeen) {
           if (member.deviceHash === m.fromDevice) continue;
+          if (!member.readReceipts) continue;
           if (!member.seenTs || member.seenTs < m.ts) continue;
           if (!read.has(member.slot)) {
             read.set(member.slot, {
@@ -1359,7 +1581,7 @@ function createServer(options = {}) {
     async function pinnedForRoom(room, presence) {
       if (!room || !room.pinnedMessageId) return null;
       const msg = await db.getRoomMessageLight(room.pinnedMessageId);
-      if (!msg || msg.roomUid !== room.uid || isDeleted(msg)) {
+      if (!msg || msg.roomUid !== room.uid || isDeleted(msg) || isExpired(msg)) {
         await db.setRoomPinned(room.uid, null).catch(() => {});
         room.pinnedMessageId = null;
         return null;
@@ -1408,7 +1630,8 @@ function createServer(options = {}) {
       const blockedHashes = await blockedHashesFor(device.id);
       const blockedSlots = presence.members
         .filter((m) => blockedHashes.has(m.deviceHash)).map((m) => m.slot);
-      const stored = await db.listRoomMessages(uid, 200);
+      const stored = (await db.listRoomMessages(uid, 200))
+        .filter((m) => !isExpired(m));
       const reactionsByMsg = await roomReactionsMap(uid, side, presence);
       const [hiddenIds, starredIds, lightMessages] = await Promise.all([
         db.roomHiddenIds(uid, device.id),
@@ -1457,6 +1680,7 @@ function createServer(options = {}) {
       consent.both = consent.you && consent.peer && presence.memberCount === 2;
       const seenState = [];
       for (const m of presence.members) {
+        if (m.privacy && !m.privacy.readReceipts) continue;
         const seenId = memberSeenId(m, room);
         if (!seenId) continue;
         const seenMsg = stored.find((x) => x.id === seenId);
@@ -1474,11 +1698,14 @@ function createServer(options = {}) {
         members: publicMembers(presence),
         peerJoined: presence.memberCount > 1,
         peerOnline: solePeer ? solePeer.online : presence.onlineCount > 1,
+        peerLastSeenAt: solePeer && !solePeer.online
+          ? (solePeer.lastSeenAt || null) : null,
         peerNickname: solePeer ? solePeer.nickname : null,
         youNickname: device.nickname,
         blocked: solePeer ? blockedHashes.has(solePeer.deviceHash) : false,
         blockedSlots, consent, seenState,
-        peerSeenMessageId: solePeer ? memberSeenId(solePeer, room) : null,
+        peerSeenMessageId: solePeer && solePeer.privacy.readReceipts
+          ? memberSeenId(solePeer, room) : null,
         chatName: room.name || null,
         pinned, mySeenMessageId, unreadCount, starredIds,
         messages,
@@ -1487,7 +1714,7 @@ function createServer(options = {}) {
       // delivered receipts (last 50 in history) and tell senders.
       const peerHistory = stored.filter((m) =>
         m.fromDevice !== device.id && !blockedHashes.has(m.fromDevice) &&
-        !hiddenSet.has(m.id) && !isDeleted(m)).slice(-50);
+        !hiddenSet.has(m.id) && !isDeleted(m) && !isExpired(m)).slice(-50);
       for (const m of peerHistory) {
         const receipt = await db.upsertRoomReceipt(
           m.id, side, device.id, { deliveredAt: Date.now() });
@@ -1580,8 +1807,13 @@ function createServer(options = {}) {
           pinned: pinnedObject(pinnedMsg),
           starredIds: [...myStars].filter((id) => pair.messages.has(id)),
           unreadCount, mySeenMessageId,
+          peerOnline: partner ? privacyOf(partner.data.device).onlineStatus : false,
+          peerLastSeenAt: partner && !privacyOf(partner.data.device).onlineStatus &&
+              privacyOf(partner.data.device).lastSeen
+            ? (partner.data.device.lastSeenAt || null) : null,
           messages: allLive
-            .filter((m) => !pair.hidden.has(device.id + '|' + m.id))
+            .filter((m) => !isExpired(m) &&
+              !pair.hidden.has(device.id + '|' + m.id))
             .map((m) => presentLiveMessage(pair, m, device.id, channelId)),
         });
       }
@@ -1762,6 +1994,9 @@ function createServer(options = {}) {
       }
       const raw = String(payload.text || '').slice(0, MAX_MESSAGE_LEN).trim();
       if (!raw) return done({ ok: false, error: 'empty' });
+      if (wantsDisappearing(payload) && !featureOn('disappearingEnabled')) {
+        return done(featureDisabled('Disappearing messages'));
+      }
       const { text, maskedProfanity, maskedContact, abuse } = cleanMessage(raw);
       if (abuse && abuse.severity === 'serious') {
         const warning = await handleSeriousAbuse(device, raw, abuse, ch.type + '_chat');
@@ -1769,10 +2004,13 @@ function createServer(options = {}) {
       }
       const { replyTo, error: replyError } = await resolveReply(ch, payload);
       if (replyError) return done({ ok: false, error: replyError });
+      const ts = Date.now();
+      const meta = disappearingMeta(payload, ts);
       const msg = {
         id: crypto.randomUUID(), fromDevice: device.id,
         fromNickname: device.nickname, fromSlot: ch.side || null,
-        kind: 'text', text, replyTo, ts: Date.now(),
+        kind: 'text', text, replyTo, ts,
+        meta: Object.keys(meta).length ? meta : null,
       };
       if (ch.type === 'room') await storeRoom(ch, msg);
       else rememberLive(ch, msg);
@@ -1782,6 +2020,7 @@ function createServer(options = {}) {
       done({
         ok: true, id: msg.id, text, maskedProfanity, maskedContact, delivered,
         ts: msg.ts, status: 'sent',
+        ...(msg.meta ? { meta: msg.meta } : {}),
         ...(replyTo ? { replyTo: presentMessage(msg, device.id, ch.id).replyTo } : {}),
         ...(abuse ? { abuse: { severity: 'mild', category: abuse.category, message: 'Please keep it friendly — rough words are hidden.' } } : {}),
       });
@@ -1790,6 +2029,18 @@ function createServer(options = {}) {
     async function relayMedia(kind, payload, done) {
       const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      const mediaGate = { image: ['imagesEnabled', 'Photo sending'],
+        voice: ['voiceMessagesEnabled', 'Voice messages'],
+        video: ['videoMessagesEnabled', 'Video messages'] }[kind];
+      if (mediaGate && !featureOn(mediaGate[0])) {
+        return done(featureDisabled(mediaGate[1]));
+      }
+      if (payload.viewOnce && !featureOn('viewOnceEnabled')) {
+        return done(featureDisabled('View once'));
+      }
+      if (wantsDisappearing(payload) && !featureOn('disappearingEnabled')) {
+        return done(featureDisabled('Disappearing messages'));
+      }
       const buf = toBuffer(payload.data);
       if (!buf || buf.length === 0) return done({ ok: false, error: 'empty' });
       const cap = kind === 'video' ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES;
@@ -1816,11 +2067,19 @@ function createServer(options = {}) {
       if (!takeToken(`${device.id}:media`, 3, 4000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
+      const ts = Date.now();
+      const viewOnce = Boolean(payload.viewOnce) &&
+        (kind === 'image' || kind === 'video');
+      const meta = {
+        ...(caption ? { caption } : {}),
+        ...disappearingMeta(payload, ts),
+        ...(viewOnce ? { viewOnce: true, viewOnceOpened: false } : {}),
+      };
       const msg = {
         id: crypto.randomUUID(), fromDevice: device.id,
         fromNickname: device.nickname, fromSlot: ch.side || null,
-        kind, media: buf, mime, duration, replyTo, ts: Date.now(),
-        meta: caption ? { caption } : null,
+        kind, media: buf, mime, duration, replyTo, ts,
+        meta: Object.keys(meta).length ? meta : null,
       };
       if (ch.type === 'room') await storeRoom(ch, msg);
       else rememberLive(ch, msg);
@@ -1857,6 +2116,15 @@ function createServer(options = {}) {
       const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
       const kind = payload.kind === 'gif' ? 'gif' : 'sticker';
+      if (kind === 'gif' && !featureOn('gifsEnabled')) {
+        return done(featureDisabled('GIFs'));
+      }
+      if (kind === 'sticker' && !featureOn('stickersEnabled')) {
+        return done(featureDisabled('Stickers'));
+      }
+      if (wantsDisappearing(payload) && !featureOn('disappearingEnabled')) {
+        return done(featureDisabled('Disappearing messages'));
+      }
       const stickerId = String(payload.stickerId || '');
       const allowed = kind === 'gif' ? GIF_IDS : STICKER_IDS;
       if (!allowed.has(stickerId)) return done({ ok: false, error: 'invalid_sticker' });
@@ -1870,17 +2138,22 @@ function createServer(options = {}) {
       if (captionError) {
         return done({ ok: false, error: captionError, abuse: captionAbuse });
       }
+      const ts = Date.now();
       await sendStructured({
         id: crypto.randomUUID(), fromDevice: device.id,
         fromNickname: device.nickname, fromSlot: ch.side || null,
-        kind, replyTo, ts: Date.now(),
-        meta: { stickerId, ...(caption ? { caption } : {}) },
+        kind, replyTo, ts,
+        meta: { stickerId, ...(caption ? { caption } : {}),
+          ...disappearingMeta(payload, ts) },
       }, done, replyTo);
     }));
 
     socket.on('reaction', guard(async (payload, done) => {
       const { device, ch, error } = await channelGate(payload);
       if (error) return done({ ok: false, error });
+      if (!featureOn('reactionsEnabled')) {
+        return done(featureDisabled('Emoji reactions'));
+      }
       const messageId = String(payload.messageId || '');
       const emoji = payload.emoji;
       if (emoji !== null && emoji !== undefined && !REACTION_EMOJIS.includes(emoji)) {
@@ -1979,10 +2252,16 @@ function createServer(options = {}) {
       const target = await findChannelMessage(ch, messageId);
       if (!target) return done({ ok: false, error: 'invalid_message' });
       if (target.fromDevice === device.id) return done({ ok: false, error: 'own_message' });
+      const now = Date.now();
+      if (!privacyOf(device).readReceipts) {
+        // Read receipts off: no seen pointer, no read receipt, no
+        // seen event. Delivered may still be recorded.
+        await recordReceipt(ch, device, target, { deliveredAt: now });
+        return done({ ok: true, messageId, suppressed: true });
+      }
       if (ch.type === 'room') {
         await db.setRoomSeen(ch.uid, ch.side, messageId, device.id);
       }
-      const now = Date.now();
       const { readAt } = await recordReceipt(
         ch, device, target, { deliveredAt: now, readAt: now });
       await deliverToOthers('seen', {
@@ -1992,7 +2271,68 @@ function createServer(options = {}) {
       done({ ok: true, messageId, ts: readAt });
     }));
 
+    /* View once: first eligible recipient to open consumes the media.
+       The stored media is deleted before the ack returns it, so it
+       cannot be opened again or read from history/admin afterwards.
+       In a group the first opener consumes it for everyone. */
+    socket.on('view_once_open', guard(async (payload, done) => {
+      const { device, ch, error, restricted } = await channelGate(payload);
+      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!featureOn('viewOnceEnabled')) {
+        return done(featureDisabled('View once'));
+      }
+      if (!takeToken(`${device.id}:viewonce`, 10, 1000)) {
+        return done({ ok: false, error: 'rate_limited' });
+      }
+      const messageId = String(payload.messageId || '');
+      if (viewOnceOpening.has(messageId)) {
+        return done({ ok: false, error: 'already_opened' });
+      }
+      viewOnceOpening.add(messageId);
+      try {
+        const target = await findChannelMessage(ch, messageId);
+        if (!target || !isViewOnce(target) ||
+            (target.kind !== 'image' && target.kind !== 'video')) {
+          return done({ ok: false, error: 'invalid_message' });
+        }
+        if (target.fromDevice === device.id) {
+          return done({ ok: false, error: 'own_message' });
+        }
+        if (isDeleted(target) || isExpired(target) || viewOnceOpened(target) ||
+            !target.media) {
+          return done({ ok: false, error: 'already_opened' });
+        }
+        if (await db.isBlockedPair(device.id, target.fromDevice)) {
+          return done({ ok: false, error: 'blocked' });
+        }
+        const openedAt = Date.now();
+        const media = Buffer.from(target.media);
+        const mime = target.mime;
+        const duration = target.duration || null;
+        const caption = (target.meta && target.meta.caption) || null;
+        const meta = { ...(target.meta || {}), viewOnce: true,
+          viewOnceOpened: true, viewOnceOpenedAt: openedAt,
+          viewOnceOpenedByNickname: device.nickname };
+        delete meta.caption;
+        if (ch.type === 'room') {
+          await db.deleteRoomMessageContent(target.id, meta);
+        } else {
+          target.media = null; target.mime = null;
+          target.duration = null; target.meta = meta;
+        }
+        await deliverToOthers('view_once_opened', {
+          channelId: ch.id, messageId: target.id,
+          openedByNickname: device.nickname, ts: openedAt,
+        }, { filterBlocked: true });
+        done({ ok: true, messageId: target.id, kind: target.kind,
+          data: media, mime, duration, caption, openedAt });
+      } finally {
+        viewOnceOpening.delete(messageId);
+      }
+    }));
+
     socket.on('typing', guard(async (payload) => {
+      if (!featureOn('typingEnabled')) return;
       const ch = channel();
       if (!me() || me().restricted || !ch || payload.channelId !== ch.id) return;
       await deliverToOthers('typing', {
@@ -2017,6 +2357,9 @@ function createServer(options = {}) {
     socket.on('edit_message', guard(async (payload, done) => {
       const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
+      if (!featureOn('messageEditEnabled')) {
+        return done(featureDisabled('Message editing'));
+      }
       if (!takeToken(`${device.id}:edit`, 5, 1000)) {
         return done({ ok: false, error: 'rate_limited' });
       }
@@ -2118,7 +2461,7 @@ function createServer(options = {}) {
         return done({ ok: false, error: 'rate_limited' });
       }
       const target = await findChannelMessage(ch, payload.messageId);
-      if (!target || isDeleted(target)) {
+      if (!target || isDeleted(target) || isExpired(target)) {
         return done({ ok: false, error: 'invalid_message' });
       }
       let starred;
@@ -2150,7 +2493,7 @@ function createServer(options = {}) {
           db.getRoom(ch.uid),
         ]);
         const hiddenSet = new Set(hiddenIds);
-        const visible = starred.filter((m) => !hiddenSet.has(m.id));
+        const visible = starred.filter((m) => !hiddenSet.has(m.id) && !isExpired(m));
         const summaries = await roomReceiptSummaries(
           ch.uid, presence, room, visible);
         messages = [];
@@ -2171,7 +2514,7 @@ function createServer(options = {}) {
         const pair = ensureLivePair(livePairs.get(ch.id));
         const mine = pair.stars.get(device.id) || new Set();
         messages = [...pair.messages.values()]
-          .filter((m) => mine.has(m.id) &&
+          .filter((m) => mine.has(m.id) && !isExpired(m) &&
             !pair.hidden.has(device.id + '|' + m.id))
           .map((m) => presentLiveMessage(pair, m, device.id, ch.id));
       }
@@ -2187,7 +2530,7 @@ function createServer(options = {}) {
       let pinned = null;
       if (payload.messageId !== null && payload.messageId !== undefined) {
         const target = await findChannelMessage(ch, payload.messageId);
-        if (!target || isDeleted(target)) {
+        if (!target || isDeleted(target) || isExpired(target)) {
           return done({ ok: false, error: 'invalid_message' });
         }
         pinned = pinnedObject(target);
@@ -2223,7 +2566,10 @@ function createServer(options = {}) {
       for (const id of ids) {
         const src = await findChannelMessage(ch, id);
         if (!src) return done({ ok: false, error: 'invalid_message' });
-        if (!isDeleted(src)) sources.push(src);
+        // View-once and expired content can never be forwarded.
+        if (!isDeleted(src) && !isExpired(src) && !isViewOnce(src)) {
+          sources.push(src);
+        }
       }
       if (!sources.length) {
         return done({ ok: true, targetUid, forwarded: [], messages: [] });
@@ -2276,6 +2622,10 @@ function createServer(options = {}) {
         const meta = { ...(src.meta || {}), forwarded: true };
         delete meta.editedAt;
         delete meta.deleted;
+        delete meta.expiresAt;
+        delete meta.disappearingSec;
+        delete meta.viewOnce;
+        delete meta.viewOnceOpened;
         const msg = {
           id: crypto.randomUUID(), fromDevice: device.id,
           fromNickname: device.nickname, fromSlot: joined.side,
@@ -2393,7 +2743,7 @@ function createServer(options = {}) {
           { slot: mine.side, seenMessageId: mine.seenMessageId }, room);
         const mySeenTs = await seenTsOf(mySeenMessageId, light);
         const visible = light.filter((m) =>
-          !isDeleted(m) && !hiddenSet.has(m.id) &&
+          !isDeleted(m) && !isExpired(m) && !hiddenSet.has(m.id) &&
           !blockedHashes.has(m.fromDevice));
         const last = visible[visible.length - 1] || null;
         let lastFromNickname = null;
@@ -2513,7 +2863,8 @@ function createServer(options = {}) {
           text: snippetOf(flagged), ts: flagged.ts,
         }];
       } else if (ch.type === 'room') {
-        const history = await db.listRoomMessages(ch.uid, 10);
+        const history = (await db.listRoomMessages(ch.uid, 10))
+          .filter((m) => !isExpired(m));
         excerpt = [];
         for (const m of history) {
           const sender = await db.getDevice(m.fromDevice);

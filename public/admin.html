@@ -83,15 +83,31 @@
   .excerpt{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);
     border-radius:6px;padding:12px 16px;margin-top:12px;font-size:.94rem}
   .mono{font-family:var(--mono);font-size:.85em;word-break:break-all}
-  .thread{display:flex;flex-direction:column;gap:8px;margin:14px 0;max-height:460px;overflow-y:auto;padding:4px 2px}
-  .msg{max-width:80%;padding:9px 14px;border-radius:14px;font-size:.96rem;white-space:pre-wrap;word-break:break-word}
-  .msg.user{align-self:flex-start;background:var(--surface-2);border:1px solid var(--line)}
-  .msg.admin{align-self:flex-end;background:#1593c9;color:#fff}
-  .msg .when{display:block;font-family:var(--mono);font-size:.68rem;opacity:.75;margin-top:4px}
-  .history-msg{display:flex;gap:12px;align-items:flex-start;background:var(--surface);
-    border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0}
-  .history-msg .body{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
-  .history-msg img{max-width:220px;max-height:220px;border-radius:8px;display:block;margin-top:8px}
+  .thread{display:flex;flex-direction:column;gap:3px;margin:10px 0;max-height:460px;overflow-y:auto;padding:4px 2px}
+  .msg{width:fit-content;max-width:80%;padding:6px 10px 5px;border-radius:15px;font-size:.9rem;
+    line-height:1.35;white-space:pre-wrap;word-break:break-word}
+  .msg.user{align-self:flex-start;background:var(--surface-2);border:1px solid var(--line);border-bottom-left-radius:5px}
+  .msg.admin{align-self:flex-end;background:#0e7ea8;color:#fff;border-bottom-right-radius:5px}
+  .msg .when{display:block;font-family:var(--mono);font-size:.62rem;opacity:.72;margin-top:2px}
+  /* Admin history reads like the original chat: small fit-content
+     bubbles close together, not big full-width boxes (owner request). */
+  .history-thread{display:flex;flex-direction:column;gap:3px;max-height:560px;
+    overflow-y:auto;padding:6px 2px}
+  .history-row{display:flex;align-items:flex-end;gap:4px}
+  .history-row.alt{flex-direction:row-reverse}
+  .history-msg{width:fit-content;max-width:78%;background:var(--surface-2);
+    border:1px solid var(--line);border-radius:15px;border-bottom-left-radius:5px;
+    padding:6px 10px 5px;font-size:.9rem;line-height:1.35}
+  .history-row.alt .history-msg{background:#0e7ea8;border-color:transparent;color:#fff;
+    border-bottom-left-radius:15px;border-bottom-right-radius:5px}
+  .history-meta{font-size:.66rem;font-weight:700;opacity:.78;margin:0 1px 1px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .history-text{white-space:pre-wrap;word-break:break-word}
+  .history-note{font-size:.72rem;opacity:.78;margin-top:2px}
+  .history-msg img{max-width:min(200px,100%);max-height:200px;border-radius:10px;display:block;margin-top:4px}
+  .history-del{width:26px;height:26px;min-height:26px;flex:none;padding:0;border-radius:50%;
+    font-size:.85rem;line-height:1;opacity:.6}
+  .history-del:hover{opacity:1}
   .toggle-row{display:flex;align-items:center;gap:14px;background:var(--panel);
     border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:10px 0}
   .toggle-row .grow{flex:1;min-width:0}
@@ -177,6 +193,9 @@
       <div class="stat alert"><span class="k">Restricted</span><span class="v" id="ovRestricted">—</span></div>
       <div class="stat"><span class="k">Blocks</span><span class="v" id="ovBlocks">—</span></div>
       <div class="stat"><span class="k">Waiting for live chat</span><span class="v" id="ovWaiting">—</span></div>
+      <div class="stat"><span class="k">View once sent / opened</span><span class="v" id="ovViewOnce">—</span></div>
+      <div class="stat"><span class="k">Disappearing active / expired</span><span class="v" id="ovDisappearing">—</span></div>
+      <div class="stat"><span class="k">Privacy off (receipts/online/last seen)</span><span class="v" id="ovPrivacyOff">—</span></div>
     </div>
     <div class="card" id="ovSiteState"></div>
   </section>
@@ -269,6 +288,90 @@
         <span class="muted small">Maximum people in one UID group (2–20)</span></div>
       <input id="ctlLimit" type="number" min="2" max="20" step="1" style="width:90px" aria-label="Group member limit" />
     </div>
+    <h3 style="margin:20px 0 4px;font-size:1rem">Features</h3>
+    <p class="muted small">Turn any feature off for all visitors. Off = hidden on the site and blocked on the server.</p>
+    <div class="toggle-row">
+      <div class="grow"><b>Photo sending</b><span class="muted small">Camera and photo attachments</span></div>
+      <label class="switch"><input type="checkbox" id="ctlImages" data-feature="imagesEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Voice messages</b><span class="muted small">Recorded voice notes</span></div>
+      <label class="switch"><input type="checkbox" id="ctlVoice" data-feature="voiceMessagesEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Video messages</b><span class="muted small">Recorded video messages</span></div>
+      <label class="switch"><input type="checkbox" id="ctlVideo" data-feature="videoMessagesEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Stickers</b><span class="muted small">Built-in sticker set</span></div>
+      <label class="switch"><input type="checkbox" id="ctlStickers" data-feature="stickersEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>GIFs</b><span class="muted small">Built-in animated GIF set</span></div>
+      <label class="switch"><input type="checkbox" id="ctlGifs" data-feature="gifsEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Emoji reactions</b><span class="muted small">React to messages with emoji</span></div>
+      <label class="switch"><input type="checkbox" id="ctlReactions" data-feature="reactionsEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Message editing</b><span class="muted small">Edit own text within 15 minutes</span></div>
+      <label class="switch"><input type="checkbox" id="ctlEdit" data-feature="messageEditEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Disappearing messages</b><span class="muted small">Per-chat disappearing timer</span></div>
+      <label class="switch"><input type="checkbox" id="ctlDisappearing" data-feature="disappearingEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>View once</b><span class="muted small">Photos/videos that open only once</span></div>
+      <label class="switch"><input type="checkbox" id="ctlViewOnce" data-feature="viewOnceEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Chat lock (PIN)</b><span class="muted small">Offered on the device; PIN never leaves the phone</span></div>
+      <label class="switch"><input type="checkbox" id="ctlChatLock" data-feature="chatLockEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Fingerprint lock</b><span class="muted small">Device-local fingerprint unlock option</span></div>
+      <label class="switch"><input type="checkbox" id="ctlFingerprint" data-feature="fingerprintEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Privacy controls</b><span class="muted small">Users can change read receipts / online / last seen</span></div>
+      <label class="switch"><input type="checkbox" id="ctlPrivacyControls" data-feature="privacyControlsEnabled" /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Typing indicator</b><span class="muted small">“Typing…” shown to the other person</span></div>
+      <label class="switch"><input type="checkbox" id="ctlTyping" data-feature="typingEnabled" /><span class="track"></span></label>
+    </div>
+    <h3 style="margin:20px 0 4px;font-size:1rem">Site content</h3>
+    <p class="muted small">Homepage and chat wording, applied instantly without redeploying.</p>
+    <div class="toggle-row">
+      <div class="grow"><b>Site name</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlSiteName" data-content="siteName" type="text" maxlength="40" placeholder="Soulmate" style="width:min(320px,60vw)" aria-label="Site name" />
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Homepage line</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlHeroTagline" data-content="heroTagline" type="text" maxlength="120" placeholder="Chat live, or with your people by UID." style="width:min(320px,60vw)" aria-label="Homepage line" />
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Direct Live Chat title</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlLiveTitle" data-content="liveTitle" type="text" maxlength="60" placeholder="Direct Live Chat" style="width:min(320px,60vw)" aria-label="Direct Live Chat title" />
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Direct Live Chat line</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlLiveLine" data-content="liveLine" type="text" maxlength="140" placeholder="Connect with someone online now." style="width:min(320px,60vw)" aria-label="Direct Live Chat line" />
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Search UID title</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlUidTitle" data-content="uidTitle" type="text" maxlength="60" placeholder="Search UID" style="width:min(320px,60vw)" aria-label="Search UID title" />
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Search UID line</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlUidLine" data-content="uidLine" type="text" maxlength="140" placeholder="One UID, your group — up to 20 people." style="width:min(320px,60vw)" aria-label="Search UID line" />
+    </div>
+    <div class="toggle-row">
+      <div class="grow"><b>Private chat label</b><span class="muted small">Shown on the site; empty restores the default</span></div>
+      <input id="ctlPrivateLabel" data-content="privateChatLabel" type="text" maxlength="40" placeholder="Private chat" style="width:min(320px,60vw)" aria-label="Private chat label" />
+    </div>
     <p class="row"><button id="controlsSave" type="button">Save site controls</button>
       <span class="muted small" id="controlsStatus"></span></p>
   </section>
@@ -296,6 +399,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=20"></script>
+<script src="/admin.js?v=25"></script>
 </body>
 </html>

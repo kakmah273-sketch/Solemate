@@ -1327,6 +1327,297 @@ async function main() {
       '/api/admin/rooms/' + admUid + '/messages')).status, 404);
     ok('admin: clear history + delete room');
 
+
+    /* ---- v24: privacy — disappearing, view once, toggles ---- */
+    function waitFor(socket, event, predicate, timeoutMs = 6000) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          socket.off(event, handler);
+          reject(new Error('timeout waiting for matching "' + event + '"'));
+        }, timeoutMs);
+        function handler(data) {
+          let match = false;
+          try { match = predicate(data); } catch { match = false; }
+          if (!match) return;
+          clearTimeout(timer);
+          socket.off(event, handler);
+          resolve(data);
+        }
+        socket.on(event, handler);
+      });
+    }
+    const pvA = await connectDevice();
+    const pvB = await connectDevice();
+    const pvUid = 'privacy-room-24';
+    const pvJoinA = await emitAck(pvA.socket, 'room_join', { uid: pvUid });
+    const pvJoinB = await emitAck(pvB.socket, 'room_join', { uid: pvUid });
+    assert.strictEqual(pvJoinA.ok, true);
+    assert.strictEqual(pvJoinB.ok, true);
+    const pvChan = pvJoinA.channelId;
+
+    // Disappearing: 1s test timer, then gone from history + admin.
+    const vanishP = waitEvent(pvB.socket, 'message');
+    const vanishSend = await emitAck(pvA.socket, 'message', {
+      channelId: pvChan, text: 'this vanishes soon', expiresInSec: 1,
+    });
+    assert.strictEqual(vanishSend.ok, true);
+    assert.ok(vanishSend.meta && vanishSend.meta.expiresAt > Date.now(),
+      'disappearing expiry stored in meta');
+    const vanishGot = await vanishP;
+    assert.strictEqual(vanishGot.text, 'this vanishes soon');
+    assert.ok(vanishGot.meta && vanishGot.meta.expiresAt,
+      'peer receives expiry');
+    await sleep(1300);
+    const pvRejoin = await emitAck(pvB.socket, 'room_join', { uid: pvUid });
+    assert.ok(!pvRejoin.messages.some((m) => m.id === vanishSend.id),
+      'expired message not returned in history');
+    const pvAdmin = await adminApi('/api/admin/rooms/' + pvUid + '/messages');
+    assert.ok(!pvAdmin.data.messages.some((m) => m.id === vanishSend.id),
+      'expired message not returned in admin history');
+    ok('privacy: disappearing message expires from history + admin');
+
+    // View once in a group: first open consumes it for everyone.
+    const voC = await connectDevice();
+    const voJoinC = await emitAck(voC.socket, 'room_join', { uid: pvUid });
+    assert.strictEqual(voJoinC.ok, true);
+    const voBP = waitEvent(pvB.socket, 'image');
+    const voCP = waitEvent(voC.socket, 'image');
+    const voSend = await emitAck(pvA.socket, 'image', {
+      channelId: pvChan, data: PNG, caption: 'secret caption',
+      viewOnce: true,
+    });
+    assert.strictEqual(voSend.ok, true);
+    assert.ok(voSend.meta && voSend.meta.viewOnce === true);
+    const voGotB = await voBP;
+    await voCP;
+    assert.ok(!voGotB.data, 'view-once media withheld until open');
+    assert.ok(!voGotB.caption, 'view-once caption withheld until open');
+    assert.strictEqual(voGotB.meta.viewOnce, true);
+    const voAdminBefore = await adminApi(
+      '/api/admin/rooms/' + pvUid + '/messages');
+    const voAdminMsg = voAdminBefore.data.messages
+      .find((m) => m.id === voSend.id);
+    assert.ok(voAdminMsg && voAdminMsg.viewOnce === true &&
+      voAdminMsg.viewOnceOpened === false && !voAdminMsg.caption &&
+      voAdminMsg.mediaSize === 0,
+      'admin sees placeholder only, even unopened');
+    const voOwnOpen = await emitAck(pvA.socket, 'view_once_open', {
+      channelId: pvChan, messageId: voSend.id,
+    });
+    assert.strictEqual(voOwnOpen.ok, false, 'sender cannot open own view-once');
+    const voOpenedP = waitEvent(pvA.socket, 'view_once_opened');
+    const voOpen = await emitAck(pvB.socket, 'view_once_open', {
+      channelId: pvChan, messageId: voSend.id,
+    });
+    assert.strictEqual(voOpen.ok, true, JSON.stringify(voOpen));
+    assert.ok(Buffer.from(voOpen.data).equals(PNG),
+      'first opener receives the media once');
+    assert.strictEqual(voOpen.caption, 'secret caption');
+    assert.strictEqual((await voOpenedP).messageId, voSend.id,
+      'sender told it was opened');
+    const voSecond = await emitAck(voC.socket, 'view_once_open', {
+      channelId: pvChan, messageId: voSend.id,
+    });
+    assert.strictEqual(voSecond.ok, false, 'group: first open consumes it');
+    assert.strictEqual(voSecond.error, 'already_opened');
+    const voStored = await db.getRoomMessage(voSend.id);
+    assert.ok(!voStored.media, 'stored media deleted after opening');
+    const voRejoin = await emitAck(voC.socket, 'room_join', { uid: pvUid });
+    const voHist = voRejoin.messages.find((m) => m.id === voSend.id);
+    assert.ok(voHist && !voHist.data &&
+      voHist.meta.viewOnceOpened === true,
+      'history keeps opened placeholder, no media');
+    const voAdminAfter = await adminApi(
+      '/api/admin/rooms/' + pvUid + '/messages');
+    const voAdminAfterMsg = voAdminAfter.data.messages
+      .find((m) => m.id === voSend.id);
+    assert.ok(voAdminAfterMsg.viewOnceOpened === true &&
+      voAdminAfterMsg.mediaSize === 0,
+      'admin cannot view opened view-once media');
+    ok('privacy: view once opens once (group first-open), media deleted');
+
+    // Privacy toggles: read receipts / online / last seen.
+    const tgA = await connectDevice();
+    const tgB = await connectDevice();
+    const tgUid = 'privacy-toggles-24';
+    const tgJoinA = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
+    await emitAck(tgB.socket, 'room_join', { uid: tgUid });
+    const tgChan = tgJoinA.channelId;
+    const tgMembersHiddenP = waitFor(tgA.socket, 'room_members', (d) =>
+      d.channelId === tgChan && d.members.some((m) =>
+        m.nickname === tgB.hello.nickname && m.online === false &&
+        !m.lastSeenAt));
+    const tgOff = await emitAck(tgB.socket, 'privacy_settings', {
+      privacy: { readReceipts: false, onlineStatus: false,
+        lastSeen: false },
+    });
+    assert.strictEqual(tgOff.ok, true);
+    assert.deepStrictEqual(tgOff.privacy, { readReceipts: false,
+      onlineStatus: false, lastSeen: false });
+    const tgHidden = await tgMembersHiddenP;
+    assert.strictEqual(tgHidden.onlineCount, 1,
+      'online-status off appears offline in presence count');
+    let tgSeenFired = false;
+    tgA.socket.once('seen', () => { tgSeenFired = true; });
+    const tgMsgP = waitEvent(tgB.socket, 'message');
+    const tgSend = await emitAck(tgA.socket, 'message', {
+      channelId: tgChan, text: 'seen suppressed?',
+    });
+    await tgMsgP;
+    const tgSeenAck = await emitAck(tgB.socket, 'seen', {
+      channelId: tgChan, messageId: tgSend.id,
+    });
+    assert.strictEqual(tgSeenAck.suppressed, true,
+      'read-receipts off suppresses seen');
+    await sleep(250);
+    assert.strictEqual(tgSeenFired, false, 'no seen event reaches sender');
+    ok('privacy: read receipts + online status off are server-enforced');
+
+    // Last seen shown when allowed, hidden when off.
+    await emitAck(tgB.socket, 'privacy_settings', {
+      privacy: { readReceipts: true, onlineStatus: false,
+        lastSeen: true },
+    });
+    const tgOfflineP = waitFor(tgA.socket, 'room_members', (d) =>
+      d.channelId === tgChan && d.members.some((m) =>
+        m.nickname === tgB.hello.nickname && m.online === false &&
+        typeof m.lastSeenAt === 'number'));
+    tgB.socket.disconnect();
+    await tgOfflineP;
+    const tgRejoinA = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
+    assert.strictEqual(tgRejoinA.peerOnline, false);
+    assert.strictEqual(typeof tgRejoinA.peerLastSeenAt, 'number',
+      'last seen shown when allowed');
+    const tgB2 = await connectDevice(tgB.token);
+    // hello without privacy keeps stored settings; turn last seen off.
+    await emitAck(tgB2.socket, 'privacy_settings', {
+      privacy: { readReceipts: true, onlineStatus: true,
+        lastSeen: false },
+    });
+    await emitAck(tgB2.socket, 'room_join', { uid: tgUid });
+    tgB2.socket.disconnect();
+    await sleep(300);
+    const tgRejoinA2 = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
+    assert.strictEqual(tgRejoinA2.peerOnline, false);
+    assert.ok(!tgRejoinA2.peerLastSeenAt, 'last seen hidden when off');
+    ok('privacy: last seen shown/hidden per toggle');
+
+    /* ---- v25: whole website under admin control ---- */
+    // Content editing: applied to public settings, length-capped,
+    // fake encryption wording rejected.
+    const contentSave = await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ content: {
+        siteName: 'Soulmate Test', heroTagline: 'Hello <b>world</b>',
+        privateChatLabel: 'Private chat' } }),
+    });
+    assert.strictEqual(contentSave.data.ok, true, JSON.stringify(contentSave.data));
+    const pubContent = (await api('/api/site-settings')).data.settings;
+    assert.strictEqual(pubContent.content.siteName, 'Soulmate Test');
+    assert.strictEqual(pubContent.content.heroTagline, 'Hello <b>world</b>',
+      'content served raw; client applies via textContent (XSS-safe)');
+    assert.strictEqual(pubContent.features.viewOnceEnabled, true,
+      'features default on in public settings');
+    const fakeClaim = await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ content: {
+        privateChatLabel: 'End-to-End Encryption' } }),
+    });
+    assert.strictEqual(fakeClaim.status, 400,
+      'fake encryption label rejected in admin content');
+    await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ content: {
+        siteName: 'Soulmate',
+        heroTagline: 'Chat live, or with your people by UID.' } }),
+    });
+    ok('admin v25: editable site content + fake-claim guard');
+
+    // Feature toggles enforced server-side.
+    const ftA = await connectDevice();
+    const ftB = await connectDevice();
+    const ftUid = 'feature-room-25';
+    const ftJoinA = await emitAck(ftA.socket, 'room_join', { uid: ftUid });
+    await emitAck(ftB.socket, 'room_join', { uid: ftUid });
+    const ftChan = ftJoinA.channelId;
+    const ftMsg = await emitAck(ftA.socket, 'message', {
+      channelId: ftChan, text: 'feature test base',
+    });
+    assert.strictEqual(ftMsg.ok, true);
+    await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ features: {
+        imagesEnabled: false, viewOnceEnabled: false,
+        disappearingEnabled: false, stickersEnabled: false,
+        reactionsEnabled: false, messageEditEnabled: false,
+        privacyControlsEnabled: false } }),
+    });
+    assert.strictEqual((await emitAck(ftA.socket, 'image', {
+      channelId: ftChan, data: PNG })).error, 'feature_disabled',
+      'image sending blocked when admin turns it off');
+    assert.strictEqual((await emitAck(ftA.socket, 'image', {
+      channelId: ftChan, data: PNG, viewOnce: true })).error,
+      'feature_disabled', 'view once blocked when off');
+    assert.strictEqual((await emitAck(ftA.socket, 'message', {
+      channelId: ftChan, text: 'vanish?', expiresInSec: 60 })).error,
+      'feature_disabled', 'disappearing blocked when off');
+    assert.strictEqual((await emitAck(ftA.socket, 'sticker', {
+      channelId: ftChan, kind: 'sticker', stickerId: 'heart' })).error,
+      'feature_disabled', 'stickers blocked when off');
+    assert.strictEqual((await emitAck(ftB.socket, 'reaction', {
+      channelId: ftChan, messageId: ftMsg.id, emoji: '❤️' })).error,
+      'feature_disabled', 'reactions blocked when off');
+    assert.strictEqual((await emitAck(ftA.socket, 'edit_message', {
+      channelId: ftChan, messageId: ftMsg.id, text: 'edited' })).error,
+      'feature_disabled', 'message edit blocked when off');
+    assert.strictEqual((await emitAck(ftA.socket, 'privacy_settings', {
+      privacy: { readReceipts: false } })).error, 'feature_disabled',
+      'privacy controls locked when admin turns them off');
+    // Plain text still works while features are off.
+    assert.strictEqual((await emitAck(ftA.socket, 'message', {
+      channelId: ftChan, text: 'plain still works' })).ok, true);
+    await adminApi('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ features: {
+        imagesEnabled: true, viewOnceEnabled: true,
+        disappearingEnabled: true, stickersEnabled: true,
+        reactionsEnabled: true, messageEditEnabled: true,
+        privacyControlsEnabled: true } }),
+    });
+    assert.strictEqual((await emitAck(ftA.socket, 'image', {
+      channelId: ftChan, data: PNG })).ok, true,
+      'image sending works again after re-enable');
+    ok('admin v25: feature toggles block server-side and re-enable');
+
+    // Admin visibility: stats counts, users privacy, room markers.
+    const stats25 = (await adminApi('/api/admin/stats')).data;
+    assert.ok(stats25.viewOnceSent >= 1 && stats25.viewOnceOpened >= 1,
+      'overview view-once counts');
+    assert.ok(stats25.disappearingExpired >= 1,
+      'overview disappearing expired count');
+    assert.ok(typeof stats25.privacyReadReceiptsOff === 'number' &&
+      typeof stats25.privacyOnlineStatusOff === 'number' &&
+      typeof stats25.privacyLastSeenOff === 'number',
+      'overview privacy-off counts');
+    assert.ok(stats25.settings.features &&
+      stats25.settings.content.siteName === 'Soulmate',
+      'admin settings view carries features + content');
+    const users25 = (await adminApi('/api/admin/users')).data.users;
+    assert.ok(users25.length && users25.every((u) =>
+      u.privacy && typeof u.privacy.readReceipts === 'boolean' &&
+      'lastSeenAt' in u), 'users carry privacy toggles + last seen');
+    const room25 = (await adminApi(
+      '/api/admin/rooms/' + pvUid + '/messages')).data;
+    assert.ok(room25.room.viewOnceCount >= 1 &&
+      room25.room.viewOnceOpenedCount >= 1 &&
+      room25.room.disappearingExpiredCount >= 1,
+      'room view-once/disappearing counts');
+    const voAdmin25 = room25.messages.find((m) => m.id === voSend.id);
+    assert.ok(voAdmin25 && voAdmin25.viewOnce === true &&
+      voAdmin25.mediaSize === 0 && !voAdmin25.caption && !voAdmin25.data,
+      'view-once admin placeholder still enforced in v25');
+    ok('admin v25: overview/users/room visibility, privacy promises kept');
+
     // Change password: old session + old password die, new works.
     const oldCookie = adminCookie;
     const changed = await adminApi('/api/admin/change-password', {

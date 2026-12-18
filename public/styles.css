@@ -1810,3 +1810,46 @@ button:disabled{opacity:.5;cursor:not-allowed}
    scrollbar/stepper beside the Send button is hidden. */
 .composer textarea{overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none}
 .composer textarea::-webkit-scrollbar{width:0;height:0;display:none}
+
+/* v23: compact chat settings — small, clear font, minimized
+   (owner request). All options stay, in a much smaller sheet. */
+.modal-backdrop:has(.settings-modal){padding:10px}
+.settings-modal{width:min(380px,calc(100vw - 20px));
+  max-width:min(380px,calc(100vw - 20px));max-height:88dvh;
+  padding:16px 16px 14px;border-radius:18px;
+  font-family:var(--font);font-size:.88rem;line-height:1.4}
+.settings-head{display:flex;align-items:center;gap:8px}
+.settings-head h2{font-size:1.05rem;margin:0;line-height:1.25}
+.settings-back{width:36px;height:36px;min-height:36px;flex:none;padding:0;
+  border-radius:50%;border:1px solid var(--line-strong);
+  background:var(--surface-2);color:var(--ink);font-size:1.05rem;line-height:1}
+.settings-modal .modal-sub{font-size:.78rem;line-height:1.35;margin:4px 0 2px}
+.settings-h{font-size:.8rem;font-weight:800;letter-spacing:.02em;
+  text-transform:none;color:var(--ink);margin:14px 0 6px}
+.settings-note{font-size:.76rem;line-height:1.4;margin-top:4px}
+.settings-row{gap:7px;margin:5px 0}
+.settings-row.spread>span{min-width:0;font-size:.86rem;line-height:1.35}
+.settings-input{min-height:38px;padding:7px 10px;font-size:.9rem;border-radius:9px}
+.chip-row{gap:6px}
+.chip{min-height:34px;padding:6px 11px;font-size:.84rem;font-weight:650}
+.toggle-btn{min-height:34px;padding:6px 12px;font-size:.85rem}
+.settings-modal .plain-btn.small{min-height:36px;padding:6px 12px;font-size:.85rem}
+.settings-modal .start-btn{padding:10px;min-height:42px;margin-top:16px;
+  font-size:.92rem;border-radius:12px}
+.wallpaper-upload{margin-top:7px}
+.pin-set-input{max-width:130px}
+
+/* v24: privacy — private chat label, view once, disappearing */
+.private-chat-label{font-size:.68rem;font-weight:700;color:var(--accent);
+  white-space:nowrap;vertical-align:middle}
+.view-once-toggle.on{background:var(--accent);color:#04121d;border-color:var(--accent)}
+.view-once-open{background:none;border:0;color:inherit;font:inherit;
+  font-weight:700;cursor:pointer;padding:2px 0;text-align:left}
+.view-once-placeholder{font-weight:650}
+.view-once-media{max-width:min(320px,100%);max-height:360px;border-radius:12px;
+  display:block;-webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none}
+body.view-once-hidden .view-once-media{filter:blur(28px);opacity:.06}
+.view-once-note{font-size:.72rem;opacity:.78;margin-top:6px;line-height:1.4}
+.view-once-close{margin-top:8px}
+.msg-expires{font-size:.68rem;opacity:.8}

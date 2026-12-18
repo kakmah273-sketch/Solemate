@@ -92,6 +92,7 @@ const STR = {
   waitingPartner: 'Share the UID to invite your people',
   partnerJoined: 'joined the group',
   blockedBar: 'This chat is blocked. Messages cannot be sent.',
+  featureOff: 'That feature is turned off by the admin right now.',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -198,8 +199,93 @@ const PREF_DEFAULTS = {
   wallpaper: 'scene', wallpaperData: '', theme: 'ocean', bubble: 'rounded',
   fontSize: 'm', tone: 'chime', notif: true, ringtone: 'classic',
   hideMedia: false, muted: false, archived: false, pinnedChat: false,
-  lockHash: '', localName: '',
+  lockHash: '', localName: '', disappearingSec: 0,
+  fingerprintLock: false, fingerprintCredentialId: '',
 };
+/* Device-wide privacy controls (read receipts / online / last seen).
+   Stored on this device and on the server device record; the server
+   enforces them. Defaults are all on. */
+const PRIVACY_DEFAULTS = { readReceipts: true, onlineStatus: true, lastSeen: true };
+let privacySettings = null;
+function normalizePrivacyClient(input) {
+  const out = { ...PRIVACY_DEFAULTS };
+  if (input && typeof input === 'object') {
+    for (const k of Object.keys(PRIVACY_DEFAULTS)) {
+      if (typeof input[k] === 'boolean') out[k] = input[k];
+    }
+  }
+  return out;
+}
+function getPrivacy() {
+  if (!privacySettings) {
+    const stored = store.get('privacySettings', null);
+    privacySettings = normalizePrivacyClient(stored);
+  }
+  return privacySettings;
+}
+function storedPrivacy() {
+  const stored = store.get('privacySettings', null);
+  return stored ? normalizePrivacyClient(stored) : null;
+}
+function setPrivacy(patch, sendToServer = true) {
+  privacySettings = normalizePrivacyClient({ ...getPrivacy(), ...patch });
+  store.set('privacySettings', privacySettings);
+  if (sendToServer && socket && socket.connected) {
+    socket.emit('privacy_settings', { privacy: privacySettings }, (res) => {
+      if (res && res.ok && res.privacy) {
+        privacySettings = normalizePrivacyClient(res.privacy);
+        store.set('privacySettings', privacySettings);
+      }
+    });
+  }
+  return privacySettings;
+}
+/* v25 admin-controlled features + content (defaults = all on /
+   original wording until the server settings arrive). */
+const FEATURE_DEFAULTS = {
+  imagesEnabled: true, voiceMessagesEnabled: true,
+  videoMessagesEnabled: true, stickersEnabled: true, gifsEnabled: true,
+  reactionsEnabled: true, messageEditEnabled: true,
+  disappearingEnabled: true, viewOnceEnabled: true,
+  chatLockEnabled: true, fingerprintEnabled: true,
+  privacyControlsEnabled: true, typingEnabled: true,
+};
+const CONTENT_DEFAULTS = {
+  siteName: 'Soulmate',
+  heroTagline: 'Chat live, or with your people by UID.',
+  liveTitle: 'Direct Live Chat',
+  liveLine: 'Connect with someone online now.',
+  uidTitle: 'Search UID',
+  uidLine: 'One UID, your group \u2014 up to 20 people.',
+  privateChatLabel: 'Private chat',
+};
+function featureOn(key) {
+  const f = (typeof siteSettings !== 'undefined' && siteSettings.features) || {};
+  return f[key] !== false;
+}
+function featureOffToast(res) {
+  if (res && res.error === 'feature_disabled') {
+    toast(res.message || STR.featureOff);
+    return true;
+  }
+  return false;
+}
+function disappearingPayload() {
+  if (!featureOn('disappearingEnabled')) return {};
+  const sec = Number(getPrefs().disappearingSec) || 0;
+  return sec > 0 ? { expiresInSec: sec } : {};
+}
+let imageViewOnce = false;
+let videoViewOnce = false;
+function setViewOnceToggle(kind, on) {
+  if (kind === 'image') imageViewOnce = Boolean(on);
+  else videoViewOnce = Boolean(on);
+  const btn = $(kind === 'image' ? 'imageViewOnceToggle' : 'videoViewOnceToggle');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(Boolean(on)));
+    btn.classList.toggle('on', Boolean(on));
+  }
+}
 function chatKey() {
   return currentConv ? (currentConv.uid || 'live') : 'live';
 }
@@ -317,6 +403,108 @@ async function hashPin(pin) {
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return 'fnv:' + (h >>> 0).toString(16);
 }
+
+/* Fingerprint lock: optional WebAuthn platform-authenticator gate
+   for a PIN-locked chat, on this device only. There is no server
+   verification; the PIN always remains as fallback. */
+function fingerprintSupported() {
+  return Boolean(window.isSecureContext && window.PublicKeyCredential &&
+    navigator.credentials && navigator.credentials.create &&
+    navigator.credentials.get);
+}
+async function fingerprintAvailable() {
+  if (!fingerprintSupported()) return false;
+  try {
+    if (PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
+      return await PublicKeyCredential
+        .isUserVerifyingPlatformAuthenticatorAvailable();
+    }
+  } catch { return false; }
+  return true;
+}
+function bufferToBase64Url(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function base64UrlToBuffer(str) {
+  const pad = '='.repeat((4 - (str.length % 4)) % 4);
+  const bin = atob((str + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+async function registerFingerprint(key) {
+  if (!(await fingerprintAvailable())) return false;
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const userId = new Uint8Array(16);
+  crypto.getRandomValues(userId);
+  const cred = await navigator.credentials.create({
+    publicKey: {
+      challenge,
+      rp: { name: 'Soulmate', id: window.location.hostname },
+      user: { id: userId, name: 'soulmate-chat-lock',
+        displayName: 'Soulmate chat lock' },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+      ],
+      authenticatorSelection: {
+        authenticatorAttachment: 'platform',
+        userVerification: 'required',
+        residentKey: 'preferred',
+      },
+      timeout: 60000,
+      attestation: 'none',
+    },
+  });
+  if (!cred || !cred.rawId) return false;
+  setPref(key, { fingerprintLock: true,
+    fingerprintCredentialId: bufferToBase64Url(cred.rawId) });
+  return true;
+}
+async function verifyFingerprint(key) {
+  const prefs = getPrefs(key);
+  if (!prefs.fingerprintLock || !prefs.fingerprintCredentialId) return false;
+  if (!(await fingerprintAvailable())) return false;
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const assertion = await navigator.credentials.get({
+    publicKey: {
+      challenge,
+      allowCredentials: [{
+        id: base64UrlToBuffer(prefs.fingerprintCredentialId),
+        type: 'public-key', transports: ['internal'],
+      }],
+      userVerification: 'required',
+      timeout: 60000,
+    },
+  });
+  return Boolean(assertion);
+}
+function refreshFingerprintUI() {
+  const prefs = getPrefs();
+  setToggleBtn('fingerprintToggleBtn', prefs.fingerprintLock);
+  const note = $('fingerprintNote');
+  if (!note) return;
+  if (!fingerprintSupported()) {
+    note.textContent = 'Fingerprint unlock is not available in this ' +
+      'browser. Your PIN still works.';
+    return;
+  }
+  note.textContent = prefs.fingerprintLock
+    ? 'Fingerprint unlock is on for this chat, on this device only. Your PIN still works.'
+    : 'Optional fingerprint unlock on this device only. Your PIN still works.';
+  fingerprintAvailable().then((ok) => {
+    if (!ok && note) {
+      note.textContent = 'No fingerprint sensor is available here. ' +
+        'Your PIN still works.';
+    }
+  }).catch(() => {});
+}
+
 function emitRecording(kind, isRecording) {
   if (!socket || !currentConv) return;
   socket.emit('recording',
@@ -332,6 +520,7 @@ function scrollToMessage(id) {
 }
 
 function showScreen(name) {
+  currentScreen = name;
   for (const s of ['home', 'waiting', 'chat', 'restricted']) {
     $('screen-' + s).classList.toggle('hidden', s !== name);
   }
@@ -340,7 +529,110 @@ function showScreen(name) {
     document.body.classList.toggle('in-chat', name === 'chat');
   }
   window.scrollTo({ top: 0 });
+  // Phone back from chat/waiting returns home instead of leaving.
+  if (name !== 'home') ensureBackGuard();
+  else if (!anyLayerOpen()) consumeBackGuard();
 }
+/* Phone back button (owner request): back from chat settings or any
+   function returns to the chat underneath — it must never throw the
+   user out of the site. A single history guard entry is pushed when
+   entering chat/waiting or opening any layer; popstate closes the
+   top layer first, then chat -> home, waiting -> home. On the home
+   screen with nothing open, back behaves normally. */
+const BACK_LAYERS = ['warningAlert', 'pinModal', 'settingsModal',
+  'forwardModal', 'starredModal', 'infoModal', 'reportModal',
+  'safetyModal', 'msgMenu', 'overflowMenu', 'attachSheet',
+  'stickerPanel', 'emojiPanel', 'videoPanel', 'recordBar',
+  'imagePreviewBar', 'selectBar', 'editBar', 'replyBar', 'helpPanel'];
+let currentScreen = 'home';
+let backGuardActive = false;
+let suppressNextPop = false;
+let backNavReady = false;
+function ensureBackGuard() {
+  if (backGuardActive || typeof history === 'undefined' || !history.pushState) return;
+  try {
+    history.pushState({ soulmateBackGuard: true }, '');
+    backGuardActive = true;
+  } catch { /* history unavailable: in-app back buttons still work */ }
+}
+function consumeBackGuard() {
+  if (!backGuardActive || typeof history === 'undefined') return;
+  backGuardActive = false;
+  suppressNextPop = true;
+  try { history.back(); } catch { suppressNextPop = false; }
+}
+function isLayerOpen(id) {
+  const el = $(id);
+  return Boolean(el && el.classList && !el.classList.contains('hidden'));
+}
+function anyLayerOpen() {
+  return selectMode || BACK_LAYERS.some(isLayerOpen);
+}
+function closeTopLayer() {
+  const hide = (id) => { const el = $(id); if (el) el.classList.add('hidden'); };
+  if (isLayerOpen('warningAlert')) { hide('warningAlert'); return true; }
+  if (isLayerOpen('pinModal')) { pendingLockedUid = null; hide('pinModal'); return true; }
+  for (const id of ['settingsModal', 'forwardModal', 'starredModal',
+                    'infoModal', 'reportModal', 'safetyModal']) {
+    if (isLayerOpen(id)) { hide(id); return true; }
+  }
+  if (isLayerOpen('msgMenu')) { closeMsgMenu(); return true; }
+  if (isLayerOpen('overflowMenu')) {
+    hide('overflowMenu');
+    const btn = $('overflowBtn');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    return true;
+  }
+  for (const id of ['attachSheet', 'stickerPanel', 'emojiPanel']) {
+    if (isLayerOpen(id)) { hide(id); return true; }
+  }
+  if (isLayerOpen('videoPanel')) { closeVideoRecorder(); return true; }
+  if (isLayerOpen('recordBar')) { cancelRecording(); return true; }
+  if (isLayerOpen('imagePreviewBar')) { clearPendingImage(); return true; }
+  if (selectMode || isLayerOpen('selectBar')) { exitSelectMode(); return true; }
+  if (isLayerOpen('editBar')) { cancelEditMessage(); return true; }
+  if (isLayerOpen('replyBar')) { clearReplyTarget(); return true; }
+  if (isLayerOpen('helpPanel')) { hide('helpPanel'); return true; }
+  return false;
+}
+function handlePhoneBack() {
+  backGuardActive = false;
+  if (closeTopLayer()) {
+    // Back landed on the chat (or home) underneath the layer.
+    if (currentScreen !== 'home' || anyLayerOpen()) ensureBackGuard();
+    return;
+  }
+  if (currentScreen === 'chat') { backHome(); return; }
+  if (currentScreen === 'waiting') {
+    if (socket) socket.emit('live_leave', {});
+    showScreen('home');
+    return;
+  }
+  if (currentScreen === 'restricted') { showScreen('home'); return; }
+  // Home with nothing open: guard already consumed, next back leaves.
+}
+function initBackNavigation() {
+  if (backNavReady || typeof window === 'undefined' ||
+      !window.addEventListener) return;
+  backNavReady = true;
+  window.addEventListener('popstate', () => {
+    if (suppressNextPop) { suppressNextPop = false; return; }
+    handlePhoneBack();
+  });
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(() => {
+      if (anyLayerOpen()) ensureBackGuard();
+      else if (currentScreen === 'home') consumeBackGuard();
+    });
+    for (const id of BACK_LAYERS) {
+      const el = $(id);
+      if (el && el.classList) {
+        observer.observe(el, { attributes: true, attributeFilter: ['class'] });
+      }
+    }
+  }
+}
+
 function initialOf(name) {
   return ([...(name || 'S')][0] || 'S').toUpperCase();
 }
@@ -580,10 +872,61 @@ function showWaitingError(msg) {
 }
 /* Admin-controlled site settings (announcement / maintenance / toggles) */
 let siteSettings = { maintenance: false, liveChatEnabled: true, uidEnabled: true,
-  callsEnabled: true, groupLimit: 20, announcement: null };
+  callsEnabled: true, groupLimit: 20, announcement: null,
+  features: { ...FEATURE_DEFAULTS }, content: { ...CONTENT_DEFAULTS } };
 function applySiteSettings(next) {
   if (!next || typeof next !== 'object') return;
-  siteSettings = { ...siteSettings, ...next };
+  siteSettings = { ...siteSettings, ...next,
+    features: { ...FEATURE_DEFAULTS, ...(next.features || {}) },
+    content: { ...CONTENT_DEFAULTS, ...(next.content || {}) } };
+  // v25 editable content (textContent only — never innerHTML).
+  const c = siteSettings.content;
+  const setText = (id, value) => {
+    const el = $(id);
+    if (el && value) el.textContent = value;
+  };
+  setText('brandText', c.siteName);
+  setText('heroTitle', c.siteName);
+  setText('heroSub', c.heroTagline);
+  setText('liveTitle', c.liveTitle);
+  setText('liveLine', c.liveLine);
+  setText('uidTitle', c.uidTitle);
+  setText('uidLine', c.uidLine);
+  const label = c.privateChatLabel || CONTENT_DEFAULTS.privateChatLabel;
+  const priv = $('privateChatLabel');
+  if (priv) {
+    priv.textContent = '\uD83D\uDD12 ' + label;
+    priv.title = label;
+  }
+  setText('privacyHeading', 'Privacy \u00B7 \uD83D\uDD12 ' + label);
+  setText('privacyNote', label + ', protected in transit. ' +
+    'Safety reports can be reviewed by the admin.');
+  if (c.siteName && typeof document !== 'undefined') {
+    document.title = c.siteName + ' \u2014 Live Chat & Private UID Chat';
+  }
+  // v25 feature visibility: hide controls the admin turned off.
+  if (document.querySelectorAll) {
+    document.querySelectorAll('[data-feature]').forEach((el) => {
+      el.classList.toggle('hidden', !featureOn(el.dataset.feature));
+    });
+  }
+  const attachBtn = $('attachBtn');
+  if (attachBtn) {
+    const anyAttach = ['imagesEnabled', 'videoMessagesEnabled',
+      'gifsEnabled', 'stickersEnabled'].some((k) => featureOn(k));
+    attachBtn.classList.toggle('hidden', !anyAttach);
+  }
+  if (!featureOn('viewOnceEnabled')) {
+    setViewOnceToggle('image', false);
+    setViewOnceToggle('video', false);
+    const imgToggle = $('imageViewOnceToggle');
+    if (imgToggle) imgToggle.classList.add('hidden');
+    const vidToggle = $('videoViewOnceToggle');
+    if (vidToggle) vidToggle.classList.add('hidden');
+  } else {
+    const imgToggle = $('imageViewOnceToggle');
+    if (imgToggle) imgToggle.classList.remove('hidden');
+  }
   for (const id of ['announcementBar', 'announcementBarChat']) {
     const bar = $(id);
     if (!bar) continue;
@@ -660,7 +1003,8 @@ function nextLiveChat() {
 function enterUidChat(rawUid) {
   const uid = normalizeUid(rawUid);
   const prefs = getPrefs(uid);
-  if (/^[a-z0-9][a-z0-9_-]{2,39}$/.test(uid) && prefs.lockHash &&
+  if (featureOn('chatLockEnabled') &&
+      /^[a-z0-9][a-z0-9_-]{2,39}$/.test(uid) && prefs.lockHash &&
       !unlockedChats.has(uid)) {
     // Device-local chat lock: verify the PIN before joining.
     $('uidInput').value = uid;
@@ -668,6 +1012,13 @@ function enterUidChat(rawUid) {
     pendingLockedUid = uid;
     $('pinInput').value = '';
     $('pinError').classList.add('hidden');
+    const fpBtn = $('fingerprintUnlockBtn');
+    const fpNote = $('fingerprintUnlockNote');
+    const fpOn = Boolean(featureOn('fingerprintEnabled') &&
+      prefs.fingerprintLock &&
+      prefs.fingerprintCredentialId && fingerprintSupported());
+    if (fpBtn) fpBtn.classList.toggle('hidden', !fpOn);
+    if (fpNote) fpNote.classList.toggle('hidden', !fpOn);
     $('pinModal').classList.remove('hidden');
     setTimeout(() => $('pinInput').focus(), 60);
     return;
@@ -810,6 +1161,13 @@ function renderMsgMeta(entry) {
     ed.className = 'msg-edited';
     ed.textContent = 'Edited';
     entry.metaEl.appendChild(ed);
+  }
+  if (meta.expiresAt && !entry.deleted) {
+    const exp = document.createElement('span');
+    exp.className = 'msg-expires';
+    exp.textContent = '⏳';
+    exp.title = 'Disappearing message';
+    entry.metaEl.appendChild(exp);
   }
   const time = document.createElement('span');
   time.className = 'msg-time';
@@ -973,6 +1331,14 @@ function wrapMessage(bubble, opts) {
     }
     maybeSendSeen(id);
   }
+  if (meta && meta.expiresAt) {
+    const delay = Number(meta.expiresAt) - Date.now();
+    if (delay <= 0) {
+      setTimeout(() => removeMessageWrap(id), 0);
+    } else if (delay < 2147483647) {
+      setTimeout(() => removeMessageWrap(id), delay);
+    }
+  }
   if (!renderingHistory) box.scrollTop = box.scrollHeight;
   return wrap;
 }
@@ -1102,8 +1468,9 @@ function openMsgMenu(id, anchorEl) {
   const entry = msgRegistry.get(id);
   const row = $('msgMenuReactions');
   row.innerHTML = '';
-  row.classList.toggle('hidden', entry.deleted);
-  if (!entry.deleted) {
+  row.classList.toggle('hidden',
+    entry.deleted || !featureOn('reactionsEnabled'));
+  if (!entry.deleted && featureOn('reactionsEnabled')) {
     const mine = entry.reactions.me;
     for (const emoji of REACTION_EMOJIS) {
       const btn = document.createElement('button');
@@ -1132,7 +1499,8 @@ function openMsgMenu(id, anchorEl) {
     if (entry.text) {
       add('🔤 Select text', () => { closeMsgMenu(); selectMessageText(id); });
     }
-    if (entry.side === 'me' && entry.msgKind === 'text' &&
+    if (featureOn('messageEditEnabled') && entry.side === 'me' &&
+        entry.msgKind === 'text' &&
         Date.now() - entry.ts < 15 * 60 * 1000) {
       add('✏️ Edit', () => { closeMsgMenu(); startEditMessage(id); });
     }
@@ -1190,7 +1558,7 @@ async function saveEditMessage() {
     applyEditedMessage(id, res.text || text, res.editedAt || Date.now());
     cancelEditMessage();
   } else {
-    toast(res && res.error === 'edit_expired'
+    if (!featureOffToast(res)) toast(res && res.error === 'edit_expired'
       ? 'This message can no longer be edited (15 minute limit).'
       : 'Could not edit this message.');
     if (res && res.error === 'edit_expired') cancelEditMessage();
@@ -1521,7 +1889,7 @@ function sendReaction(id, emoji) {
   if (!socket || !currentConv) return;
   socket.emit('reaction',
     { channelId: currentConv.channelId, messageId: id, emoji }, (res) => {
-      if (!res || !res.ok) return;
+      if (!res || !res.ok) { featureOffToast(res); return; }
       applyReaction(id, res.emoji, res.slot, 'You', true);
     });
 }
@@ -1599,6 +1967,7 @@ function showSeen(messageId) {
   box.scrollTop = box.scrollHeight;
 }
 function maybeSendSeen(messageId) {
+  if (!getPrivacy().readReceipts) return;
   if (!socket || !currentConv || !messageId) return;
   if (document.visibilityState !== 'visible') return;
   if (lastSeenSentId === messageId) return;
@@ -1673,8 +2042,13 @@ function renderHistoryMessage(m) {
     deliveredCount: m.deliveredCount, readCount: m.readCount,
     starred: m.starred,
   };
-  if (m.meta && m.meta.deleted) {
+  if (m.meta && m.meta.expiresAt && m.meta.expiresAt <= Date.now()) {
+    return;
+  } else if (m.meta && m.meta.deleted) {
     addMessage('', side, { ...opts, msgKind: m.kind || 'text' });
+  } else if (m.meta && m.meta.viewOnce &&
+      (m.kind === 'image' || m.kind === 'video')) {
+    addViewOnceMessage(m.kind, side, opts);
   } else if ((m.kind === 'sticker' || m.kind === 'gif') && m.meta) {
     addStickerMessage(m.kind, m.meta.stickerId, side, opts);
   } else if (m.kind === 'video' && m.data) {
@@ -1691,6 +2065,10 @@ function renderHistoryMessage(m) {
   }
 }
 
+function fmtLastSeen(ts) {
+  if (!ts) return 'Offline — messages are saved';
+  return 'Last seen ' + fmtDayLabel(ts).toLowerCase() + ' ' + fmtClock(ts);
+}
 function updateChatHeader() {
   if (!currentConv) return;
   const nameEl = $('peerName');
@@ -1700,9 +2078,10 @@ function updateChatHeader() {
   const displayName = currentConv.chatName || getPrefs().localName || '';
   if (currentConv.mode === 'live') {
     nameEl.textContent = displayName || currentConv.peerName;
-    statusEl.textContent = 'Active now';
+    statusEl.textContent = currentConv.peerOnline === false
+      ? fmtLastSeen(currentConv.peerLastSeenAt) : 'Active now';
     avatarEl.textContent = initialOf(currentConv.peerName);
-    dotEl.classList.remove('hidden');
+    dotEl.classList.toggle('hidden', currentConv.peerOnline === false);
   } else if (currentConv.memberCount > 2) {
     nameEl.textContent = displayName || 'Group chat';
     statusEl.textContent = currentConv.memberCount + ' members · ' +
@@ -1714,7 +2093,7 @@ function updateChatHeader() {
   } else if (currentConv.memberCount === 2) {
     nameEl.textContent = displayName || currentConv.peerName;
     statusEl.textContent = currentConv.peerOnline
-      ? 'Active now' : 'Offline — messages are saved';
+      ? 'Active now' : fmtLastSeen(currentConv.peerLastSeenAt);
     avatarEl.textContent = initialOf(currentConv.peerName);
     dotEl.classList.toggle('hidden', !currentConv.peerOnline);
   } else {
@@ -1737,6 +2116,7 @@ function applyMembers(data) {
   if (currentConv.memberCount === 2 && solePeer.length === 1) {
     currentConv.peerName = solePeer[0].nickname;
     currentConv.peerOnline = Boolean(solePeer[0].online);
+    currentConv.peerLastSeenAt = solePeer[0].lastSeenAt || null;
   }
   updateChatHeader();
 }
@@ -1749,7 +2129,8 @@ function enterChat(res, opts = {}) {
     blocked: Boolean(res.blocked),
     blockedSlots: new Set(res.blockedSlots || []),
     peerJoined: res.mode === 'live' ? true : Boolean(res.peerJoined),
-    peerOnline: Boolean(res.peerOnline),
+    peerOnline: res.peerOnline === undefined ? true : Boolean(res.peerOnline),
+    peerLastSeenAt: res.peerLastSeenAt || null,
     members: res.members || [],
     memberCount: typeof res.memberCount === 'number'
       ? res.memberCount : (res.mode === 'live' ? 2 : 1),
@@ -1859,8 +2240,139 @@ function backHome() {
   fetchRecentSummary();
 }
 
+
+/* ---- view once photo/video ----
+   The media bytes are never in the message payload. The recipient
+   taps the placeholder; the server returns the media once and
+   deletes its stored copy. A web page cannot truly block phone
+   screenshots, so viewing only hides/blurs when leaving the screen
+   and offers no download/context-menu affordance. */
+function viewOnceLabel(kind, side, opened) {
+  const what = kind === 'video' ? 'video' : 'photo';
+  if (opened) return '👁 View once ' + what + ' · Opened';
+  if (side === 'me') return '👁 View once ' + what + ' · Waiting to be opened';
+  return '👁 View once ' + what + ' · Tap to view once';
+}
+function renderViewOncePlaceholder(entry) {
+  const meta = entry.meta || {};
+  const opened = Boolean(meta.viewOnceOpened);
+  entry.bubble.classList.add('view-once-msg');
+  entry.bubble.innerHTML = '';
+  if (entry.side === 'peer' && !opened && !entry.deleted) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'view-once-open';
+    btn.textContent = viewOnceLabel(entry.msgKind, entry.side, false) +
+      (isGroupChat() ? ' (first to open uses it)' : '');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openViewOnce(entry.id);
+    });
+    entry.bubble.appendChild(btn);
+  } else {
+    const span = document.createElement('span');
+    span.className = 'view-once-placeholder';
+    span.textContent = viewOnceLabel(entry.msgKind, entry.side, opened);
+    entry.bubble.appendChild(span);
+  }
+  entry.bubble.appendChild(entry.metaEl);
+  renderMsgMeta(entry);
+}
+function addViewOnceMessage(kind, side, opts = {}) {
+  const div = document.createElement('div');
+  div.className = 'msg view-once-msg ' + side;
+  appendQuote(div, opts.replyTo);
+  const wrap = wrapMessage(div, { ...opts, side, msgKind: kind,
+    snippet: kind === 'video' ? '[view once video]' : '[view once photo]' });
+  const entry = msgRegistry.get(opts.id);
+  if (entry && !entry.deleted) renderViewOncePlaceholder(entry);
+  return wrap;
+}
+function applyViewOnceOpened(id, openedByNickname) {
+  const entry = msgRegistry.get(id);
+  if (!entry) return;
+  entry.meta = { ...(entry.meta || {}), viewOnce: true,
+    viewOnceOpened: true, viewOnceOpenedByNickname: openedByNickname || null };
+  delete entry.meta.caption;
+  if (!entry.viewOnceViewing) renderViewOncePlaceholder(entry);
+}
+function closeViewOnceViewer(entry) {
+  if (!entry) return;
+  entry.viewOnceViewing = false;
+  if (entry.viewOnceUrl) URL.revokeObjectURL(entry.viewOnceUrl);
+  entry.viewOnceUrl = null;
+  renderViewOncePlaceholder(entry);
+}
+function openViewOnce(id) {
+  const entry = msgRegistry.get(id);
+  if (!entry || !socket || !currentConv || entry.viewOnceOpening) return;
+  entry.viewOnceOpening = true;
+  socket.emit('view_once_open',
+    { channelId: currentConv.channelId, messageId: id }, (res) => {
+      entry.viewOnceOpening = false;
+      if (!res || !res.ok) {
+        if (res && res.error === 'already_opened') {
+          applyViewOnceOpened(id, null);
+          toast('This view-once ' +
+            (entry.msgKind === 'video' ? 'video' : 'photo') +
+            ' was already opened.');
+        } else if (!featureOffToast(res)) toast('Could not open it. Try again.');
+        return;
+      }
+      entry.meta = { ...(entry.meta || {}), viewOnce: true,
+        viewOnceOpened: true };
+      entry.viewOnceViewing = true;
+      const url = URL.createObjectURL(new Blob([res.data],
+        { type: res.mime || (res.kind === 'video' ? 'video/webm' : 'image/jpeg') }));
+      entry.viewOnceUrl = url;
+      entry.bubble.innerHTML = '';
+      let mediaEl;
+      if (res.kind === 'video') {
+        mediaEl = document.createElement('video');
+        mediaEl.src = url;
+        mediaEl.controls = true;
+        mediaEl.playsInline = true;
+        mediaEl.setAttribute('controlsList', 'nodownload');
+        mediaEl.disablePictureInPicture = true;
+      } else {
+        mediaEl = document.createElement('img');
+        mediaEl.src = url;
+        mediaEl.alt = 'View once photo';
+        mediaEl.draggable = false;
+      }
+      mediaEl.className = 'view-once-media';
+      mediaEl.addEventListener('contextmenu', (e) => e.preventDefault());
+      entry.bubble.appendChild(mediaEl);
+      if (res.caption) {
+        const cap = document.createElement('div');
+        cap.className = 'msg-caption';
+        cap.textContent = res.caption;
+        entry.bubble.appendChild(cap);
+      }
+      const note = document.createElement('div');
+      note.className = 'view-once-note';
+      note.textContent = 'Hides when you leave this screen. ' +
+        'Screenshots cannot be fully blocked on the web.';
+      entry.bubble.appendChild(note);
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'plain-btn small view-once-close';
+      closeBtn.textContent = 'Close';
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeViewOnceViewer(entry);
+      });
+      entry.bubble.appendChild(closeBtn);
+      entry.bubble.appendChild(entry.metaEl);
+      renderMsgMeta(entry);
+      const box = $('messages');
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+}
+
 /* ---------------- image / voice messages ---------------- */
 function addImageMessage(url, kind, opts = {}) {
+  if (opts.meta && opts.meta.viewOnce) return addViewOnceMessage('image', kind, opts);
   const div = document.createElement('div');
   div.className = 'msg image-msg ' + kind;
   appendQuote(div, opts.replyTo);
@@ -1887,6 +2399,7 @@ async function prepareImage(file) {
 function clearPendingImage() {
   if (pendingImage) URL.revokeObjectURL(pendingImage.url);
   pendingImage = null;
+  setViewOnceToggle('image', false);
   const bar = $('imagePreviewBar');
   if (bar) bar.classList.add('hidden');
   const cap = $('imageCaptionInput');
@@ -1909,19 +2422,24 @@ async function sendPendingImage() {
   if (!pendingImage || !socket || !currentConv) return;
   const { blob, url } = pendingImage;
   const caption = $('imageCaptionInput').value.trim().slice(0, 200);
+  const viewOnce = imageViewOnce;
+  setViewOnceToggle('image', false);
   pendingImage = null;
   $('imagePreviewBar').classList.add('hidden');
   $('imageCaptionInput').value = '';
   const data = await blob.arrayBuffer();
   socket.emit('image',
-    { channelId: currentConv.channelId, data, ...(caption ? { caption } : {}), ...replyPayload() }, (res) => {
+    { channelId: currentConv.channelId, data, ...(caption ? { caption } : {}),
+      ...(viewOnce ? { viewOnce: true } : {}), ...disappearingPayload(),
+      ...replyPayload() }, (res) => {
       if (res && res.ok) {
+        if (viewOnce) URL.revokeObjectURL(url);
         addImageMessage(url, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts,
           meta: res.meta || (caption ? { caption } : null) });
         clearReplyTarget();
       } else {
         URL.revokeObjectURL(url);
-        toast(res && res.error === 'too_large' ? STR.mediaTooLarge
+        if (!featureOffToast(res)) toast(res && res.error === 'too_large' ? STR.mediaTooLarge
           : res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
       }
     });
@@ -1951,17 +2469,19 @@ function addStickerMessage(kind, stickerId, side, opts = {}) {
 function sendSticker(kind, stickerId) {
   if (!socket || !currentConv) return;
   socket.emit('sticker',
-    { channelId: currentConv.channelId, kind, stickerId, ...replyPayload() },
+    { channelId: currentConv.channelId, kind, stickerId,
+      ...disappearingPayload(), ...replyPayload() },
     (res) => {
       if (res && res.ok) {
         addStickerMessage(kind, stickerId, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts, meta: res.meta });
         clearReplyTarget();
-      } else toast(res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
+      } else if (!featureOffToast(res)) toast(res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
     });
 }
 
 /* ---- video message (record with camera, max 60s / 8 MB) ---- */
 function addVideoMessage(url, duration, kind, opts = {}) {
+  if (opts.meta && opts.meta.viewOnce) return addViewOnceMessage('video', kind, opts);
   const div = document.createElement('div');
   div.className = 'msg video-msg ' + kind;
   appendQuote(div, opts.replyTo);
@@ -1988,6 +2508,9 @@ function setVideoPanelState(state) {
   $('videoStopBtn').classList.toggle('hidden', state !== 'recording');
   $('videoRetakeBtn').classList.toggle('hidden', state !== 'preview');
   $('videoSendBtn').classList.toggle('hidden', state !== 'preview');
+  const voToggle = $('videoViewOnceToggle');
+  if (voToggle) voToggle.classList.toggle('hidden',
+    state !== 'preview' || !featureOn('viewOnceEnabled'));
   $('videoRecDot').classList.toggle('hidden', state !== 'recording');
   const capInput = $('videoCaptionInput');
   if (capInput) capInput.classList.toggle('hidden', state !== 'preview');
@@ -2020,6 +2543,7 @@ function closeVideoRecorder() {
   if (preview) { preview.pause(); preview.removeAttribute('src'); preview.srcObject = null; }
   const cap = $('videoCaptionInput');
   if (cap) cap.value = '';
+  setViewOnceToggle('video', false);
 }
 async function openVideoRecorder() {
   if (!inChat || videoStream || pendingVideo) return;
@@ -2118,6 +2642,8 @@ async function sendPendingVideo() {
   if (!pendingVideo || !socket || !currentConv) return;
   const { blob, url, duration } = pendingVideo;
   const caption = $('videoCaptionInput').value.trim().slice(0, 200);
+  const viewOnce = videoViewOnce;
+  setViewOnceToggle('video', false);
   pendingVideo = null;
   $('videoPanel').classList.add('hidden');
   $('videoCaptionInput').value = '';
@@ -2125,15 +2651,18 @@ async function sendPendingVideo() {
   preview.pause(); preview.removeAttribute('src');
   const data = await blob.arrayBuffer();
   socket.emit('video',
-    { channelId: currentConv.channelId, data, duration, ...(caption ? { caption } : {}), ...replyPayload() },
+    { channelId: currentConv.channelId, data, duration, ...(caption ? { caption } : {}),
+      ...(viewOnce ? { viewOnce: true } : {}), ...disappearingPayload(),
+      ...replyPayload() },
     (res) => {
       if (res && res.ok) {
+        if (viewOnce) URL.revokeObjectURL(url);
         addVideoMessage(url, duration, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts,
           meta: res.meta || (caption ? { caption } : null) });
         clearReplyTarget();
       } else {
         URL.revokeObjectURL(url);
-        toast(res && res.error === 'too_large' ? STR.videoTooLarge
+        if (!featureOffToast(res)) toast(res && res.error === 'too_large' ? STR.videoTooLarge
           : res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed, 5000);
       }
     });
@@ -2295,7 +2824,8 @@ async function sendPendingVoice() {
   hideRecordBar();
   const data = await blob.arrayBuffer();
   socket.emit('voice',
-    { channelId: currentConv.channelId, data, duration, ...replyPayload() },
+    { channelId: currentConv.channelId, data, duration,
+      ...disappearingPayload(), ...replyPayload() },
     (res) => {
       if (res && res.ok) {
         addVoiceMessage(url, duration, 'me',
@@ -2303,7 +2833,7 @@ async function sendPendingVoice() {
         clearReplyTarget();
       } else {
         URL.revokeObjectURL(url);
-        toast(res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
+        if (!featureOffToast(res)) toast(res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
       }
     });
 }
@@ -2773,6 +3303,12 @@ function ensureSocket() {
   });
   socket.on('image', (msg) => {
     if (!inThisChat(msg)) { handleOtherRoomMessage(msg, '[image]'); return; }
+    if (msg.meta && msg.meta.viewOnce) {
+      clearTyper(msg.fromSlot || msg.fromNickname);
+      addViewOnceMessage('image', 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot, meta: msg.meta });
+      playMessageTone(chatKey());
+      return;
+    }
     if (!msg.data) return;
     clearTyper(msg.fromSlot || msg.fromNickname);
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'image/jpeg' }));
@@ -2781,6 +3317,12 @@ function ensureSocket() {
   });
   socket.on('video', (msg) => {
     if (!inThisChat(msg)) { handleOtherRoomMessage(msg, '[video message]'); return; }
+    if (msg.meta && msg.meta.viewOnce) {
+      clearTyper(msg.fromSlot || msg.fromNickname);
+      addViewOnceMessage('video', 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot, meta: msg.meta });
+      playMessageTone(chatKey());
+      return;
+    }
     if (!msg.data) return;
     clearTyper(msg.fromSlot || msg.fromNickname);
     const url = URL.createObjectURL(new Blob([msg.data], { type: msg.mime || 'video/webm' }));
@@ -2853,6 +3395,17 @@ function ensureSocket() {
   });
   socket.on('seen', (event) => {
     if (inThisChat(event)) recordSeen(event.messageId, event.slot, event.nickname);
+  });
+  socket.on('view_once_opened', (event) => {
+    if (inThisChat(event)) {
+      applyViewOnceOpened(event.messageId, event.openedByNickname);
+    }
+  });
+  socket.on('peer_presence', (event) => {
+    if (!inThisChat(event) || !currentConv) return;
+    currentConv.peerOnline = Boolean(event.peerOnline);
+    currentConv.peerLastSeenAt = event.peerLastSeenAt || null;
+    updateChatHeader();
   });
   socket.on('abuse_warning', (abuse) => showAbuseWarning(abuse));
   socket.on('typing', (event) => {
@@ -2938,11 +3491,17 @@ function hello() {
     const attempt = () => {
       ensureSocket();
       if (!socket) { clearTimeout(timer); finish({ ok: false, error: 'no_socket_lib' }); return; }
-      const send = () => socket.emit('hello', { deviceId: deviceId() }, (res) => {
+      const stored = storedPrivacy();
+      const send = () => socket.emit('hello',
+        { deviceId: deviceId(), ...(stored ? { privacy: stored } : {}) }, (res) => {
         clearTimeout(timer);
         if (!res || !res.ok) { finish(res || { ok: false }); return; }
         helloDone = true;
         myNickname = res.nickname;
+        if (res.privacy) {
+          privacySettings = normalizePrivacyClient(res.privacy);
+          store.set('privacySettings', privacySettings);
+        }
         if (res.settings) applySiteSettings(res.settings);
         if (res.unbannedNotice) toast(STR.unbanned, 5000);
         if (res.restricted) showRestricted(res.helpMessages);
@@ -2995,6 +3554,13 @@ function refreshSettingsUI() {
   setToggleBtn('muteToggleBtn', prefs.muted);
   setToggleBtn('pinChatToggleBtn', prefs.pinnedChat);
   setToggleBtn('archiveToggleBtn', prefs.archived);
+  const privacy = getPrivacy();
+  setToggleBtn('readReceiptsToggleBtn', privacy.readReceipts);
+  setToggleBtn('onlineStatusToggleBtn', privacy.onlineStatus);
+  setToggleBtn('lastSeenToggleBtn', privacy.lastSeen);
+  markChips('disappearingChips', 'disappearing',
+    String(prefs.disappearingSec || 0));
+  refreshFingerprintUI();
   if (document.activeElement !== $('chatNameInput')) {
     $('chatNameInput').value =
       (currentConv && currentConv.chatName) || prefs.localName || '';
@@ -3034,6 +3600,7 @@ async function compressWallpaper(file) {
 
 /* ---------------- events ---------------- */
 function init() {
+  initBackNavigation();
   // Bind homepage buttons FIRST: even if the socket library failed to
   // load (server waking up, stale cache), taps must visibly react.
   $('liveChatBtn').addEventListener('click', startLiveChat);
@@ -3081,14 +3648,15 @@ function init() {
     saveDraft(chatKey(), '');
     input.style.height = 'auto';
     $('sendBtn').classList.remove('has-text');
-    socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
+    if (featureOn('typingEnabled')) socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
     socket.emit('message',
-      { channelId: currentConv.channelId, text, ...replyPayload() }, (res) => {
+      { channelId: currentConv.channelId, text, ...disappearingPayload(),
+        ...replyPayload() }, (res) => {
         if (!res || !res.ok) {
           if (res && res.error === 'abuse_blocked') showAbuseWarning(res.abuse);
           else if (res && res.error === 'blocked') toast(STR.blockedBar);
           else if (res && res.error === 'rate_limited') { toast(STR.slowDown); input.value = text; saveDraft(chatKey(), text); }
-          else toast(STR.connError);
+          else if (!featureOffToast(res)) toast(STR.connError);
           return;
         }
         addMessage(res.text, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts, meta: res.meta, msgKind: 'text' });
@@ -3123,11 +3691,11 @@ function init() {
   $('messageInput').addEventListener('input', () => {
     if (currentConv) saveDraft(chatKey(), $('messageInput').value);
     if (!socket || !currentConv) return;
-    socket.emit('typing', { channelId: currentConv.channelId, isTyping: true });
+    if (featureOn('typingEnabled')) socket.emit('typing', { channelId: currentConv.channelId, isTyping: true });
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => {
       if (currentConv) {
-        socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
+        if (featureOn('typingEnabled')) socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
       }
     }, 1600);
   });
@@ -3215,6 +3783,8 @@ function init() {
   $('videoRetakeBtn').addEventListener('click', retakeVideo);
   $('videoCancelBtn').addEventListener('click', closeVideoRecorder);
   $('videoSendBtn').addEventListener('click', sendPendingVideo);
+  $('videoViewOnceToggle').addEventListener('click', () =>
+    setViewOnceToggle('video', !videoViewOnce));
   $('attachGifBtn').addEventListener('click', () => openStickerPanel('gif'));
   $('attachStickerBtn').addEventListener('click', () => openStickerPanel('sticker'));
   /* Emoji picker inserts into the composer. */
@@ -3252,6 +3822,8 @@ function init() {
   });
   $('imageCancelBtn').addEventListener('click', clearPendingImage);
   $('imageSendBtn').addEventListener('click', sendPendingImage);
+  $('imageViewOnceToggle').addEventListener('click', () =>
+    setViewOnceToggle('image', !imageViewOnce));
   $('voiceBtn').addEventListener('click', startRecording);
   $('recordCancelBtn').addEventListener('click', cancelRecording);
   $('recordStopBtn').addEventListener('click', finishRecording);
@@ -3302,9 +3874,23 @@ function init() {
   });
   $('messages').addEventListener('scroll', closeMsgMenu, { passive: true });
   document.addEventListener('visibilitychange', () => {
+    // View-once deterrent: hide the media when leaving the screen.
+    document.body.classList.toggle('view-once-hidden',
+      document.visibilityState !== 'visible');
     if (document.visibilityState === 'visible') maybeSendSeen(lastPeerMsgId);
   });
-  window.addEventListener('focus', () => maybeSendSeen(lastPeerMsgId));
+  window.addEventListener('blur', () =>
+    document.body.classList.add('view-once-hidden'));
+  window.addEventListener('focus', () => {
+    document.body.classList.remove('view-once-hidden');
+    maybeSendSeen(lastPeerMsgId);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'PrintScreen') {
+      document.body.classList.add('view-once-hidden');
+      setTimeout(() => document.body.classList.remove('view-once-hidden'), 1200);
+    }
+  });
   $('warningOkBtn').addEventListener('click', () => {
     $('warningAlert').classList.add('hidden');
     if (inChat) $('messageInput').focus();
@@ -3522,9 +4108,24 @@ function init() {
     pendingLockedUid = null;
     $('pinModal').classList.add('hidden');
   });
+  $('fingerprintUnlockBtn').addEventListener('click', async () => {
+    const uid = pendingLockedUid;
+    if (!uid) return;
+    try {
+      if (await verifyFingerprint(uid)) {
+        unlockedChats.add(uid);
+        pendingLockedUid = null;
+        $('pinModal').classList.add('hidden');
+        enterUidChatUnlocked(uid);
+      } else toast('Fingerprint did not unlock it. Use your PIN.');
+    } catch {
+      toast('Fingerprint did not unlock it. Use your PIN.');
+    }
+  });
 
   /* ---- chat settings ---- */
   $('settingsCloseBtn').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+  $('settingsBackBtn').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
   $('settingsModal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
   });
@@ -3545,6 +4146,8 @@ function init() {
     else if (d.tone) {
       setPref(key, { tone: d.tone });
       playPattern(TONE_PATTERNS[d.tone], 0.1);
+    } else if (d.disappearing !== undefined) {
+      setPref(key, { disappearingSec: Number(d.disappearing) || 0 });
     } else if (d.ringtone) {
       setPref(key, { ringtone: d.ringtone });
       playPattern(RING_PATTERNS[d.ringtone], 0.12);
@@ -3581,6 +4184,69 @@ function init() {
   settingsToggle('muteToggleBtn', 'muted');
   settingsToggle('pinChatToggleBtn', 'pinnedChat');
   settingsToggle('archiveToggleBtn', 'archived');
+  function privacyToggle(id, name) {
+    $(id).addEventListener('click', () => {
+      setPrivacy({ [name]: !getPrivacy()[name] });
+      refreshSettingsUI();
+    });
+  }
+  privacyToggle('readReceiptsToggleBtn', 'readReceipts');
+  privacyToggle('onlineStatusToggleBtn', 'onlineStatus');
+  privacyToggle('lastSeenToggleBtn', 'lastSeen');
+  $('privacyReportBtn').addEventListener('click', () => {
+    $('settingsModal').classList.add('hidden');
+    openReportModal();
+  });
+  $('privacyBlockBtn').addEventListener('click', () => {
+    $('settingsModal').classList.add('hidden');
+    if (isGroupChat()) {
+      toast('Choose who you want to block.');
+      openReportModal();
+      return;
+    }
+    if (!socket || !currentConv) return;
+    socket.emit('block', { channelId: currentConv.channelId }, (res) => {
+      if (res && res.ok) {
+        toast(STR.blockedMsg);
+        if (res.disconnected) backHome();
+        else {
+          currentConv.blocked = true;
+          updateBlockedBar();
+          $('unblockBtn').classList.remove('hidden');
+        }
+      } else {
+        toast('Choose who you want to block.');
+        openReportModal();
+      }
+    });
+  });
+  $('fingerprintToggleBtn').addEventListener('click', async () => {
+    const key = chatKey();
+    const prefs = getPrefs(key);
+    if (prefs.fingerprintLock) {
+      setPref(key, { fingerprintLock: false, fingerprintCredentialId: '' });
+      refreshSettingsUI();
+      toast('Fingerprint lock off. Your PIN still works.');
+      return;
+    }
+    if (!prefs.lockHash) {
+      toast('Set a chat PIN first, then turn on fingerprint lock.');
+      return;
+    }
+    if (!(await fingerprintAvailable())) {
+      toast('Fingerprint unlock is not available in this browser. Your PIN still works.');
+      refreshSettingsUI();
+      return;
+    }
+    try {
+      if (await registerFingerprint(key)) {
+        toast('Fingerprint lock on for this chat, on this device only.');
+      } else toast('Fingerprint setup was cancelled. Your PIN still works.');
+    } catch {
+      toast('Fingerprint setup was cancelled. Your PIN still works.');
+    }
+    refreshSettingsUI();
+  });
   $('chatNameSaveBtn').addEventListener('click', async () => {
     const name = $('chatNameInput').value.trim().slice(0, 60);
     if (currentConv && currentConv.mode === 'room' && socket) {
@@ -3616,7 +4282,8 @@ function init() {
     toast('🔒 PIN set. It locks this chat on this device only.');
   });
   $('lockRemoveBtn').addEventListener('click', () => {
-    setPref(chatKey(), { lockHash: '' });
+    setPref(chatKey(), { lockHash: '', fingerprintLock: false,
+      fingerprintCredentialId: '' });
     refreshSettingsUI();
     renderRecentUids();
     toast('PIN removed for this chat.');

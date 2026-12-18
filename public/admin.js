@@ -88,6 +88,14 @@ function renderOverview(stats) {
   $('ovRestricted').textContent = stats.restricted;
   $('ovBlocks').textContent = stats.blocks;
   $('ovWaiting').textContent = stats.waiting;
+  $('ovViewOnce').textContent =
+    (stats.viewOnceSent || 0) + ' / ' + (stats.viewOnceOpened || 0);
+  $('ovDisappearing').textContent =
+    (stats.disappearingActive || 0) + ' / ' + (stats.disappearingExpired || 0);
+  $('ovPrivacyOff').textContent =
+    (stats.privacyReadReceiptsOff || 0) + ' / ' +
+    (stats.privacyOnlineStatusOff || 0) + ' / ' +
+    (stats.privacyLastSeenOff || 0);
   setBadge('badgeReports', stats.pendingReports);
   setBadge('badgeAppeals', stats.pendingAppeals);
   settings = stats.settings;
@@ -99,6 +107,9 @@ function renderOverview(stats) {
     (s.uidEnabled ? '<span class="badge ok">UID groups on</span>' : '<span class="badge warn">UID groups off</span>') + ' ' +
     (s.callsEnabled ? '<span class="badge ok">Calls on</span>' : '<span class="badge warn">Calls off</span>') +
     ' <span class="badge info">Group limit ' + esc(s.groupLimit) + '</span>' +
+    Object.entries(s.features || {}).filter(([, on]) => !on)
+      .map(([k]) => ' <span class="badge warn">' +
+        esc(k.replace(/Enabled$/, '')) + ' off</span>').join('') +
     (s.announcementEnabled && s.announcementText
       ? '<div class="excerpt">📣 ' + esc(s.announcementText) + '</div>' : '');
   // Controls (only overwrite when not being edited)
@@ -109,6 +120,15 @@ function renderOverview(stats) {
   $('ctlCalls').checked = s.callsEnabled;
   if (document.activeElement !== $('announceText')) $('announceText').value = s.announcementText || '';
   $('announceOn').checked = s.announcementEnabled;
+  // v25 feature toggles + content inputs (don't fight the editor).
+  document.querySelectorAll('[data-feature]').forEach((el) => {
+    el.checked = !s.features || s.features[el.dataset.feature] !== false;
+  });
+  document.querySelectorAll('[data-content]').forEach((el) => {
+    if (document.activeElement !== el) {
+      el.value = (s.content && s.content[el.dataset.content]) || '';
+    }
+  });
 }
 
 /* rooms */
@@ -173,6 +193,35 @@ async function openRoom(uid) {
   openRoomUid = uid;
   const data = await api('/api/admin/rooms/' + encodeURIComponent(uid) + '/messages');
   const r = data.room;
+  const senderSides = new Map();
+  let prevSender = null;
+  const historyHtml = data.messages.map((m) => {
+    const senderKey = m.fromDevice || m.fromNickname;
+    if (!senderSides.has(senderKey)) senderSides.set(senderKey, senderSides.size % 2);
+    const alt = senderSides.get(senderKey) === 1;
+    const showMeta = senderKey !== prevSender;
+    prevSender = senderKey;
+    const meta = esc(m.fromNickname) + ' \u00b7 ' + when(m.ts) +
+      (m.kind && m.kind !== 'text' ? ' \u00b7 ' + esc(m.kind) : '') +
+      (m.disappearing ? ' \u00b7 \u23F3 disappearing' : '') +
+      (m.deleted ? ' \u00b7 Deleted' : '');
+    return '<div class="history-row' + (alt ? ' alt' : '') + '">' +
+      '<div class="history-msg">' +
+      (showMeta ? '<div class="history-meta">' + meta + '</div>' : '') +
+      (m.deleted ? '<span class="history-note">[deleted message]</span>'
+        : m.viewOnce ? '<div class="history-text">👁 View once ' +
+          (m.kind === 'video' ? 'video' : 'photo') +
+          (m.viewOnceOpened ? ' · Opened' : ' · Not opened') + '</div>'
+        : m.text ? '<div class="history-text">' + esc(m.text) + '</div>' : '') +
+      (m.caption ? '<div class="history-note">Caption: ' + esc(m.caption) + '</div>' : '') +
+      (m.mediaSize ? '<div class="history-note">' + esc(m.mime || m.kind) + ' \u00b7 ' + fmtSize(m.mediaSize) +
+        (m.duration ? ' \u00b7 ' + m.duration + 's' : '') + '</div>' : '') +
+      (m.data ? '<img alt="Chat image" src="' + m.data + '" />' : '') +
+      '</div>' +
+      (m.deleted ? '' : '<button class="danger history-del" data-del-msg="' + esc(m.id) +
+        '" type="button" title="Delete message" aria-label="Delete message">\u00d7</button>') +
+      '</div>';
+  }).join('');
   $('roomDetail').innerHTML = `
     <div class="card" style="border-color:var(--line-strong)">
       <div class="row">
@@ -180,6 +229,8 @@ async function openRoom(uid) {
         <span class="mono muted">${esc(r.uid)}</span>
         <span class="badge ok">${r.memberCount} / ${r.maxMembers} people</span>
         <span class="muted small">${r.messageCount} message(s) · created ${when(r.createdAt)}</span>
+        ${r.viewOnceCount ? '<span class="badge info">👁 view once ' + r.viewOnceOpenedCount + '/' + r.viewOnceCount + ' opened</span>' : ''}
+        ${(r.disappearingActiveCount || r.disappearingExpiredCount) ? '<span class="badge info">⏳ disappearing ' + r.disappearingActiveCount + ' active · ' + r.disappearingExpiredCount + ' expired</span>' : ''}
         <span class="spacer"></span>
         <button class="plain small" id="closeRoomBtn" type="button">Close</button>
       </div>
@@ -194,26 +245,9 @@ async function openRoom(uid) {
           <span class="spacer"></span>
           <button class="danger small" data-kick="${esc(m.deviceHash)}">Remove from group</button>
         </div>`).join('') || '<p class="muted">No members.</p>'}
-      <h3 style="margin:18px 0 6px;font-size:1rem">Message history</h3>
-      <div style="max-height:560px;overflow-y:auto">
-      ${data.messages.map((m) => `
-        <div class="history-msg">
-          <div class="body">
-            <div class="row" style="gap:8px">
-              <b>${esc(m.fromNickname)}</b>
-              <span class="tag">${esc(m.kind)}</span>
-              ${m.deleted ? '<span class="badge">Deleted</span>' : ''}
-              <span class="muted small">${when(m.ts)}</span>
-            </div>
-            ${m.deleted ? '<span class="muted">[deleted message]</span>'
-              : m.text ? '<div>' + esc(m.text) + '</div>' : ''}
-            ${m.caption ? '<div class="muted small">Caption: ' + esc(m.caption) + '</div>' : ''}
-            ${m.mediaSize ? '<div class="muted small">' + esc(m.mime || m.kind) + ' · ' + fmtSize(m.mediaSize) +
-              (m.duration ? ' · ' + m.duration + 's' : '') + '</div>' : ''}
-            ${m.data ? '<img alt="Chat image" src="' + m.data + '" />' : ''}
-          </div>
-          ${m.deleted ? '' : '<button class="danger small" data-del-msg="' + esc(m.id) + '">Delete</button>'}
-        </div>`).join('') || '<p class="muted">No messages yet.</p>'}
+      <h3 style="margin:14px 0 2px;font-size:.95rem">Message history</h3>
+      <div class="history-thread">
+      ${historyHtml || '<p class="muted">No messages yet.</p>'}
       </div>
     </div>`;
   $('closeRoomBtn').addEventListener('click', () => {
@@ -252,6 +286,10 @@ async function loadUsers() {
       <div class="mono muted small">${esc(u.id)}</div>
       <div class="muted small">Groups: ${u.rooms.length ? u.rooms.map(esc).join(' · ') : 'none'}
         · Blocks involved: ${u.blockCount}${u.banReason ? ' · Restriction: ' + esc(u.banReason) : ''}</div>
+      <div class="muted small">Privacy: read receipts ${u.privacy && u.privacy.readReceipts === false ? 'off' : 'on'}
+        · online status ${u.privacy && u.privacy.onlineStatus === false ? 'off' : 'on'}
+        · last seen ${u.privacy && u.privacy.lastSeen === false ? 'off' : 'on'}
+        · last seen ${u.lastSeenAt ? when(u.lastSeenAt) : '—'}</div>
       <p class="row">
         ${u.restricted
           ? '<button class="small" data-unban="' + esc(u.id) + '">Unban</button>'
@@ -441,12 +479,21 @@ $('controlsSave').addEventListener('click', async () => {
   const maintenance = !$('ctlSiteOn').checked;
   if (maintenance && !confirm('Turn the site OFF for visitors? They will see a maintenance page. You can turn it back on here anytime.')) return;
   try {
+    const features = {};
+    document.querySelectorAll('[data-feature]').forEach((el) => {
+      features[el.dataset.feature] = el.checked;
+    });
+    const content = {};
+    document.querySelectorAll('[data-content]').forEach((el) => {
+      content[el.dataset.content] = el.value.trim();
+    });
     await post('/api/admin/settings', {
       maintenance,
       liveChatEnabled: $('ctlLive').checked,
       uidEnabled: $('ctlUid').checked,
       callsEnabled: $('ctlCalls').checked,
       groupLimit: Number($('ctlLimit').value) || 20,
+      features, content,
     });
     $('controlsStatus').textContent = 'Saved — live for all visitors now.';
     await loadAll();
