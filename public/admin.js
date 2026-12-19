@@ -49,6 +49,8 @@ $('loginForm').addEventListener('submit', async (e) => {
   } catch (err) {
     $('loginError').textContent = err.message;
     $('loginError').classList.remove('hidden');
+    $('loginUser').setAttribute('aria-invalid', 'true');
+    $('loginPass').setAttribute('aria-invalid', 'true');
   } finally { $('loginBtn').disabled = false; }
 });
 $('logoutBtn').addEventListener('click', async () => {
@@ -60,8 +62,12 @@ $('logoutBtn').addEventListener('click', async () => {
 $('tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-tab]');
   if (!btn) return;
-  document.querySelectorAll('#tabs .tab').forEach((t) =>
-    t.classList.toggle('active', t === btn));
+  document.querySelectorAll('#tabs .tab').forEach((t) => {
+    t.classList.toggle('active', t === btn);
+    t.setAttribute('aria-selected', String(t === btn));
+  });
+  const crumb = $('adminBreadcrumbCurrent');
+  if (crumb) crumb.textContent = btn.textContent.replace(/\d+$/, '').trim();
   document.querySelectorAll('[data-panel]').forEach((p) =>
     p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
   if (btn.dataset.tab === 'log') loadLog().catch(() => {});
@@ -154,7 +160,7 @@ function renderRooms() {
         <button class="plain small" data-clear-room="${esc(r.uid)}">Clear history</button>
         <button class="danger small" data-delete-room="${esc(r.uid)}">Delete room</button>
       </p>
-    </div>`).join('') || '<p class="muted">No UID rooms match.</p>';
+    </div>`).join('') || '<p class="empty-state">No UID rooms match. Try another search.</p>';
   bindRoomButtons($('rooms'));
 }
 function bindRoomButtons(root) {
@@ -247,7 +253,7 @@ async function openRoom(uid) {
         </div>`).join('') || '<p class="muted">No members.</p>'}
       <h3 style="margin:14px 0 2px;font-size:.95rem">Message history</h3>
       <div class="history-thread">
-      ${historyHtml || '<p class="muted">No messages yet.</p>'}
+      ${historyHtml || '<p class="empty-state">No messages yet.</p>'}
       </div>
     </div>`;
   $('closeRoomBtn').addEventListener('click', () => {
@@ -298,7 +304,7 @@ async function loadUsers() {
           .map((b) => '<button class="plain small" data-unblock="' + esc(b.id) + '">Remove block with ' +
             esc(b.blockerId === u.id ? b.blockedNickname : b.blockerNickname) + '</button>').join('')}
       </p>
-    </div>`).join('') || '<p class="muted">No users match.</p>';
+    </div>`).join('') || '<p class="empty-state">No users match. Try another search.</p>';
   bindModeration($('users'));
 }
 let userTimer = null;
@@ -328,7 +334,7 @@ function renderReports(reports) {
         <button class="plain small" data-dismiss="' + esc(r.id) + '">Dismiss</button>
         <button class="danger small" data-ban="${esc(r.reportedId || r.reportedGuestId)}">Restrict reported user</button>
       </p>
-    </div>`).join('') || '<p class="muted">No reports yet.</p>';
+    </div>`).join('') || '<p class="empty-state">No reports yet. All clear.</p>';
   $('reports').querySelectorAll('[data-resolve]').forEach((b) =>
     b.addEventListener('click', async () => {
       await post('/api/admin/reports/resolve', { id: b.dataset.resolve });
@@ -358,7 +364,7 @@ function renderAppeals(appeals) {
         <button class="plain small" data-open="${esc(a.guestId)}">Open thread</button>
         ${a.banned ? '<button class="small" data-unban="' + esc(a.guestId) + '">Unban</button>' : ''}
       </p>
-    </div>`).join('') || '<p class="muted">No Help Center appeals yet.</p>';
+    </div>`).join('') || '<p class="empty-state">No Help Center appeals yet.</p>';
   $('appeals').querySelectorAll('[data-open]').forEach((b) =>
     b.addEventListener('click', () => openThread(b.dataset.open)));
   bindModeration($('appeals'));
@@ -377,7 +383,7 @@ async function openThread(guestId) {
         ${(appeal.messages || []).map((m) => `
           <div class="msg ${m.from}">${esc(m.text)}
             <span class="when">${m.from === 'admin' ? 'You' : esc(appeal.nickname)} · ${when(m.ts)}</span>
-          </div>`).join('') || '<p class="muted">No messages yet.</p>'}
+          </div>`).join('') || '<p class="empty-state">No messages yet.</p>'}
       </div>
       <form class="row" id="replyForm">
         <input id="replyText" type="text" maxlength="1000" placeholder="Reply as the Help Center…"
@@ -408,7 +414,7 @@ function renderBlocks(blocks) {
         <span class="spacer"></span><span class="muted small">${when(b.ts)}</span>
       </div>
       <p><button class="plain small" data-unblock="${esc(b.id)}">Remove block</button></p>
-    </div>`).join('') || '<p class="muted">No blocks.</p>';
+    </div>`).join('') || '<p class="empty-state">No blocks.</p>';
   bindModeration($('blocks'));
 }
 function renderBanned(banned) {
@@ -508,7 +514,7 @@ async function loadLog() {
       <span class="tag">${esc(l.action)}</span>
       <span style="flex:1;min-width:0" class="mono">${esc(l.detail || '')}</span>
       <span class="muted small">${when(l.ts)}</span>
-    </div>`).join('') || '<p class="muted">No admin actions yet.</p>';
+    </div>`).join('') || '<p class="empty-state">No admin actions yet.</p>';
 }
 $('changePwForm').addEventListener('submit', async (e) => {
   e.preventDefault();

@@ -649,9 +649,17 @@ function swipeReplyDecision(dx, dy) {
   return 'none';
 }
 let toastTimer = null;
-function toast(msg, ms = 3400) {
+function toast(msg, ms = 3400, kind) {
   const el = $('toast');
   el.textContent = msg;
+  // Clear feedback kind: success (green edge) / error (red edge).
+  const k = kind || (/could not|problem|failed|not allowed|too large|invalid|wrong|slow down|not available|denied|blocked/i.test(msg)
+    ? 'error'
+    : /copied|sent|saved|pinned|starred|forwarded|unbanned|can chat again|welcome/i.test(msg)
+      ? 'success' : '');
+  el.classList.toggle('toast-error', k === 'error');
+  el.classList.toggle('toast-success', k === 'success');
+  if (el.setAttribute) el.setAttribute('role', k === 'error' ? 'alert' : 'status');
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
@@ -695,8 +703,14 @@ function showUidError(msg) {
   const el = $('uidError');
   el.textContent = msg;
   el.classList.remove('hidden');
+  const input = $('uidInput');
+  if (input && input.setAttribute) input.setAttribute('aria-invalid', 'true');
 }
-function hideUidError() { $('uidError').classList.add('hidden'); }
+function hideUidError() {
+  $('uidError').classList.add('hidden');
+  const input = $('uidInput');
+  if (input && input.removeAttribute) input.removeAttribute('aria-invalid');
+}
 
 function recentUids() { return store.get('recentUids', []); }
 function rememberUid(uid) {
@@ -915,6 +929,10 @@ function applySiteSettings(next) {
     const anyAttach = ['imagesEnabled', 'videoMessagesEnabled',
       'gifsEnabled', 'stickersEnabled'].some((k) => featureOn(k));
     attachBtn.classList.toggle('hidden', !anyAttach);
+  }
+  const composerEl = $('composer');
+  if (composerEl) {
+    composerEl.classList.toggle('voice-off', !featureOn('voiceMessagesEnabled'));
   }
   if (!featureOn('viewOnceEnabled')) {
     setViewOnceToggle('image', false);
@@ -1254,7 +1272,7 @@ function wrapMessage(bubble, opts) {
       const label = document.createElement('span');
       label.className = 'msg-sender';
       label.textContent = sender;
-      wrap.appendChild(label);
+      bubble.insertBefore(label, bubble.firstChild);
     }
   }
   const swipeIcon = document.createElement('span');
@@ -1702,7 +1720,7 @@ function openForwardModal(ids) {
   }
   if (!recentUids().length) {
     const note = document.createElement('p');
-    note.className = 'modal-sub';
+    note.className = 'empty-state';
     note.textContent = 'No recent groups yet — enter a UID below.';
     list.appendChild(note);
   }
@@ -1742,8 +1760,8 @@ async function openStarredModal() {
   const list = $('starredList');
   list.innerHTML = '';
   const loading = document.createElement('p');
-  loading.className = 'modal-sub';
-  loading.textContent = 'Loading…';
+  loading.className = 'loading-row';
+  loading.innerHTML = '<span class="spinner small" aria-hidden="true"></span>Loading starred messages…';
   list.appendChild(loading);
   if (!socket || !currentConv) return;
   const res = await emitAck('starred_list', { channelId: currentConv.channelId });
@@ -1751,7 +1769,7 @@ async function openStarredModal() {
   const messages = (res && res.ok && res.messages) || [];
   if (!messages.length) {
     const note = document.createElement('p');
-    note.className = 'modal-sub';
+    note.className = 'empty-state';
     note.textContent = 'No starred messages yet. Tap a message and choose Star.';
     list.appendChild(note);
     return;
@@ -2198,6 +2216,7 @@ function enterChat(res, opts = {}) {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight || 40, 120) + 'px';
   $('sendBtn').classList.toggle('has-text', input.value.trim().length > 0);
+  $('composer').classList.toggle('has-text', input.value.trim().length > 0);
   for (const seen of res.seenState || []) {
     if (!seen.me) recordSeen(seen.messageId, seen.slot, seen.nickname);
   }
@@ -3599,8 +3618,80 @@ async function compressWallpaper(file) {
 }
 
 /* ---------------- events ---------------- */
+
+/* v26 clarity: keyboard (Esc closes top layer, Tab stays in open
+   modal), drag & drop image into chat, chat empty state, chip
+   selected state for screen readers, validation clearing. */
+function initClarity() {
+  if (!document.querySelectorAll) return; // minimal DOM stubs in tests
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (closeTopLayer()) { e.preventDefault(); return; }
+      const t = e.target;
+      if (t && t.blur && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) t.blur();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden), .warning-alert:not(.hidden)')].pop();
+      if (!open) return;
+      const focusables = [...open.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]')]
+        .filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    }
+  });
+  // Chips: mirror visual .active as aria-pressed.
+  const syncChips = () => document.querySelectorAll('.chip').forEach((c) =>
+    c.setAttribute('aria-pressed', String(c.classList.contains('active'))));
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('.chip')) setTimeout(syncChips, 0);
+  });
+  syncChips();
+  // Validation: typing clears the UID error state.
+  const uid = $('uidInput');
+  if (uid) uid.addEventListener('input', hideUidError);
+  // Chat empty state.
+  const messages = $('messages');
+  const empty = $('chatEmpty');
+  if (messages && empty && typeof MutationObserver !== 'undefined') {
+    const update = () => empty.classList.toggle('hidden',
+      messages.children.length > 0 || currentScreen !== 'chat');
+    new MutationObserver(update).observe(messages, { childList: true });
+    update();
+  }
+  // Drag & drop an image into the chat (desktop/tablet).
+  const shell = $('chatShell');
+  const overlay = $('dropOverlay');
+  if (shell && overlay) {
+    let depth = 0;
+    shell.addEventListener('dragenter', (e) => {
+      if (!inChat || !featureOn('imagesEnabled')) return;
+      e.preventDefault(); depth += 1; overlay.classList.remove('hidden');
+    });
+    shell.addEventListener('dragover', (e) => { if (inChat) e.preventDefault(); });
+    shell.addEventListener('dragleave', () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) overlay.classList.add('hidden');
+    });
+    shell.addEventListener('drop', (e) => {
+      e.preventDefault(); depth = 0; overlay.classList.add('hidden');
+      if (!inChat) return;
+      if (!featureOn('imagesEnabled')) { toast(STR.featureOff); return; }
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) onImagePicked(file);
+    });
+  }
+}
 function init() {
   initBackNavigation();
+  initClarity();
   // Bind homepage buttons FIRST: even if the socket library failed to
   // load (server waking up, stale cache), taps must visibly react.
   $('liveChatBtn').addEventListener('click', startLiveChat);
@@ -3648,6 +3739,7 @@ function init() {
     saveDraft(chatKey(), '');
     input.style.height = 'auto';
     $('sendBtn').classList.remove('has-text');
+    $('composer').classList.remove('has-text');
     if (featureOn('typingEnabled')) socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
     socket.emit('message',
       { channelId: currentConv.channelId, text, ...disappearingPayload(),
@@ -3675,6 +3767,7 @@ function init() {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
     $('sendBtn').classList.toggle('has-text', input.value.trim().length > 0);
+    $('composer').classList.toggle('has-text', input.value.trim().length > 0);
   }
   $('messageInput').addEventListener('input', syncComposer);
   $('composer').addEventListener('submit', (e) => { e.preventDefault(); sendChatMessage(); });
@@ -3943,6 +4036,7 @@ function init() {
   });
   $('blockOnlyBtn').addEventListener('click', () => {
     if (!socket || !currentConv) return;
+    if (!window.confirm('Block this person? You will no longer see each other. You can unblock later.')) return;
     $('reportModal').classList.add('hidden');
     socket.emit('block', { channelId: currentConv.channelId, ...reportTargetSlot() }, (res) => {
       if (res && res.ok) {
@@ -4205,6 +4299,7 @@ function init() {
       return;
     }
     if (!socket || !currentConv) return;
+    if (!window.confirm('Block this contact? You will no longer see each other. You can unblock later.')) return;
     socket.emit('block', { channelId: currentConv.channelId }, (res) => {
       if (res && res.ok) {
         toast(STR.blockedMsg);

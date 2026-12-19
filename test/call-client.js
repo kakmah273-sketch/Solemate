@@ -33,10 +33,10 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=25') && html.includes('styles.css?v=25'),
+assert(html.includes('app.js?v=27') && html.includes('styles.css?v=27'),
   'cache version bumped to v25');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v25') && sw.includes('app.js?v=25') && sw.includes('styles.css?v=25'),
+assert(sw.includes('soulmate-v27') && sw.includes('app.js?v=27') && sw.includes('styles.css?v=27'),
   'service worker cache v25 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
@@ -273,7 +273,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=25"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=27"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -304,7 +304,7 @@ assert(app.includes("'settingsModal'") && app.includes('ensureBackGuard'),
 assert(html.includes('id="settingsBackBtn"') && app.includes('settingsBackBtn'),
   'chat settings has a visible back button');
 assert(css.includes('.settings-modal{width:min(380px') &&
-  css.includes('.chip{min-height:34px'),
+  css.includes('.chip{min-height:38px'),
   'chat settings minimized with clear compact font');
 /* ---- v24: privacy ---- */
 assert(html.includes('🔒 Private chat') && html.includes('Privacy · 🔒 Private chat'),
@@ -382,3 +382,82 @@ assert(serverJs.includes('FEATURE_KEYS') &&
   'server feature gates + content defaults');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
+
+/* ---- v26 UI/UX clarity ---- */
+assert(html.includes('app.js?v=27') && html.includes('styles.css?v=27') &&
+  sw.includes('soulmate-v27') && adminHtml.includes('/admin.js?v=27'),
+  'v27 cache everywhere');
+assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
+  'visible focus indicators site + admin');
+assert(html.includes('aria-live="polite" aria-atomic="true"') &&
+  html.includes('role="log"') && html.includes('skip-link'),
+  'aria-live toast, message log role, skip link');
+assert(html.includes('id="chatEmpty"') && html.includes('No messages yet') &&
+  app.includes('empty-state') && adminJs.includes('empty-state'),
+  'empty states chat/starred/forward/admin lists');
+assert(app.includes("e.key === 'Escape'") && app.includes('closeTopLayer()') &&
+  app.includes("e.key === 'Tab'"),
+  'Esc closes top layer, Tab trapped in open modal');
+assert(html.includes('id="dropOverlay"') && app.includes('Drop image to send') === false &&
+  html.includes('Drop image to send') && app.includes("addEventListener('drop'"),
+  'drag & drop image into chat with overlay');
+assert(app.includes("confirm('Block this person?") &&
+  app.includes("confirm('Block this contact?") &&
+  adminJs.includes("confirm('Delete room"),
+  'confirmation before block and admin destructive actions');
+assert(html.includes('title="Connect one-to-one') &&
+  html.includes('title="Create a new group UID') &&
+  html.includes('aria-describedby="uidError"') &&
+  app.includes("setAttribute('aria-invalid', 'true')"),
+  'tooltips + validation feedback on UID form');
+assert(adminHtml.includes('id="adminBreadcrumb"') &&
+  adminHtml.includes('role="tablist"') && adminHtml.includes('aria-selected="true"') &&
+  adminJs.includes('adminBreadcrumbCurrent'),
+  'admin breadcrumb + active tab indicator');
+assert(css.includes('--muted:#9db0c9') && css.includes('min-width:44px;min-height:44px') &&
+  css.includes('overflow-x:clip') && css.includes('prefers-reduced-motion'),
+  'contrast, touch targets, no horizontal overflow, reduced motion');
+assert(app.includes('toast-error') && app.includes('toast-success') &&
+  css.includes('.spinner.small'),
+  'success/error toast kinds + loading spinner');
+/* rejection list stays absent */
+assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
+  'v26: still no fake encryption claim');
+assert(html.includes('🔒 Private chat') && !/onlineCount|\d+ online/i.test(html),
+  'v26: Private chat label, no public numeric online count');
+assert(!/rain/i.test(html.split('chat-scene')[1].split('chat-head')[0]),
+  'v26: no falling rain in animated background');
+
+/* ---- v27: chatting page like owner's reference screenshot ---- */
+assert(css.includes('.chat-shell .chat-head{background:#008069'),
+  'v27: deep teal-green chat header');
+assert(css.includes('background-color:#ece5dd') &&
+  css.includes('.chat-shell[data-wallpaper="scene"] .chat-scene{display:none}'),
+  'v27: cream chat background, animated scene replaced on chat page');
+assert(css.includes('.chat-shell .msg.peer{background:#fff') &&
+  css.includes('.chat-shell .msg.me{background:#d9fdd3'),
+  'v27: white peer bubble, pale-green own bubble');
+assert(css.includes('color:#111b21') && css.includes('.msg-ticks.read{color:#53bdeb}'),
+  'v27: dark bubble text, blue read ticks');
+assert(css.includes('.chat-shell .msg.system') && css.includes('background:#fdf3c6') &&
+  css.includes('.chat-shell .time-divider'),
+  'v27: centered system/date pills');
+assert(html.includes('placeholder="Type a message"') &&
+  html.indexOf('id="emojiBtn"') < html.indexOf('id="messageInput"') &&
+  html.indexOf('id="messageInput"') < html.indexOf('id="attachBtn"') &&
+  html.indexOf('id="attachBtn"') < html.indexOf('id="cameraBtn"') &&
+  html.indexOf('id="cameraBtn"') < html.indexOf('id="voiceBtn"'),
+  'v27: composer pill emoji/type/attach/camera + separate mic');
+assert(css.includes('.chat-shell #voiceBtn,.chat-shell #sendBtn') &&
+  css.includes('background:#00a884') && css.includes('border-radius:50%') &&
+  app.includes("$('composer').classList.toggle('has-text'"),
+  'v27: round teal mic becomes send when text present');
+assert(app.includes('bubble.insertBefore(label, bubble.firstChild)') &&
+  css.includes('.chat-shell .msg-sender'),
+  'v27: group sender name inside peer bubble');
+assert(css.includes('[data-theme]:not([data-theme="ocean"])') &&
+  css.includes('.chat-shell[data-fontsize="m"] .msg'),
+  'v27: custom theme/font-size prefs still override default');
+assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
+  html.includes('🔒 Private chat'),
+  'v27: still no fake encryption claim, Private chat kept');

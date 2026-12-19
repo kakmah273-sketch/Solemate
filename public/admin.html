@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root{--bg:#060b16;--panel:#0a1220;--surface:#0d1626;--surface-2:#111d33;
-    --ink:#eef3fb;--ink-soft:#c9d5e6;--muted:#93a5bd;--line:#1e2e4a;--line-strong:#2f4568;
+    --ink:#eef3fb;--ink-soft:#c9d5e6;--muted:#a9bcd4;--line:#1e2e4a;--line-strong:#2f4568;
     --accent:#29b6e8;--accent-ink:#04121d;--accent-soft:rgba(41,182,232,.13);
     --ok:#2fbf8f;--ok-soft:rgba(47,191,143,.13);--danger:#f0564f;--danger-soft:rgba(240,86,79,.13);
     --warn:#f5b84c;--warn-soft:rgba(245,184,76,.13);
@@ -61,7 +61,7 @@
   input,textarea,select{font-family:inherit;background:var(--surface);border:1px solid var(--line-strong);
     color:var(--ink);border-radius:8px;padding:11px 14px;font-size:.96rem;outline:none;min-height:44px}
   input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-  input::placeholder,textarea::placeholder{color:#647691}
+  input::placeholder,textarea::placeholder{color:#8fa3bd}
   textarea{width:100%;min-height:84px;resize:vertical}
   button{font-family:inherit;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);
     border-radius:8px;padding:10px 18px;font-weight:800;font-size:.92rem;cursor:pointer;min-height:44px}
@@ -124,7 +124,28 @@
     border-radius:10px;padding:11px 15px;margin:8px 0;font-size:.92rem}
   code{background:var(--accent-soft);color:var(--accent);padding:1px 7px;border-radius:4px;font-family:var(--mono)}
   #status{font-size:.9rem}
-  @media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.brand-tag{display:none}.msg{max-width:90%}}
+  /* v26 clarity: focus, states, breadcrumb, empty states, touch, responsive */
+  a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
+  select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button{transition:background .15s ease,border-color .15s ease,color .15s ease,transform .08s ease}
+  button:active:not(:disabled){transform:translateY(1px)}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  .tab{min-height:44px}
+  .tab.active{box-shadow:inset 0 -3px 0 var(--accent-ink);font-weight:800}
+  .breadcrumb{font-family:var(--mono);font-size:.72rem;font-weight:600;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--muted);margin:14px 0 0}
+  .breadcrumb b{color:var(--accent)}
+  .empty-state{padding:22px 16px;text-align:center;color:var(--muted);
+    border:1px dashed var(--line-strong);border-radius:12px;font-size:.94rem}
+  .card,.stat,.toggle-row{box-shadow:0 4px 14px rgba(0,0,0,.22)}
+  img{max-width:100%;height:auto}
+  html,body{overflow-x:clip;max-width:100%}
+  input[aria-invalid="true"]{border-color:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+  @media (min-width:761px) and (max-width:1024px){.stats{grid-template-columns:repeat(3,1fr)}}
+  @media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.brand-tag{display:none}.msg{max-width:90%}
+    .tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+    .tab{flex:none}}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms !important}}
 </style>
 </head>
 <body>
@@ -147,9 +168,9 @@
     <p class="muted small">Enter your admin username and password. Nobody else can enter this panel.</p>
     <form id="loginForm">
       <label for="loginUser">Username</label>
-      <input id="loginUser" type="text" autocomplete="username" required />
+      <input id="loginUser" type="text" autocomplete="username" required placeholder="Admin username" aria-describedby="loginError" />
       <label for="loginPass">Password</label>
-      <input id="loginPass" type="password" autocomplete="current-password" required />
+      <input id="loginPass" type="password" autocomplete="current-password" required placeholder="Admin password" aria-describedby="loginError" />
       <div class="login-error hidden" id="loginError" role="alert"></div>
       <p style="margin:20px 0 0"><button type="submit" id="loginBtn" style="width:100%">Log in</button></p>
     </form>
@@ -163,21 +184,22 @@
     <span class="spacer"></span>
     <button class="plain small" id="refreshBtn" type="button">↻ Refresh</button></p>
 
-  <nav class="tabs" id="tabs" aria-label="Admin sections">
-    <button class="tab active" data-tab="overview" type="button">Overview</button>
-    <button class="tab" data-tab="chats" type="button">All Chats</button>
-    <button class="tab" data-tab="users" type="button">Users</button>
-    <button class="tab" data-tab="reports" type="button">Reports<span class="count hidden" id="badgeReports"></span></button>
-    <button class="tab" data-tab="appeals" type="button">Appeals<span class="count hidden" id="badgeAppeals"></span></button>
-    <button class="tab" data-tab="blocks" type="button">Blocks</button>
-    <button class="tab" data-tab="restricted" type="button">Restricted</button>
-    <button class="tab" data-tab="announce" type="button">Announcement</button>
-    <button class="tab" data-tab="controls" type="button">Site Controls</button>
-    <button class="tab" data-tab="log" type="button">Action Log</button>
-    <button class="tab" data-tab="account" type="button">Account</button>
+  <p class="breadcrumb" id="adminBreadcrumb" aria-label="Current section">Admin <span aria-hidden="true">›</span> <b id="adminBreadcrumbCurrent">Overview</b></p>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Admin sections">
+    <button class="tab active" data-tab="overview" type="button" role="tab" aria-selected="true">Overview</button>
+    <button class="tab" data-tab="chats" type="button" role="tab" aria-selected="false">All Chats</button>
+    <button class="tab" data-tab="users" type="button" role="tab" aria-selected="false">Users</button>
+    <button class="tab" data-tab="reports" type="button" role="tab" aria-selected="false">Reports<span class="count hidden" id="badgeReports"></span></button>
+    <button class="tab" data-tab="appeals" type="button" role="tab" aria-selected="false">Appeals<span class="count hidden" id="badgeAppeals"></span></button>
+    <button class="tab" data-tab="blocks" type="button" role="tab" aria-selected="false">Blocks</button>
+    <button class="tab" data-tab="restricted" type="button" role="tab" aria-selected="false">Restricted</button>
+    <button class="tab" data-tab="announce" type="button" role="tab" aria-selected="false">Announcement</button>
+    <button class="tab" data-tab="controls" type="button" role="tab" aria-selected="false">Site Controls</button>
+    <button class="tab" data-tab="log" type="button" role="tab" aria-selected="false">Action Log</button>
+    <button class="tab" data-tab="account" type="button" role="tab" aria-selected="false">Account</button>
   </nav>
 
-  <section class="panel" data-panel="overview">
+  <section class="panel" data-panel="overview" role="tabpanel">
     <h2>Overview</h2>
     <p class="muted small">Live numbers for the whole site. Refreshes automatically.</p>
     <div class="stats">
@@ -200,7 +222,7 @@
     <div class="card" id="ovSiteState"></div>
   </section>
 
-  <section class="panel hidden" data-panel="chats">
+  <section class="panel hidden" data-panel="chats" role="tabpanel">
     <h2>All Chats (UID groups)</h2>
     <p class="muted small">Every UID group. Open one to read its full history, remove a member,
       delete messages, clear history or delete the room.</p>
@@ -210,7 +232,7 @@
     <div id="rooms"></div>
   </section>
 
-  <section class="panel hidden" data-panel="users">
+  <section class="panel hidden" data-panel="users" role="tabpanel">
     <h2>Users</h2>
     <p class="muted small">Search devices by nickname or ID. See their groups, strikes and status.</p>
     <p class="row"><input class="search" id="userSearch" type="search"
@@ -218,33 +240,33 @@
     <div id="users"></div>
   </section>
 
-  <section class="panel hidden" data-panel="reports">
+  <section class="panel hidden" data-panel="reports" role="tabpanel">
     <h2>Reports</h2>
     <p class="muted small">User and auto reports. Resolve when handled, dismiss to remove,
       or restrict the reported user.</p>
     <div id="reports"></div>
   </section>
 
-  <section class="panel hidden" data-panel="appeals">
+  <section class="panel hidden" data-panel="appeals" role="tabpanel">
     <h2>Help Center appeals</h2>
     <p class="muted small">Restricted users talk to you here. Reply, and unban them when they promise to follow the rules.</p>
     <div id="appeals"></div>
     <div id="appealThread"></div>
   </section>
 
-  <section class="panel hidden" data-panel="blocks">
+  <section class="panel hidden" data-panel="blocks" role="tabpanel">
     <h2>Blocks</h2>
     <p class="muted small">Device pairs who blocked each other. Removing a block lets them message again.</p>
     <div id="blocks"></div>
   </section>
 
-  <section class="panel hidden" data-panel="restricted">
+  <section class="panel hidden" data-panel="restricted" role="tabpanel">
     <h2>Restricted devices</h2>
     <p class="muted small">They can enter the site but cannot chat until unbanned.</p>
     <div id="banned"></div>
   </section>
 
-  <section class="panel hidden" data-panel="announce">
+  <section class="panel hidden" data-panel="announce" role="tabpanel">
     <h2>Announcement</h2>
     <p class="muted small">Shown as a banner on the homepage and inside chats. You can also
       send it as a message into every UID group.</p>
@@ -263,7 +285,7 @@
     </div>
   </section>
 
-  <section class="panel hidden" data-panel="controls">
+  <section class="panel hidden" data-panel="controls" role="tabpanel">
     <h2>Site Controls</h2>
     <p class="muted small">Changes apply instantly for all visitors. This admin panel always stays open for you.</p>
     <div class="toggle-row">
@@ -376,13 +398,13 @@
       <span class="muted small" id="controlsStatus"></span></p>
   </section>
 
-  <section class="panel hidden" data-panel="log">
+  <section class="panel hidden" data-panel="log" role="tabpanel">
     <h2>Admin action log</h2>
     <p class="muted small">Recent admin actions and login attempts.</p>
     <div id="adminLog"></div>
   </section>
 
-  <section class="panel hidden" data-panel="account">
+  <section class="panel hidden" data-panel="account" role="tabpanel">
     <h2>Account</h2>
     <div class="card">
       <b>Change admin password</b>
@@ -399,6 +421,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=25"></script>
+<script src="/admin.js?v=27"></script>
 </body>
 </html>
