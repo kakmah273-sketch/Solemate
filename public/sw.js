@@ -1,7 +1,7 @@
 /* Soulmate service worker: cache the app shell for fast repeat loads and
    "add to home screen". Chat traffic (Socket.IO) is never cached. */
-const CACHE = 'soulmate-v29';
-const SHELL = ['/', '/index.html', '/styles.css?v=29', '/app.js?v=29', '/icon.svg', '/manifest.webmanifest'];
+const CACHE = 'soulmate-v31';
+const SHELL = ['/', '/index.html', '/styles.css?v=31', '/app.js?v=31', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

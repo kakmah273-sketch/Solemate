@@ -173,6 +173,7 @@ let lastDividerTs = 0;
 let lastMsgDay = '';
 let unreadDividerBeforeId = null;
 let renderingHistory = false;
+let jumpUnreadCount = 0; // peer msgs arrived while scrolled up (v31)
 let pinnedMsg = null;
 let starredIds = new Set();
 let recorders = new Map(); // slot/nickname -> {nickname,kind,timer}
@@ -521,6 +522,36 @@ function emitRecording(kind, isRecording) {
   if (!socket || !currentConv) return;
   socket.emit('recording',
     { channelId: currentConv.channelId, kind, isRecording });
+}
+/* v31 WhatsApp-style scroll: auto-scroll only when already near
+   the bottom (or own message); if reading history, don't yank —
+   show jump-to-bottom with unread badge instead. */
+function isNearBottom(box) {
+  if (!box) return true;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+}
+function updateJumpBottomBtn() {
+  const btn = $('jumpBottomBtn');
+  if (!btn) return;
+  const box = $('messages');
+  const show = inChat && box && !isNearBottom(box);
+  btn.classList.toggle('hidden', !show);
+  const badge = $('jumpUnreadBadge');
+  if (badge) {
+    badge.textContent = jumpUnreadCount > 99 ? '99+' : String(jumpUnreadCount);
+    badge.classList.toggle('hidden', jumpUnreadCount === 0);
+  }
+  btn.setAttribute('aria-label', jumpUnreadCount
+    ? 'Jump to latest messages, ' + jumpUnreadCount + ' new'
+    : 'Jump to latest messages');
+}
+function scrollMessagesToBottom(smooth) {
+  const box = $('messages');
+  if (!box) return;
+  jumpUnreadCount = 0;
+  if (smooth && box.scrollTo) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  else box.scrollTop = box.scrollHeight;
+  updateJumpBottomBtn();
 }
 function scrollToMessage(id) {
   const entry = msgRegistry.get(id);
@@ -1134,8 +1165,9 @@ function addMessage(text, kind, opts = {}) {
     const div = document.createElement('div');
     div.className = 'msg ' + kind;
     div.textContent = text;
+    const wasNearSys = isNearBottom(box);
     box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
+    if (wasNearSys) box.scrollTop = box.scrollHeight; else updateJumpBottomBtn();
     return div;
   }
   const bubble = document.createElement('div');
@@ -1160,6 +1192,12 @@ function normalizeReactions(reactions) {
 }
 function renderTicks(entry) {
   if (!entry || entry.side !== 'me' || !entry.ticksEl) return;
+  if (entry.pending) {
+    entry.ticksEl.textContent = '🕐';
+    entry.ticksEl.className = 'msg-ticks pending';
+    entry.ticksEl.title = 'Sending…';
+    return;
+  }
   const read = Math.max(entry.readBySet.size, entry.readCountBase || 0);
   const delivered = Math.max(entry.deliveredBySet.size, entry.deliveredCountBase || 0, read);
   if (read > 0) {
@@ -1241,6 +1279,7 @@ function wrapMessage(bubble, opts) {
   const { id, side, snippet, reactions, ts, senderName, senderSlot, text, msgKind, meta } = opts;
   if (id && msgRegistry.has(id)) return msgRegistry.get(id).wrap;
   const box = $('messages');
+  const wasNearBottom = isNearBottom(box);
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + side;
   wrap.dataset.messageId = id;
@@ -1332,6 +1371,7 @@ function wrapMessage(bubble, opts) {
     deliveredCountBase: opts.deliveredCount || 0,
     readCountBase: opts.readCount || 0,
     reactions: normalizeReactions(reactions),
+    pending: Boolean(opts.pending),
   };
   msgRegistry.set(id, entry);
   if (deleted) applyDeletedMessage(id); else renderMsgMeta(entry);
@@ -1369,7 +1409,11 @@ function wrapMessage(bubble, opts) {
       setTimeout(() => removeMessageWrap(id), delay);
     }
   }
-  if (!renderingHistory) box.scrollTop = box.scrollHeight;
+  if (!renderingHistory) {
+    wrap.classList.add('msg-in');
+    if (side === 'me' || wasNearBottom) scrollMessagesToBottom(false);
+    else { jumpUnreadCount += 1; updateJumpBottomBtn(); }
+  }
   return wrap;
 }
 /* Messenger-style grouping: consecutive messages from the same
@@ -2040,6 +2084,7 @@ function renderTyping() {
   const typingNames = [...typers.values()].map((t) => t.nickname);
   const recordingList = [...recorders.values()];
   row.hidden = typingNames.length === 0 && recordingList.length === 0;
+  if (typeof updateChatHeader === 'function' && currentConv) updateChatHeader();
   if (row.hidden) return;
   const parts = [];
   for (const r of recordingList) {
@@ -2106,6 +2151,18 @@ function updateChatHeader() {
   const avatarEl = $('peerAvatar');
   const dotEl = $('peerOnlineDot');
   const displayName = currentConv.chatName || getPrefs().localName || '';
+  // v31: WhatsApp-style header activity replaces status line.
+  const typingNamesH = [...typers.values()].map((t) => t.nickname);
+  const recordingH = [...recorders.values()];
+  const activity = recordingH.length
+    ? (isGroupChat() ? recordingH[0].nickname + ' is recording…' : 'recording audio…')
+    : typingNamesH.length
+      ? (isGroupChat()
+        ? typingNamesH[0] + (typingNamesH.length > 1
+          ? ' and ' + (typingNamesH.length - 1) + ' others are typing…'
+          : ' is typing…')
+        : 'typing…')
+      : null;
   if (currentConv.mode === 'live') {
     nameEl.textContent = displayName || currentConv.peerName;
     statusEl.textContent = currentConv.peerOnline === false
@@ -2132,6 +2189,10 @@ function updateChatHeader() {
     avatarEl.textContent = '1';
     dotEl.classList.add('hidden');
   }
+  if (activity) {
+    statusEl.textContent = activity;
+    statusEl.classList.add('typing-status');
+  } else statusEl.classList.remove('typing-status');
   $('typingAvatar').textContent = avatarEl.textContent;
   updateConsentUI();
 }
@@ -2176,6 +2237,7 @@ function enterChat(res, opts = {}) {
   cancelRecording();
   closeVideoRecorder();
   $('messages').innerHTML = '';
+  jumpUnreadCount = 0;
   $('typingRow').hidden = true;
   $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
   $('uidBar').classList.toggle('hidden', res.mode !== 'room');
@@ -2226,7 +2288,7 @@ function enterChat(res, opts = {}) {
   const input = $('messageInput');
   input.value = draftFor(chatKey());
   input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight || 40, 120) + 'px';
+  input.style.height = Math.min(input.scrollHeight || 40, 132) + 'px';
   $('sendBtn').classList.toggle('has-text', input.value.trim().length > 0);
   $('composer').classList.toggle('has-text', input.value.trim().length > 0);
   for (const seen of res.seenState || []) {
@@ -2728,7 +2790,7 @@ function addVoiceMessage(url, duration, kind, opts = {}) {
     if (total > 0) fill.style.width = Math.min(100, (audio.currentTime / total) * 100) + '%';
     time.textContent = fmtDur(audio.currentTime) + ' / ' + fmtDur(total);
   });
-  audio.addEventListener('ended', () => { btn.textContent = '▶'; fill.style.width = '0'; });
+  audio.addEventListener('ended', () => { btn.textContent = '▶'; fill.style.width = '0'; time.textContent = fmtDur(duration); });
   row.append(btn, track, time);
   div.appendChild(row);
   return wrapMessage(div, { ...opts, side: kind, msgKind: 'voice', snippet: '[voice message]' });
@@ -3739,6 +3801,17 @@ function init() {
   renderRecentUids();
 
   $('backBtn').addEventListener('click', backHome);
+  // v31: jump-to-bottom button + unread badge (WhatsApp style).
+  const messagesBox = $('messages');
+  if (messagesBox) messagesBox.addEventListener('scroll', () => {
+    if (isNearBottom(messagesBox)) jumpUnreadCount = 0;
+    updateJumpBottomBtn();
+  }, { passive: true });
+  const jumpBtn = $('jumpBottomBtn');
+  if (jumpBtn) jumpBtn.addEventListener('click', () => {
+    scrollMessagesToBottom(true);
+    refocusComposer();
+  });
 
   // Send via explicit click / Enter, not only form submission
   // (some embedded browsers intercept form submits). Input clears
@@ -3756,6 +3829,9 @@ function init() {
     const input = $('messageInput');
     const text = input.value.trim();
     if (!text || !socket || !currentConv) return;
+    const reply = replyPayload();
+    const replyQuote = replyTarget ? { ...replyTarget } : null;
+    const disappearing = disappearingPayload();
     input.value = '';
     refocusComposer();
     saveDraft(chatKey(), '');
@@ -3763,37 +3839,80 @@ function init() {
     $('sendBtn').classList.remove('has-text');
     $('composer').classList.remove('has-text');
     if (featureOn('typingEnabled')) socket.emit('typing', { channelId: currentConv.channelId, isTyping: false });
+    /* v31 WhatsApp-style: bubble appears instantly (clock), then
+       ack swaps in the real id/time and tick. Input already clear,
+       keyboard stays open for the next message. */
+    const tempId = 'tmp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    const optMeta = disappearing.expiresInSec
+      ? { expiresAt: Date.now() + disappearing.expiresInSec * 1000 } : null;
+    addMessage(text, 'me', { id: tempId, replyTo: replyQuote,
+      ts: Date.now(), meta: optMeta, msgKind: 'text', pending: true });
+    clearReplyTarget();
     socket.emit('message',
-      { channelId: currentConv.channelId, text, ...disappearingPayload(),
-        ...replyPayload() }, (res) => {
+      { channelId: currentConv.channelId, text, ...disappearing, ...reply }, (res) => {
+        const entry = msgRegistry.get(tempId);
         if (!res || !res.ok) {
+          if (entry) removeMessageWrap(tempId);
           if (res && res.error === 'abuse_blocked') showAbuseWarning(res.abuse);
           else if (res && res.error === 'blocked') toast(STR.blockedBar);
-          else if (res && res.error === 'rate_limited') { toast(STR.slowDown); input.value = text; saveDraft(chatKey(), text); }
+          else if (res && res.error === 'rate_limited') { toast(STR.slowDown); input.value = text; saveDraft(chatKey(), text); syncComposer(); }
           else if (!featureOffToast(res)) toast(STR.connError);
+          refocusComposer();
           return;
         }
-        addMessage(res.text, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts, meta: res.meta, msgKind: 'text' });
-        clearReplyTarget();
+        if (entry) {
+          msgRegistry.delete(tempId);
+          entry.pending = false;
+          entry.ts = res.ts || entry.ts;
+          entry.meta = res.meta || entry.meta;
+          entry.text = res.text;
+          entry.snippet = String(res.text || '').slice(0, 120);
+          entry.wrap.dataset.messageId = res.id;
+          entry.wrap.dataset.ts = entry.ts;
+          const bodyEl = entry.bubble.querySelector('.msg-body');
+          if (bodyEl) bodyEl.innerHTML = formatMessageHtml(res.text);
+          msgRegistry.set(res.id, entry);
+          myLatestMsgId = res.id;
+          renderMsgMeta(entry);
+          refreshGrouping();
+        } else {
+          addMessage(res.text, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts, meta: res.meta, msgKind: 'text' });
+        }
         if (res.abuse && res.abuse.message) toast(res.abuse.message, 4200);
         else if (res.maskedContact) toast(STR.contactMasked);
         else if (res.maskedProfanity) toast(STR.profanityMasked);
       });
   }
-  /* preventDefault on pointerdown/mousedown stops the tap from
-     stealing focus from the textarea (click still fires). */
-  for (const ev of ['pointerdown', 'mousedown', 'touchstart']) {
-    $('sendBtn').addEventListener(ev, (e) => e.preventDefault(),
-      { passive: false });
-  }
+  /* v30: send MUST fire on tap AND keyboard must stay open.
+     v29 preventDefault()ed touchstart too, which suppresses the
+     click on mobile browsers — message never sent. Now:
+     pointerdown preventDefault only stops focus stealing (no
+     touchstart handler), and the send itself fires on pointerup
+     inside the button. Click remains as fallback (keyboard/mouse/
+     no-pointer-events); double-send is impossible because
+     sendChatMessage clears the input synchronously. */
+  $('sendBtn').addEventListener('pointerdown', (e) => e.preventDefault());
+  $('sendBtn').addEventListener('pointerup', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right ||
+        e.clientY < r.top || e.clientY > r.bottom) return;
+    e.preventDefault();
+    sendChatMessage();
+  });
   $('sendBtn').addEventListener('click', sendChatMessage);
   $('messageInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    // v31 WhatsApp: mobile Enter = new line (send via button);
+    // desktop Enter sends, Shift+Enter = new line.
+    const coarse = window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches;
+    if (coarse) return;
+    e.preventDefault(); sendChatMessage();
   });
   function syncComposer() {
     const input = $('messageInput');
     input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+    input.style.height = Math.min(input.scrollHeight, 132) + 'px';
     $('sendBtn').classList.toggle('has-text', input.value.trim().length > 0);
     $('composer').classList.toggle('has-text', input.value.trim().length > 0);
   }

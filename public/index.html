@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=29" />
+  <link rel="stylesheet" href="/styles.css?v=31" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -250,6 +250,7 @@
 
         <div class="chat-empty hidden" id="chatEmpty" role="status">No messages yet — say hello 👋</div>
         <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Messages"></div>
+        <button class="jump-bottom-btn hidden" id="jumpBottomBtn" type="button" aria-label="Jump to latest messages" title="Jump to latest messages"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 16.5 4.5 9l1.8-1.8L12 12.9l5.7-5.7L19.5 9z"/></svg><span class="jump-unread-badge hidden" id="jumpUnreadBadge"></span></button>
         <div class="typing" id="typingRow" hidden role="status" aria-label="Partner is typing">
           <span class="typing-avatar" id="typingAvatar" aria-hidden="true">S</span><span class="recording-icon hidden" id="recordingIcon" aria-hidden="true">🎙️</span>
           <span class="typing-bubble" aria-hidden="true"><span></span><span></span><span></span></span>
@@ -613,6 +614,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=29"></script>
+  <script src="/app.js?v=31"></script>
 </body>
 </html>

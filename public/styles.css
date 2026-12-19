@@ -2332,3 +2332,27 @@ body{overscroll-behavior-y:none}
   .chat-shell #voiceBtn,.chat-shell #sendBtn{
     width:48px;min-width:48px;height:48px;min-height:48px}
 }
+
+/* ===== v31: WhatsApp messaging behaviour ===== */
+.chat-shell .jump-bottom-btn{position:absolute;right:14px;bottom:92px;z-index:30;
+  width:42px;height:42px;border-radius:50%;border:0;background:#fff;color:#54656f;
+  box-shadow:0 2px 8px rgba(11,20,26,.28);display:grid;place-items:center;cursor:pointer;
+  transition:transform .15s ease,opacity .15s ease}
+.chat-shell .jump-bottom-btn:active{transform:scale(.92)}
+.chat-shell .jump-bottom-btn.hidden{display:none}
+.chat-shell .jump-unread-badge{position:absolute;top:-7px;left:50%;transform:translateX(-50%);
+  min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#25d366;color:#fff;
+  font-size:.72rem;font-weight:700;display:grid;place-items:center;line-height:1}
+.chat-shell .jump-unread-badge.hidden{display:none}
+.chat-shell .peer-meta small.typing-status{color:#d9fdd3;font-weight:600}
+.chat-shell #voiceBtn,.chat-shell #sendBtn{transition:transform .15s ease,background .15s ease}
+.chat-shell #voiceBtn:active,.chat-shell #sendBtn:active{transform:scale(.9)}
+.chat-shell .composer.has-text #sendBtn{animation:sendPop .16s ease}
+@keyframes sendPop{from{transform:scale(.72)}to{transform:scale(1)}}
+.chat-shell .msg-wrap.msg-in{animation:msgIn .18s ease-out}
+@keyframes msgIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.chat-shell .msg-ticks.pending{font-size:.62rem;letter-spacing:0}
+@media (prefers-reduced-motion:reduce){
+  .chat-shell .msg-wrap.msg-in,.chat-shell .composer.has-text #sendBtn{animation:none}
+  .chat-shell .jump-bottom-btn,.chat-shell #voiceBtn,.chat-shell #sendBtn{transition:none}
+}

@@ -33,10 +33,10 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=29') && html.includes('styles.css?v=29'),
+assert(html.includes('app.js?v=31') && html.includes('styles.css?v=31'),
   'cache version bumped to v25');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v29') && sw.includes('app.js?v=29') && sw.includes('styles.css?v=29'),
+assert(sw.includes('soulmate-v31') && sw.includes('app.js?v=31') && sw.includes('styles.css?v=31'),
   'service worker cache v25 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
@@ -273,7 +273,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=29"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=31"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -384,9 +384,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=29') && html.includes('styles.css?v=29') &&
-  sw.includes('soulmate-v29') && adminHtml.includes('/admin.js?v=29'),
-  'v29 cache everywhere');
+assert(html.includes('app.js?v=31') && html.includes('styles.css?v=31') &&
+  sw.includes('soulmate-v31') && adminHtml.includes('/admin.js?v=31'),
+  'v31 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -463,9 +463,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=29') && html.includes('styles.css?v=29') &&
-  sw.includes('soulmate-v29') && adminHtml.includes('/admin.js?v=29'),
-  'v29 cache everywhere');
+assert(html.includes('app.js?v=31') && html.includes('styles.css?v=31') &&
+  sw.includes('soulmate-v31') && adminHtml.includes('/admin.js?v=31'),
+  'v31 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
   css.includes('.chat-shell .peer-meta strong{') && css.includes('color:#fff;font-size:1.02rem'),
@@ -497,10 +497,20 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
 
 /* ---- v29: mobile sending — keyboard stays, message crisp ---- */
 assert(app.includes('refocusComposer') &&
-  app.includes("input.focus({ preventScroll: true })") &&
-  app.includes("['pointerdown', 'mousedown', 'touchstart']") &&
-  app.includes('e.preventDefault()'),
+  app.includes("input.focus({ preventScroll: true })"),
   'v29: send tap keeps textarea focus, keyboard stays open');
+
+/* ---- v30: send tap must actually send (v29 touchstart bug) ---- */
+assert(!app.includes("'touchstart'") &&
+  app.includes("$('sendBtn').addEventListener('pointerdown'") &&
+  app.includes("$('sendBtn').addEventListener('pointerup'") &&
+  app.includes("$('sendBtn').addEventListener('click', sendChatMessage)"),
+  'v30: no touchstart preventDefault suppressing send click; pointerup+click send');
+assert(app.includes('getBoundingClientRect') &&
+  app.includes('input.value = \'\';\n    refocusComposer();'),
+  'v30: pointerup inside button only; input cleared synchronously, no double-send');
+assert(html.includes('app.js?v=31') && sw.includes('soulmate-v31'),
+  'v31 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
   'v29: own bubble pale-green with crisp dark text, no fade/blur');
@@ -509,3 +519,31 @@ assert(css.includes('overscroll-behavior:contain') &&
   'v29: stable chat layout, no interface jump on keyboard');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'v29: still no fake encryption claim');
+
+/* ---- v31: WhatsApp messaging behaviour ---- */
+assert(html.includes('id="jumpBottomBtn"') && html.includes('id="jumpUnreadBadge"') &&
+  app.includes('function updateJumpBottomBtn()') && app.includes('jumpUnreadCount += 1') &&
+  app.includes('wasNearBottom') && css.includes('.chat-shell .jump-bottom-btn{'),
+  'v31: jump-to-bottom button with unread badge, no yank while reading history');
+assert(app.includes("'typing…'") && app.includes('typing-status') &&
+  app.includes("'recording audio…'") && css.includes('.peer-meta small.typing-status'),
+  'v31: header status shows typing/recording like WhatsApp');
+assert(app.includes("const tempId = 'tmp-'") && app.includes('pending: true') &&
+  app.includes("entry.ticksEl.textContent = '🕐'") &&
+  app.includes('msgRegistry.delete(tempId)') && app.includes('entry.pending = false'),
+  'v31: instant optimistic bubble with clock, ack swaps id/tick');
+assert(app.includes("window.matchMedia('(pointer: coarse)')") &&
+  app.includes('mobile Enter = new line'),
+  'v31: mobile Enter newline, desktop Enter sends');
+assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.msg-in') &&
+  !/msgIn[^}]*blur/.test(css) && css.includes('@keyframes sendPop') &&
+  css.includes('.chat-shell .composer.has-text #sendBtn'),
+  'v31: subtle message-in + mic/send morph, never blur');
+assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
+  app.includes('function refreshGrouping()'),
+  'v31: grouped consecutive bubbles, tail only on first of group');
+assert(html.includes('app.js?v=31') && sw.includes('soulmate-v31'),
+  'v31 cache');
+assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
+  html.includes('🔒 Private chat'),
+  'v31: still no fake encryption claim, Private chat kept');
