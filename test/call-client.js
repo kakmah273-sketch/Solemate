@@ -33,10 +33,10 @@ assert(app.includes('dismissIncomingCall('),
 assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=27') && html.includes('styles.css?v=27'),
+assert(html.includes('app.js?v=28') && html.includes('styles.css?v=28'),
   'cache version bumped to v25');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v27') && sw.includes('app.js?v=27') && sw.includes('styles.css?v=27'),
+assert(sw.includes('soulmate-v28') && sw.includes('app.js?v=28') && sw.includes('styles.css?v=28'),
   'service worker cache v25 everywhere');
 assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
 assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
@@ -189,9 +189,9 @@ assert(app.includes("addEventListener('paste'") && app.includes('clipboardData')
   'paste image into composer');
 assert(app.includes("emitAck('rename_chat'") && app.includes("socket.on('chat_renamed'") &&
   html.includes('id="chatNameInput"'), 'chat name rename (shared in room)');
-assert(html.includes('data-wallpaper="aurora"') && html.includes('data-wallpaper="hearts"') &&
-  html.includes('data-wallpaper="stars"') && html.includes('id="wallpaperUpload"') &&
-  app.includes('compressWallpaper') && css.includes('[data-wallpaper="aurora"]'),
+assert(html.includes('data-wallpaper="cream"') && html.includes('data-wallpaper="mint"') &&
+  html.includes('data-wallpaper="pearl"') && html.includes('id="wallpaperUpload"') &&
+  app.includes('compressWallpaper') && css.includes('[data-wallpaper="cream"]'),
   'wallpaper choices + upload photo');
 assert(html.includes('data-theme="violet"') && html.includes('data-theme="mono"') &&
   css.includes('[data-theme="emerald"]') && css.includes('--chat-accent'),
@@ -273,7 +273,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=27"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=28"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -384,9 +384,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=27') && html.includes('styles.css?v=27') &&
-  sw.includes('soulmate-v27') && adminHtml.includes('/admin.js?v=27'),
-  'v27 cache everywhere');
+assert(html.includes('app.js?v=28') && html.includes('styles.css?v=28') &&
+  sw.includes('soulmate-v28') && adminHtml.includes('/admin.js?v=28'),
+  'v28 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -428,36 +428,69 @@ assert(html.includes('🔒 Private chat') && !/onlineCount|\d+ online/i.test(htm
 assert(!/rain/i.test(html.split('chat-scene')[1].split('chat-head')[0]),
   'v26: no falling rain in animated background');
 
-/* ---- v27: chatting page like owner's reference screenshot ---- */
+/* ---- v28: chatting page like owner's reference screenshot ---- */
 assert(css.includes('.chat-shell .chat-head{background:#008069'),
-  'v27: deep teal-green chat header');
+  'v28: deep teal-green chat header');
 assert(css.includes('background-color:#ece5dd') &&
   css.includes('.chat-shell[data-wallpaper="scene"] .chat-scene{display:none}'),
-  'v27: cream chat background, animated scene replaced on chat page');
+  'v28: cream chat background, animated scene replaced on chat page');
 assert(css.includes('.chat-shell .msg.peer{background:#fff') &&
   css.includes('.chat-shell .msg.me{background:#d9fdd3'),
-  'v27: white peer bubble, pale-green own bubble');
+  'v28: white peer bubble, pale-green own bubble');
 assert(css.includes('color:#111b21') && css.includes('.msg-ticks.read{color:#53bdeb}'),
-  'v27: dark bubble text, blue read ticks');
+  'v28: dark bubble text, blue read ticks');
 assert(css.includes('.chat-shell .msg.system') && css.includes('background:#fdf3c6') &&
   css.includes('.chat-shell .time-divider'),
-  'v27: centered system/date pills');
+  'v28: centered system/date pills');
 assert(html.includes('placeholder="Type a message"') &&
   html.indexOf('id="emojiBtn"') < html.indexOf('id="messageInput"') &&
   html.indexOf('id="messageInput"') < html.indexOf('id="attachBtn"') &&
   html.indexOf('id="attachBtn"') < html.indexOf('id="cameraBtn"') &&
   html.indexOf('id="cameraBtn"') < html.indexOf('id="voiceBtn"'),
-  'v27: composer pill emoji/type/attach/camera + separate mic');
+  'v28: composer pill emoji/type/attach/camera + separate mic');
 assert(css.includes('.chat-shell #voiceBtn,.chat-shell #sendBtn') &&
   css.includes('background:#00a884') && css.includes('border-radius:50%') &&
   app.includes("$('composer').classList.toggle('has-text'"),
-  'v27: round teal mic becomes send when text present');
+  'v28: round teal mic becomes send when text present');
 assert(app.includes('bubble.insertBefore(label, bubble.firstChild)') &&
   css.includes('.chat-shell .msg-sender'),
-  'v27: group sender name inside peer bubble');
+  'v28: group sender name inside peer bubble');
 assert(css.includes('[data-theme]:not([data-theme="ocean"])') &&
   css.includes('.chat-shell[data-fontsize="m"] .msg'),
-  'v27: custom theme/font-size prefs still override default');
+  'v28: custom theme/font-size prefs still override default');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('🔒 Private chat'),
-  'v27: still no fake encryption claim, Private chat kept');
+  'v28: still no fake encryption claim, Private chat kept');
+
+/* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
+assert(html.includes('app.js?v=28') && html.includes('styles.css?v=28') &&
+  sw.includes('soulmate-v28') && adminHtml.includes('/admin.js?v=28'),
+  'v28 cache everywhere');
+assert(css.includes('.chat-shell .back-btn{') &&
+  css.includes('background:transparent;border:0;border-radius:50%') &&
+  css.includes('.chat-shell .peer-meta strong{') && css.includes('color:#fff;font-size:1.02rem'),
+  'v28: plain back arrow (no dark circle), white bold name');
+assert(html.includes('class="peer-status-row"') &&
+  html.indexOf('id="peerStatus"') < html.indexOf('id="privateChatLabel"') &&
+  css.includes('.chat-shell .private-chat-label::before'),
+  'v28: Private chat in status line, no overlap with name');
+assert(css.includes('-webkit-tap-highlight-color:transparent') &&
+  css.includes('.chat-shell #messageInput:focus') &&
+  css.includes('outline:none;box-shadow:none;border:0') &&
+  css.includes('.chat-shell .composer-pill:focus-within'),
+  'v28: no focus border/outline mark while chatting');
+assert(css.includes('.chat-shell[data-bubble="rounded"] .msg:not(.image-msg)') &&
+  css.includes('border-radius:8px') &&
+  css.includes('.chat-shell .msg-meta{float:none;justify-content:flex-end'),
+  'v28: screenshot bubble radius, time bottom-right inside');
+const wpNames = ['cream','mint','sky','blush','lavender','sand','sage','peach','mist','pearl'];
+assert(wpNames.every((n) => html.includes('data-wallpaper="' + n + '"') &&
+  css.includes('[data-wallpaper="' + n + '"]{--wp-bg:')),
+  'v28: 10 soft chat backgrounds with preview swatches');
+assert(app.includes("wallpaper: 'cream'") && app.includes('WALLPAPER_LEGACY') &&
+  app.includes('normalizeWallpaper') && html.includes('Theme · chat background') &&
+  html.includes('wallpaper-swatch') && css.includes('.wallpaper-swatch.active::after'),
+  'v28: Cream default, legacy prefs mapped, picker in Theme settings');
+assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
+  html.includes('🔒 Private chat'),
+  'v28: still no fake encryption claim, Private chat kept');

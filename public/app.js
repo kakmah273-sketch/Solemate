@@ -196,7 +196,7 @@ let recentSummaryInFlight = false;
 
 /* ---- per-chat device-local preferences + drafts ---- */
 const PREF_DEFAULTS = {
-  wallpaper: 'scene', wallpaperData: '', theme: 'ocean', bubble: 'rounded',
+  wallpaper: 'cream', wallpaperData: '', theme: 'ocean', bubble: 'rounded',
   fontSize: 'm', tone: 'chime', notif: true, ringtone: 'classic',
   hideMedia: false, muted: false, archived: false, pinnedChat: false,
   lockHash: '', localName: '', disappearingSec: 0,
@@ -290,9 +290,21 @@ function chatKey() {
   return currentConv ? (currentConv.uid || 'live') : 'live';
 }
 function allChatPrefs() { return store.get('chatPrefs', {}) || {}; }
+/* v28: 10 soft chat backgrounds. Old wallpaper names map to the
+   closest new background so saved choices keep working. */
+const WALLPAPER_LEGACY = { scene: 'cream', aurora: 'sky', hearts: 'blush',
+  stars: 'mist', rose: 'blush', teal: 'mint', plain: 'pearl' };
+const WALLPAPERS = ['cream', 'mint', 'sky', 'blush', 'lavender', 'sand',
+  'sage', 'peach', 'mist', 'pearl', 'custom'];
+function normalizeWallpaper(value) {
+  if (WALLPAPERS.includes(value)) return value;
+  return WALLPAPER_LEGACY[value] || 'cream';
+}
 function getPrefs(key) {
   const all = allChatPrefs();
-  return { ...PREF_DEFAULTS, ...(all[key || chatKey()] || {}) };
+  const prefs = { ...PREF_DEFAULTS, ...(all[key || chatKey()] || {}) };
+  prefs.wallpaper = normalizeWallpaper(prefs.wallpaper);
+  return prefs;
 }
 function setPref(key, patch) {
   const all = allChatPrefs();
@@ -310,7 +322,7 @@ function applyChatPrefs() {
   shell.dataset.wallpaper = prefs.wallpaper;
   shell.classList.toggle('hide-media', Boolean(prefs.hideMedia));
   const scene = shell.querySelector ? shell.querySelector('.chat-scene') : null;
-  if (scene) scene.classList.toggle('hidden', prefs.wallpaper !== 'scene');
+  if (scene) scene.classList.add('hidden'); // v28 soft backgrounds replace scene
   if (prefs.wallpaper === 'custom' && prefs.wallpaperData) {
     shell.style.backgroundImage = 'url(' + prefs.wallpaperData + ')';
     shell.style.backgroundSize = 'cover';

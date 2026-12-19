@@ -2146,3 +2146,161 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--dang
   .chat-shell .camera-btn{display:grid}
   .chat-shell #voiceBtn,.chat-shell #sendBtn{width:48px;min-width:48px;height:48px;min-height:48px}
 }
+
+/* ============================================================
+   v28: owner phone-test fixes — header left cluster rebuilt,
+   no focus border while chatting, screenshot bubble radius,
+   10 soft chat backgrounds (Cream default) in Theme settings.
+   ============================================================ */
+*{-webkit-tap-highlight-color:transparent}
+/* --- 10 soft backgrounds: one variable set per wallpaper --- */
+[data-wallpaper="cream"]{--wp-bg:#f3ede2;--wp-dot:rgba(176,154,116,.16);--wp-ring:rgba(176,154,116,.12)}
+[data-wallpaper="mint"]{--wp-bg:#e6f2ea;--wp-dot:rgba(74,148,108,.15);--wp-ring:rgba(74,148,108,.11)}
+[data-wallpaper="sky"]{--wp-bg:#e7f0f7;--wp-dot:rgba(90,140,190,.15);--wp-ring:rgba(90,140,190,.11)}
+[data-wallpaper="blush"]{--wp-bg:#f8ecec;--wp-dot:rgba(196,120,130,.15);--wp-ring:rgba(196,120,130,.11)}
+[data-wallpaper="lavender"]{--wp-bg:#efeaf7;--wp-dot:rgba(140,120,196,.15);--wp-ring:rgba(140,120,196,.11)}
+[data-wallpaper="sand"]{--wp-bg:#f4ecdc;--wp-dot:rgba(190,158,96,.16);--wp-ring:rgba(190,158,96,.12)}
+[data-wallpaper="sage"]{--wp-bg:#ebf0e6;--wp-dot:rgba(120,150,100,.15);--wp-ring:rgba(120,150,100,.11)}
+[data-wallpaper="peach"]{--wp-bg:#faeee4;--wp-dot:rgba(214,150,100,.15);--wp-ring:rgba(214,150,100,.11)}
+[data-wallpaper="mist"]{--wp-bg:#e9edf1;--wp-dot:rgba(110,130,155,.16);--wp-ring:rgba(110,130,155,.12)}
+[data-wallpaper="pearl"]{--wp-bg:#f7f5f0;--wp-dot:rgba(170,160,140,.14);--wp-ring:rgba(170,160,140,.10)}
+.chat-shell{background:var(--wp-bg,#f3ede2)}
+.chat-shell .chat-scene{display:none}
+.chat-shell .messages{
+  background-color:var(--wp-bg,#f3ede2);
+  background-image:
+    radial-gradient(circle at 20px 22px,var(--wp-dot) 2px,transparent 2.8px),
+    radial-gradient(circle at 68px 64px,transparent 10px,var(--wp-ring) 10.6px,transparent 11.6px),
+    radial-gradient(circle at 44px 88px,var(--wp-dot) 1.6px,transparent 2.3px);
+  background-size:96px 96px;
+}
+.chat-shell[data-wallpaper="custom"] .messages{
+  background-color:rgba(247,245,240,.32);background-image:none}
+/* --- Header rebuilt: plain arrow, full avatar, white name --- */
+.chat-shell .chat-head{
+  display:flex;align-items:center;gap:4px;flex-wrap:nowrap;
+  padding:calc(6px + env(safe-area-inset-top,0px)) 8px 6px;color:#fff}
+.chat-shell .chat-head .peer{
+  display:flex;align-items:center;gap:7px;flex:1 1 auto;min-width:0}
+.chat-shell .back-btn{
+  flex:none;width:36px;min-width:36px;height:44px;min-height:44px;
+  padding:0;margin:0;background:transparent;border:0;border-radius:50%;
+  box-shadow:none;color:#fff;display:grid;place-items:center}
+.chat-shell .back-btn:hover{background:rgba(255,255,255,.14);color:#fff}
+.chat-shell .avatar-wrap{flex:none;display:inline-flex;margin:0}
+.chat-shell .avatar{
+  width:40px;height:40px;flex:none;display:grid;place-items:center;
+  border-radius:50%;background:#dfe5e7;color:#075e54;border:0;
+  font-size:1rem;font-weight:700}
+.chat-shell .peer-meta{
+  display:flex;flex-direction:column;justify-content:center;gap:1px;
+  flex:1 1 auto;min-width:0;line-height:1.25}
+.chat-shell .peer-meta strong{
+  display:block;color:#fff;font-size:1.02rem;font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-shell .peer-status-row{
+  display:flex;align-items:baseline;min-width:0;white-space:nowrap}
+.chat-shell .peer-meta small{
+  flex:0 1 auto;min-width:0;color:rgba(255,255,255,.88);
+  font-size:.79rem;font-weight:400;letter-spacing:0;text-transform:none;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-shell .private-chat-label{
+  flex:none;max-width:118px;overflow:hidden;text-overflow:ellipsis;
+  background:none;padding:0;color:rgba(255,255,255,.82);
+  font-size:.7rem;font-weight:600;white-space:nowrap}
+.chat-shell .private-chat-label::before{content:"·";margin:0 5px;opacity:.75}
+.chat-shell .chat-actions{
+  display:flex;align-items:center;gap:2px;flex:none;margin-left:2px}
+.chat-shell .consent-pill{
+  flex:none;min-height:40px;padding:4px 9px 4px 5px;gap:5px;
+  border-radius:999px;font-size:.8rem;line-height:1}
+.chat-shell .consent-pill .switch{width:30px;height:18px;flex:none}
+.chat-shell .call-btn,.chat-shell .overflow-btn{
+  flex:none;width:40px;min-width:40px;height:44px;min-height:44px;
+  padding:0;display:grid;place-items:center}
+.chat-shell .chat-head button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+@media (max-width:430px){
+  .chat-shell .chat-head{padding-left:4px;padding-right:4px;gap:2px}
+  .chat-shell .chat-head .peer{gap:5px}
+  .chat-shell .back-btn{width:32px;min-width:32px}
+  .chat-shell .avatar{width:38px;height:38px}
+  .chat-shell .consent-pill{padding:4px 7px 4px 4px;gap:4px}
+  .chat-shell .consent-dot{display:none}
+  .chat-shell .call-btn,.chat-shell .overflow-btn{width:37px;min-width:37px}
+  .chat-shell .private-chat-label{max-width:96px}
+}
+@media (max-width:360px){
+  .chat-shell .avatar{width:36px;height:36px}
+  .chat-shell .peer-meta strong{font-size:.97rem}
+  .chat-shell .consent-pill-label{font-size:.76rem}
+  .chat-shell .private-chat-label{max-width:82px;font-size:.66rem}
+}
+/* --- No border/outline mark while chatting (touch or mouse).
+   Keyboard :focus-visible stays on buttons/links only. --- */
+.chat-shell textarea:focus,.chat-shell textarea:focus-visible,
+.chat-shell #messageInput:focus,.chat-shell #messageInput:focus-visible{
+  outline:none;box-shadow:none;border:0}
+.chat-shell .composer-pill:focus-within{
+  border:0;box-shadow:0 1px 3px rgba(11,20,26,.22)}
+.chat-shell input:focus,.chat-shell input:focus-visible{
+  outline:none;box-shadow:none}
+.chat-shell .edit-bar input:focus,.chat-shell .caption-input:focus{
+  border-color:#00a884}
+/* --- Bubble: screenshot radius even with default Rounded pref;
+   time small at bottom-right inside, not beside short text --- */
+.chat-shell[data-bubble="rounded"] .msg:not(.image-msg):not(.video-msg):not(.sticker-msg){
+  border-radius:8px}
+.chat-shell[data-bubble="rounded"] .msg.peer:not(.image-msg):not(.video-msg){border-top-left-radius:0}
+.chat-shell[data-bubble="rounded"] .msg.me:not(.image-msg):not(.video-msg){border-top-right-radius:0}
+.chat-shell[data-bubble="rounded"] .msg-wrap.group-prev .msg{border-top-left-radius:8px;border-top-right-radius:8px}
+.chat-shell .msg-meta{float:none;justify-content:flex-end;margin:2px 0 0 18px}
+.chat-shell .msg-body{display:block}
+/* --- Audit fixes: bars/sheets/composer never overflow --- */
+.chat-shell .composer-pill .icon-btn{width:40px;min-width:40px}
+.chat-shell .emoji-btn{min-width:42px}
+.chat-shell .attach-bar{flex-wrap:wrap;row-gap:6px}
+.chat-shell .attach-bar-text{flex:1 1 150px;min-width:0}
+.chat-shell .select-bar{gap:6px}
+.chat-shell .select-actions{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.chat-shell .edit-bar input{min-width:0}
+.chat-shell .edit-bar .plain-btn,.chat-shell .edit-bar .send-btn{flex:none}
+.chat-shell .attach-sheet,.chat-shell .picker-panel{
+  margin-left:8px;margin-right:8px;max-height:46dvh;overflow-y:auto}
+.chat-shell .msg-menu{max-width:calc(100vw - 16px)}
+.chat-shell .overflow-menu{max-width:calc(100vw - 16px)}
+.chat-shell .uid-bar{gap:7px}
+.chat-shell .uid-copy-btn{flex:none;min-height:34px}
+.chat-shell .pinned-text{min-width:0}
+.chat-shell .call-bar,.chat-shell .blocked-bar{flex-wrap:wrap;row-gap:6px}
+.chat-shell .announcement-bar.in-chat{overflow-wrap:anywhere}
+.chat-shell .typing{padding-left:14px;padding-right:14px}
+@media (max-width:380px){
+  .chat-shell .composer-pill .icon-btn{width:37px;min-width:37px}
+  .chat-shell .emoji-btn{min-width:39px;padding-left:4px}
+  .chat-shell .attach-sheet{grid-template-columns:repeat(5,1fr);gap:4px;padding:10px 5px}
+}
+/* --- Theme settings: wallpaper preview swatches --- */
+.wallpaper-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.wallpaper-swatch{
+  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;
+  min-height:0;padding:4px;border-radius:10px;text-align:center}
+.wallpaper-swatch .swatch-preview{
+  display:block;height:34px;border-radius:7px;background-color:var(--wp-bg,#f3ede2);
+  background-image:
+    radial-gradient(circle at 10px 10px,var(--wp-dot) 1.8px,transparent 2.5px),
+    radial-gradient(circle at 34px 26px,transparent 7px,var(--wp-ring) 7.5px,transparent 8.4px);
+  background-size:48px 48px;border:1px solid rgba(11,20,26,.08)}
+.wallpaper-swatch .swatch-photo{
+  display:grid;place-items:center;background:#e9edf1;font-size:16px}
+.wallpaper-swatch .swatch-name{
+  font-size:.68rem;font-weight:650;line-height:1.15;color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wallpaper-swatch.active{
+  background:var(--surface-2);border-color:var(--accent);
+  box-shadow:inset 0 0 0 1px var(--accent)}
+.wallpaper-swatch.active .swatch-name{color:var(--accent);font-weight:800}
+.wallpaper-swatch.active::after{
+  content:"✓";position:absolute;top:2px;right:2px;width:16px;height:16px;
+  display:grid;place-items:center;border-radius:50%;
+  background:var(--accent);color:var(--accent-ink);
+  font-size:10px;font-weight:900;line-height:1}

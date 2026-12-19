@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=27" />
+  <link rel="stylesheet" href="/styles.css?v=28" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -171,8 +171,8 @@
               <span class="avatar-dot hidden" id="peerOnlineDot"></span>
             </span>
             <div class="peer-meta">
-              <strong id="peerName">Partner</strong> <span class="private-chat-label" id="privateChatLabel" title="Private chat">🔒 Private chat</span>
-              <small id="peerStatus">Connected</small>
+              <strong id="peerName">Partner</strong>
+              <span class="peer-status-row"><small id="peerStatus">Connected</small><span class="private-chat-label" id="privateChatLabel" title="Private chat">🔒 Private chat</span></span>
             </div>
           </div>
           <div class="chat-actions">
@@ -477,16 +477,19 @@
       </div>
       <p class="settings-note" id="chatNameNote">In a UID group the name is shared with everyone in the group.</p>
 
-      <h3 class="settings-h">Wallpaper</h3>
-      <div class="chip-row" id="wallpaperChips">
-        <button type="button" class="chip" data-wallpaper="scene">Classic</button>
-        <button type="button" class="chip" data-wallpaper="aurora">Aurora</button>
-        <button type="button" class="chip" data-wallpaper="hearts">Hearts</button>
-        <button type="button" class="chip" data-wallpaper="stars">Stars</button>
-        <button type="button" class="chip" data-wallpaper="rose">Rose</button>
-        <button type="button" class="chip" data-wallpaper="teal">Teal</button>
-        <button type="button" class="chip" data-wallpaper="plain">Plain</button>
-        <button type="button" class="chip" data-wallpaper="custom">My photo</button>
+      <h3 class="settings-h">Theme · chat background</h3>
+      <div class="wallpaper-grid" id="wallpaperChips" role="group" aria-label="Chat background">
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="cream" aria-label="Cream chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Cream</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="mint" aria-label="Mint chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Mint</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="sky" aria-label="Sky chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Sky</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="blush" aria-label="Blush chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Blush</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="lavender" aria-label="Lavender chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Lavender</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="sand" aria-label="Sand chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Sand</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="sage" aria-label="Sage chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Sage</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="peach" aria-label="Peach chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Peach</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="mist" aria-label="Mist chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Mist</span></button>
+        <button type="button" class="chip wallpaper-swatch" data-wallpaper="pearl" aria-label="Pearl chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Pearl</span></button>
+        <button type="button" class="chip wallpaper-swatch wallpaper-custom" data-wallpaper="custom" aria-label="My photo chat background"><span class="swatch-preview swatch-photo" aria-hidden="true">🖼️</span><span class="swatch-name">My photo</span></button>
       </div>
       <label class="plain-btn small wallpaper-upload">Upload photo
         <input type="file" id="wallpaperUpload" accept="image/*" hidden />
@@ -610,6 +613,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=27"></script>
+  <script src="/app.js?v=28"></script>
 </body>
 </html>
