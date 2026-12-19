@@ -2304,3 +2304,31 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--dang
   display:grid;place-items:center;border-radius:50%;
   background:var(--accent);color:var(--accent-ink);
   font-size:10px;font-weight:900;line-height:1}
+
+/* ============================================================
+   v29: mobile sending fixes — sent message crisp and clear,
+   keyboard stays open, no interface jump.
+   Root cause of faded own messages: the old theme rule
+   (.msg.me:not(...) background accent-strong, white text) had
+   higher specificity than the v27 pale-green bubble, so own
+   bubbles rendered blue/white with a pale-green tail.
+   ============================================================ */
+.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg):not(.image-msg):not(.video-msg){
+  background:#d9fdd3;color:#111b21;opacity:1;filter:none}
+.chat-shell[data-theme="ocean"] .msg.me .msg-body{color:#111b21;opacity:1}
+.chat-shell .msg,.chat-shell .msg-body{opacity:1;filter:none;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.chat-shell .msg.me .msg-meta{color:#667781;opacity:1}
+/* Stable layout while keyboard opens/closes: chat shell uses
+   dynamic viewport height, body itself never scrolls in chat,
+   message list is the only scroller with contained overscroll. */
+@media (max-width:1024px){.chat-shell{height:calc(100dvh - 54px)}}
+.chat-shell .messages{overscroll-behavior:contain;scroll-behavior:auto}
+body{overscroll-behavior-y:none}
+/* Mic/send swap must not shift layout: fixed equal size. */
+.chat-shell #voiceBtn,.chat-shell #sendBtn{
+  width:50px;min-width:50px;height:50px;min-height:50px;flex:none}
+@media (max-width:640px){
+  .chat-shell #voiceBtn,.chat-shell #sendBtn{
+    width:48px;min-width:48px;height:48px;min-height:48px}
+}

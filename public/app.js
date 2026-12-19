@@ -3743,11 +3743,21 @@ function init() {
   // Send via explicit click / Enter, not only form submission
   // (some embedded browsers intercept form submits). Input clears
   // synchronously, so click+submit can never double-send.
+  /* v29: keep the mobile keyboard open after sending. The send
+     button swapping back to the mic used to hide the focused
+     element, blurring the textarea and closing the keyboard. */
+  function refocusComposer() {
+    const input = $('messageInput');
+    if (!input || input.disabled) return;
+    try { input.focus({ preventScroll: true }); }
+    catch { input.focus(); }
+  }
   function sendChatMessage() {
     const input = $('messageInput');
     const text = input.value.trim();
     if (!text || !socket || !currentConv) return;
     input.value = '';
+    refocusComposer();
     saveDraft(chatKey(), '');
     input.style.height = 'auto';
     $('sendBtn').classList.remove('has-text');
@@ -3769,6 +3779,12 @@ function init() {
         else if (res.maskedContact) toast(STR.contactMasked);
         else if (res.maskedProfanity) toast(STR.profanityMasked);
       });
+  }
+  /* preventDefault on pointerdown/mousedown stops the tap from
+     stealing focus from the textarea (click still fires). */
+  for (const ev of ['pointerdown', 'mousedown', 'touchstart']) {
+    $('sendBtn').addEventListener(ev, (e) => e.preventDefault(),
+      { passive: false });
   }
   $('sendBtn').addEventListener('click', sendChatMessage);
   $('messageInput').addEventListener('keydown', (e) => {
@@ -3874,7 +3890,7 @@ function init() {
       btn.textContent = item[1];
       btn.title = item[2] || item[0];
       btn.setAttribute('aria-label', 'Send ' + (item[2] || item[0]));
-      btn.addEventListener('click', () => { closePanels(); sendSticker(kind, item[0]); });
+      btn.addEventListener('click', () => { closePanels(); sendSticker(kind, item[0]); refocusComposer(); });
       grid.appendChild(btn);
     }
     panel.appendChild(grid);
@@ -3887,7 +3903,7 @@ function init() {
   $('videoStopBtn').addEventListener('click', stopVideoRecording);
   $('videoRetakeBtn').addEventListener('click', retakeVideo);
   $('videoCancelBtn').addEventListener('click', closeVideoRecorder);
-  $('videoSendBtn').addEventListener('click', sendPendingVideo);
+  $('videoSendBtn').addEventListener('click', () => { sendPendingVideo(); refocusComposer(); });
   $('videoViewOnceToggle').addEventListener('click', () =>
     setViewOnceToggle('video', !videoViewOnce));
   $('attachGifBtn').addEventListener('click', () => openStickerPanel('gif'));
@@ -3911,7 +3927,7 @@ function init() {
           const start = input.selectionStart ?? input.value.length;
           input.value = input.value.slice(0, start) + emoji +
             input.value.slice(input.selectionEnd ?? start);
-          input.focus();
+          refocusComposer();
           input.dispatchEvent(new Event('input', { bubbles: true }));
         });
         grid.appendChild(btn);
@@ -3926,13 +3942,13 @@ function init() {
     e.target.value = '';
   });
   $('imageCancelBtn').addEventListener('click', clearPendingImage);
-  $('imageSendBtn').addEventListener('click', sendPendingImage);
+  $('imageSendBtn').addEventListener('click', () => { sendPendingImage(); refocusComposer(); });
   $('imageViewOnceToggle').addEventListener('click', () =>
     setViewOnceToggle('image', !imageViewOnce));
   $('voiceBtn').addEventListener('click', startRecording);
   $('recordCancelBtn').addEventListener('click', cancelRecording);
   $('recordStopBtn').addEventListener('click', finishRecording);
-  $('recordSendBtn').addEventListener('click', sendPendingVoice);
+  $('recordSendBtn').addEventListener('click', () => { sendPendingVoice(); refocusComposer(); });
   $('recordDeleteBtn').addEventListener('click', deletePendingVoice);
   $('recordPlayBtn').addEventListener('click', toggleVoicePreview);
 
