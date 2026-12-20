@@ -98,10 +98,7 @@ function renderOverview(stats) {
     (stats.viewOnceSent || 0) + ' / ' + (stats.viewOnceOpened || 0);
   $('ovDisappearing').textContent =
     (stats.disappearingActive || 0) + ' / ' + (stats.disappearingExpired || 0);
-  $('ovPrivacyOff').textContent =
-    (stats.privacyReadReceiptsOff || 0) + ' / ' +
-    (stats.privacyOnlineStatusOff || 0) + ' / ' +
-    (stats.privacyLastSeenOff || 0);
+  $('ovPrivacyOff').textContent = stats.privacyReadReceiptsOff || 0;
   setBadge('badgeReports', stats.pendingReports);
   setBadge('badgeAppeals', stats.pendingAppeals);
   settings = stats.settings;
@@ -291,8 +288,6 @@ async function loadUsers() {
       <div class="muted small">Groups: ${u.rooms.length ? u.rooms.map(esc).join(' · ') : 'none'}
         · Blocks involved: ${u.blockCount}${u.banReason ? ' · Restriction: ' + esc(u.banReason) : ''}</div>
       <div class="muted small">Privacy: read receipts ${u.privacy && u.privacy.readReceipts === false ? 'off' : 'on'}
-        · online status ${u.privacy && u.privacy.onlineStatus === false ? 'off' : 'on'}
-        · last seen ${u.privacy && u.privacy.lastSeen === false ? 'off' : 'on'}
         · last seen ${u.lastSeenAt ? when(u.lastSeenAt) : '—'}</div>
       <p class="row">
         ${u.restricted

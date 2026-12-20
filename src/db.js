@@ -981,10 +981,6 @@ class Db {
       disappearingActive, disappearingExpired,
       privacyReadReceiptsOff: await one(
         'SELECT COUNT(*) AS c FROM devices WHERE privacy_read_receipts = 0'),
-      privacyOnlineStatusOff: await one(
-        'SELECT COUNT(*) AS c FROM devices WHERE privacy_online_status = 0'),
-      privacyLastSeenOff: await one(
-        'SELECT COUNT(*) AS c FROM devices WHERE privacy_last_seen = 0'),
       rooms: await one('SELECT COUNT(*) AS c FROM rooms'),
       devices: await one('SELECT COUNT(*) AS c FROM devices'),
       members: await one('SELECT COUNT(*) AS c FROM room_members'),

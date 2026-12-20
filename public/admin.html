@@ -217,7 +217,7 @@
       <div class="stat"><span class="k">Waiting for live chat</span><span class="v" id="ovWaiting">—</span></div>
       <div class="stat"><span class="k">View once sent / opened</span><span class="v" id="ovViewOnce">—</span></div>
       <div class="stat"><span class="k">Disappearing active / expired</span><span class="v" id="ovDisappearing">—</span></div>
-      <div class="stat"><span class="k">Privacy off (receipts/online/last seen)</span><span class="v" id="ovPrivacyOff">—</span></div>
+      <div class="stat"><span class="k">Read receipts off</span><span class="v" id="ovPrivacyOff">—</span></div>
     </div>
     <div class="card" id="ovSiteState"></div>
   </section>
@@ -337,15 +337,7 @@
       <label class="switch"><input type="checkbox" id="ctlViewOnce" data-feature="viewOnceEnabled" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
-      <div class="grow"><b>Chat lock (PIN)</b><span class="muted small">Offered on the device; PIN never leaves the phone</span></div>
-      <label class="switch"><input type="checkbox" id="ctlChatLock" data-feature="chatLockEnabled" /><span class="track"></span></label>
-    </div>
-    <div class="toggle-row">
-      <div class="grow"><b>Fingerprint lock</b><span class="muted small">Device-local fingerprint unlock option</span></div>
-      <label class="switch"><input type="checkbox" id="ctlFingerprint" data-feature="fingerprintEnabled" /><span class="track"></span></label>
-    </div>
-    <div class="toggle-row">
-      <div class="grow"><b>Privacy controls</b><span class="muted small">Users can change read receipts / online / last seen</span></div>
+      <div class="grow"><b>Privacy controls</b><span class="muted small">Users can change read receipts</span></div>
       <label class="switch"><input type="checkbox" id="ctlPrivacyControls" data-feature="privacyControlsEnabled" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
@@ -413,6 +405,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=34"></script>
+<script src="/admin.js?v=35"></script>
 </body>
 </html>

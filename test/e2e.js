@@ -683,7 +683,6 @@ async function main() {
     assert.strictEqual(info.info.read[0].nickname, V.hello.nickname);
     assert.ok(info.info.read[0].ts > 0, 'message_info read ts');
     assert.strictEqual(info.info.editedAt, null);
-    assert.strictEqual(info.info.forwarded, false);
     ok('protocol: delivered + read ticks, seen ts, message_info lists');
 
     const vEditedP = waitEvent(V.socket, 'message_edited');
@@ -804,60 +803,25 @@ async function main() {
     assert.strictEqual(placeholder.data, undefined, 'deleted carries no media');
     ok('protocol: delete-for-me (mine only) + delete-everyone placeholder');
 
-    /* Forward text + captioned image into another UID room. */
+    /* v35: Forward permanently removed — server rejects, nothing moves. */
     const W = await connectDevice();
     const fwdUid = 'forward-target-99';
     const wJoin = await emitAck(W.socket, 'room_join', { uid: fwdUid });
     assert.strictEqual(wJoin.ok, true);
-    const wTextP = waitEvent(W.socket, 'message');
-    const wImageP = waitEvent(W.socket, 'image');
+    let wGotMessage = false;
+    W.socket.once('message', () => { wGotMessage = true; });
     const fwdAck = await emitAck(U.socket, 'forward_message', {
       channelId: protoId,
       messageIds: [uText.id, captionSend.id],
       targetUid: fwdUid,
     });
-    assert.strictEqual(fwdAck.ok, true, JSON.stringify(fwdAck));
-    assert.strictEqual(fwdAck.targetUid, fwdUid);
-    assert.strictEqual(fwdAck.forwarded.length, 2);
-    assert.strictEqual(fwdAck.messages.length, 2);
-    assert.strictEqual(fwdAck.messages[0].meta.forwarded, true);
-    assert.strictEqual(fwdAck.messages[0].meta.editedAt, undefined,
-      'forward drops edited label');
-    assert.strictEqual(fwdAck.messages[1].meta.forwarded, true);
-    assert.strictEqual(fwdAck.messages[1].meta.caption, 'hello caption',
-      'forward preserves caption');
-    const wText = await wTextP;
-    assert.strictEqual(wText.text, 'ticks please (edited)');
-    assert.strictEqual(wText.meta.forwarded, true);
-    assert.strictEqual(wText.mine, false);
-    const wImage = await wImageP;
-    assert.strictEqual(wImage.meta.forwarded, true);
-    assert.strictEqual(wImage.meta.caption, 'hello caption');
-    assert.ok(Buffer.from(wImage.data).equals(PNG), 'forwarded image bytes');
+    assert.strictEqual(fwdAck.ok, false, JSON.stringify(fwdAck));
+    assert.strictEqual(fwdAck.error, 'forward_removed');
+    await sleep(250);
+    assert.strictEqual(wGotMessage, false, 'no forwarded message delivered');
     const wRejoin = await emitAck(W.socket, 'room_join', { uid: fwdUid });
-    assert.strictEqual(wRejoin.messages.length, 2, 'forwarded in target history');
-    assert.ok(wRejoin.messages.every((m) => m.meta.forwarded));
-    const uTargetJoin = await emitAck(U.socket, 'room_join', { uid: fwdUid });
-    assert.strictEqual(uTargetJoin.ok, true, 'forwarder joined target room');
-    assert.strictEqual(uTargetJoin.memberCount, 2);
-    // Forward to a manually entered (not yet existing) UID joins it.
-    await emitAck(U.socket, 'room_join', { uid: protoUid });
-    const enteredUid = 'entered-uid-123';
-    const fwdEntered = await emitAck(U.socket, 'forward_message', {
-      channelId: protoId, messageIds: [uText.id], targetUid: enteredUid,
-    });
-    assert.strictEqual(fwdEntered.ok, true, JSON.stringify(fwdEntered));
-    const uEnteredJoin = await emitAck(U.socket, 'room_join',
-      { uid: enteredUid });
-    assert.strictEqual(uEnteredJoin.ok, true);
-    assert.strictEqual(uEnteredJoin.messages.length, 1);
-    assert.strictEqual(uEnteredJoin.messages[0].meta.forwarded, true);
-    const fwdMissing = await emitAck(U.socket, 'forward_message', {
-      channelId: uEnteredJoin.channelId,
-      messageIds: ['no-such-message'], targetUid: fwdUid,
-    });
-    assert.strictEqual(fwdMissing.error, 'invalid_message');
-    ok('protocol: forward text+image (meta, target receives, history, joins)');
+    assert.strictEqual(wRejoin.messages.length, 0, 'target history stays empty');
+    ok('v35 protocol: forward rejected (forward_removed), nothing delivered');
 
     /* recent_summary: unread excludes hidden/deleted; no leak. */
     await emitAck(U.socket, 'room_join', { uid: protoUid });
@@ -865,6 +829,7 @@ async function main() {
     const unreadSend = await emitAck(U.socket, 'message',
       { channelId: protoId, text: 'unread one' });
     assert.strictEqual(unreadSend.ok, true);
+    const enteredUid = 'entered-uid-123'; // v35: never joined (no forward)
     const summary = await emitAck(V.socket, 'recent_summary', {
       uids: [protoUid, 'no-such-room-99', enteredUid],
     });
@@ -948,12 +913,13 @@ async function main() {
       { channelId: liveProtoId, name: 'Live Name' });
     assert.deepStrictEqual(liveRename, { ok: true, name: 'Live Name' },
       'live rename is ack-only');
-    const liveFwdUid = 'live-forward-55';
     const liveFwd = await emitAck(L1.socket, 'forward_message', {
-      channelId: liveProtoId, messageIds: [l1Send.id], targetUid: liveFwdUid,
+      channelId: liveProtoId, messageIds: [l1Send.id],
+      targetUid: 'live-forward-55',
     });
-    assert.strictEqual(liveFwd.ok, true, JSON.stringify(liveFwd));
-    assert.strictEqual(liveFwd.messages[0].meta.forwarded, true);
+    assert.strictEqual(liveFwd.ok, false, JSON.stringify(liveFwd));
+    assert.strictEqual(liveFwd.error, 'forward_removed',
+      'live forward also permanently removed');
     const l2DeletedP = waitEvent(L2.socket, 'message_deleted');
     const liveDelete = await emitAck(L1.socket, 'delete_message',
       { channelId: liveProtoId, messageId: l1Send.id, scope: 'everyone' });
@@ -961,7 +927,7 @@ async function main() {
     assert.strictEqual(liveDelete.pinned, null,
       'deleting pinned message clears the pin');
     assert.strictEqual((await l2DeletedP).scope, 'everyone');
-    ok('protocol live: ticks/info/edit/star/pin/rename/forward/delete');
+    ok('protocol live: ticks/info/edit/star/pin/rename/delete (no forward)');
 
     // Report with messageId: excerpt is exactly that message.
     const l2Msg2P = waitEvent(L2.socket, 'message');
@@ -1280,27 +1246,25 @@ async function main() {
       'admin cannot view opened view-once media');
     ok('privacy: view once opens once (group first-open), media deleted');
 
-    // Privacy toggles: read receipts / online / last seen.
+    // v35 privacy: read receipts is the only choice; online status and
+    // last seen are automatic (options removed, behaviour always on).
     const tgA = await connectDevice();
     const tgB = await connectDevice();
     const tgUid = 'privacy-toggles-24';
     const tgJoinA = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
     await emitAck(tgB.socket, 'room_join', { uid: tgUid });
     const tgChan = tgJoinA.channelId;
-    const tgMembersHiddenP = waitFor(tgA.socket, 'room_members', (d) =>
-      d.channelId === tgChan && d.members.some((m) =>
-        m.nickname === tgB.hello.nickname && m.online === false &&
-        !m.lastSeenAt));
     const tgOff = await emitAck(tgB.socket, 'privacy_settings', {
       privacy: { readReceipts: false, onlineStatus: false,
         lastSeen: false },
     });
     assert.strictEqual(tgOff.ok, true);
     assert.deepStrictEqual(tgOff.privacy, { readReceipts: false,
-      onlineStatus: false, lastSeen: false });
-    const tgHidden = await tgMembersHiddenP;
-    assert.strictEqual(tgHidden.onlineCount, 1,
-      'online-status off appears offline in presence count');
+      onlineStatus: true, lastSeen: true },
+      'online/last-seen forced automatic even if client asks off');
+    const tgMembers = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
+    assert.strictEqual(tgMembers.onlineCount, 2,
+      'presence still shows both online (automatic)');
     let tgSeenFired = false;
     tgA.socket.once('seen', () => { tgSeenFired = true; });
     const tgMsgP = waitEvent(tgB.socket, 'message');
@@ -1312,39 +1276,17 @@ async function main() {
       channelId: tgChan, messageId: tgSend.id,
     });
     assert.strictEqual(tgSeenAck.suppressed, true,
-      'read-receipts off suppresses seen');
+      'read-receipts off still suppresses seen');
     await sleep(250);
     assert.strictEqual(tgSeenFired, false, 'no seen event reaches sender');
-    ok('privacy: read receipts + online status off are server-enforced');
-
-    // Last seen shown when allowed, hidden when off.
-    await emitAck(tgB.socket, 'privacy_settings', {
-      privacy: { readReceipts: true, onlineStatus: false,
-        lastSeen: true },
-    });
-    const tgOfflineP = waitFor(tgA.socket, 'room_members', (d) =>
-      d.channelId === tgChan && d.members.some((m) =>
-        m.nickname === tgB.hello.nickname && m.online === false &&
-        typeof m.lastSeenAt === 'number'));
+    ok('v35 privacy: read receipts enforced; online status automatic');
     tgB.socket.disconnect();
-    await tgOfflineP;
+    await sleep(300);
     const tgRejoinA = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
     assert.strictEqual(tgRejoinA.peerOnline, false);
     assert.strictEqual(typeof tgRejoinA.peerLastSeenAt, 'number',
-      'last seen shown when allowed');
-    const tgB2 = await connectDevice(tgB.token);
-    // hello without privacy keeps stored settings; turn last seen off.
-    await emitAck(tgB2.socket, 'privacy_settings', {
-      privacy: { readReceipts: true, onlineStatus: true,
-        lastSeen: false },
-    });
-    await emitAck(tgB2.socket, 'room_join', { uid: tgUid });
-    tgB2.socket.disconnect();
-    await sleep(300);
-    const tgRejoinA2 = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
-    assert.strictEqual(tgRejoinA2.peerOnline, false);
-    assert.ok(!tgRejoinA2.peerLastSeenAt, 'last seen hidden when off');
-    ok('privacy: last seen shown/hidden per toggle');
+      'last seen automatic after disconnect');
+    ok('v35 privacy: last seen automatic (no option to hide it)');
 
     /* ---- v25: whole website under admin control ---- */
     // Content editing: applied to public settings, length-capped,
@@ -1440,8 +1382,7 @@ async function main() {
     assert.ok(stats25.disappearingExpired >= 1,
       'overview disappearing expired count');
     assert.ok(typeof stats25.privacyReadReceiptsOff === 'number' &&
-      typeof stats25.privacyOnlineStatusOff === 'number' &&
-      typeof stats25.privacyLastSeenOff === 'number',
+      typeof stats25.privacyReadReceiptsOff === 'number',
       'overview privacy-off counts');
     assert.ok(stats25.settings.features &&
       stats25.settings.content.siteName === 'Soulmate',

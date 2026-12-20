@@ -109,6 +109,32 @@ function runScenario(label, ioStub) {
   check('swipe: 48px+ triggers reply', sandbox.swipeReplyDecision(48, 6) === 'reply');
   check('swipe: vertical scroll never hijacked', sandbox.swipeReplyDecision(6, 60) === 'scroll');
   check('swipe: leftward does not reply', sandbox.swipeReplyDecision(-60, 4) !== 'reply');
+  check('swipe: diagonal mostly-vertical scrolls', sandbox.swipeReplyDecision(30, 40) === 'scroll');
+  check('swipe: tap jitter does nothing', sandbox.swipeReplyDecision(3, 3) === 'none');
+  // v35: stored removed-option prefs are stripped, custom wallpaper resets
+  sandbox.localStorage.setItem('soulmate:chatPrefs', JSON.stringify({
+    'room-x': { lockHash: 'sha256:abc', fingerprintLock: true,
+      fingerprintCredentialId: 'cred', bubble: 'pill', tone: 'pop',
+      wallpaper: 'custom', wallpaperData: 'data:image/jpeg;base64,x',
+      localName: 'Old name', muted: true },
+  }));
+  sandbox.cleanStoredPrefs();
+  const cleaned = JSON.parse(sandbox.localStorage.getItem('soulmate:chatPrefs'))['room-x'];
+  check('v35: old lock/fingerprint/bubble/tone/custom-photo/name prefs stripped',
+    !('lockHash' in cleaned) && !('fingerprintLock' in cleaned) &&
+    !('bubble' in cleaned) && !('tone' in cleaned) &&
+    !('wallpaperData' in cleaned) && !('localName' in cleaned) &&
+    cleaned.wallpaper === 'cream' && cleaned.muted === true);
+  const html35 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const gone of ['pinModal', 'lockSetBtn', 'fingerprintToggleBtn',
+    'onlineStatusToggleBtn', 'lastSeenToggleBtn', 'toneChips', 'bubbleChips',
+    'wallpaperUpload', 'chatNameInput', 'forwardModal', 'selectForwardBtn']) {
+    check('v35 settings trim absent: ' + gone, !html35.includes('id="' + gone + '"'));
+  }
+  check('v35: mute + read receipts + font size kept',
+    html35.includes('id="muteToggleBtn"') &&
+    html35.includes('id="readReceiptsToggleBtn"') &&
+    html35.includes('id="fontSizeChips"'));
   runScenario('io-never-connects', () => ({ connected: false, on() {}, once() {}, emit() {} }));
 
   /* ---- v34: back state machine (pure) ---- */
@@ -137,8 +163,7 @@ function runScenario(label, ioStub) {
   sb2.showScreen('chat');
   check('v34 settings: starts in chat', inChatScreen());
   const toggles = ['notifToggleBtn', 'mediaHideToggleBtn', 'muteToggleBtn',
-    'pinChatToggleBtn', 'archiveToggleBtn', 'readReceiptsToggleBtn',
-    'onlineStatusToggleBtn', 'lastSeenToggleBtn'];
+    'pinChatToggleBtn', 'archiveToggleBtn', 'readReceiptsToggleBtn'];
   for (const id of toggles) {
     sb2.openChatSettings();
     getEl(id).click();
@@ -148,10 +173,10 @@ function runScenario(label, ioStub) {
     check('v34 Done after ' + id + ' returns to same chat',
       inChatScreen() && getEl('settingsModal').classList.contains('hidden'));
   }
-  // Chips: wallpaper/theme/bubble/font/tone/disappearing
+  // Chips: built-in wallpaper/theme/font/disappearing only (v35 trim)
   const chipSets = [
-    { wallpaper: 'mint' }, { theme: 'violet' }, { bubble: 'pill' },
-    { fontsize: 'l' }, { tone: 'pop' }, { disappearing: '3600' },
+    { wallpaper: 'mint' }, { theme: 'violet' },
+    { fontsize: 'l' }, { disappearing: '3600' },
     { disappearing: '0' }, { wallpaper: 'cream' },
   ];
   for (const dataset of chipSets) {
@@ -165,20 +190,7 @@ function runScenario(label, ioStub) {
     check('v34 settings back arrow returns to same chat',
       inChatScreen() && getEl('settingsModal').classList.contains('hidden'));
   }
-  // Chat name, PIN set/remove, fingerprint entry
   sb2.openChatSettings();
-  getEl('chatNameInput').value = 'My chat';
-  getEl('chatNameSaveBtn').click();
-  check('v34 chat-name save stays in chat', inChatScreen());
-  getEl('lockPinInput').value = '1234';
-  getEl('lockSetBtn').click();
-  await new Promise((r) => setTimeout(r, 20));
-  check('v34 PIN set stays in chat', inChatScreen());
-  getEl('fingerprintToggleBtn').click();
-  await new Promise((r) => setTimeout(r, 20));
-  check('v34 fingerprint toggle stays in chat', inChatScreen());
-  getEl('lockRemoveBtn').click();
-  check('v34 PIN remove stays in chat', inChatScreen());
   // Backdrop tap closes settings only
   getEl('settingsModal').dispatch('click',
     { target: getEl('settingsModal'), currentTarget: getEl('settingsModal') });

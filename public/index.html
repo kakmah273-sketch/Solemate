@@ -25,8 +25,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=34" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=35" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -114,7 +114,7 @@
       <div class="search-wrap">
         <div class="searching-rings" aria-hidden="true">
           <span class="search-ring"></span><span class="search-ring"></span><span class="search-ring"></span>
-          <span class="search-avatar">?</span>
+          <span class="search-avatar"><svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M27 8c-9.4 0-17 6.7-17 15 0 4.9 2.7 9.3 6.9 12L15 42l7.6-3.4c1.4.3 2.9.4 4.4.4 9.4 0 17-6.7 17-15S36.4 8 27 8Z" fill="#ffffff"/><path d="M42 22c7.2 1.6 12 6.8 12 13 0 7.2-6.6 13-14.7 13-1.3 0-2.6-.1-3.8-.4L29 50.6l1.7-6.1C27.2 42 25 38.3 25 34.2c0-6.6 5-12 11.7-13.2 1.7-.3 3.5-.3 5.3.1" fill="#cdeee2"/><path d="M32 42.5c-4.8-3.4-7.5-5.9-7.5-9 0-2.1 1.6-3.7 3.7-3.7 1.6 0 3 .9 3.8 2.2.8-1.3 2.2-2.2 3.8-2.2 2.1 0 3.7 1.6 3.7 3.7 0 3.1-2.7 5.6-7.5 9Z" fill="#075e54"/></svg></span>
         </div>
         <h2 id="waitingTitle">Searching for someone…</h2>
         <p class="search-sub">Meet someone new. Every next. You will connect automatically.</p>
@@ -203,7 +203,7 @@
         <div class="announcement-bar in-chat hidden" id="announcementBarChat" role="status"></div>
         <div class="pinned-banner hidden" id="pinnedBanner">
           <button class="pinned-main" id="pinnedMainBtn" type="button" title="Jump to pinned message">
-            <span aria-hidden="true">📌</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16 3a1 1 0 0 1 1 1v5.6l3.2 3.2a1 1 0 0 1-.7 1.7H13v6.5a1 1 0 0 1-2 0v-6.5H4.5a1 1 0 0 1-.7-1.7L7 9.6V4a1 1 0 0 1 1-1h8Z"/></svg>
             <span class="pinned-text"><strong>Pinned</strong><span id="pinnedText"></span></span>
           </button>
           <button class="pinned-unpin" id="pinnedUnpinBtn" type="button" aria-label="Unpin message" title="Unpin">✕</button>
@@ -213,7 +213,6 @@
           <strong id="selectCount">0 selected</strong>
           <span class="select-actions">
             <button class="plain-btn small" id="selectCopyBtn" type="button">Copy</button>
-            <button class="plain-btn small" id="selectForwardBtn" type="button">Forward</button>
             <button class="plain-btn small" id="selectStarBtn" type="button">Star</button>
             <button class="plain-btn small" id="selectDeleteBtn" type="button" title="Delete for me">Delete for me</button>
             <button class="plain-btn small" id="selectCancelBtn" type="button">Cancel</button>
@@ -226,7 +225,7 @@
           <button class="plain-btn small hidden" id="unblockBtn" type="button">Unblock</button>
         </div>
 
-        <div class="chat-empty hidden" id="chatEmpty" role="status">No messages yet — say hello 👋</div>
+        <div class="chat-empty hidden" id="chatEmpty" role="status">No messages yet — say hello</div>
         <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Messages"></div>
         <button class="jump-bottom-btn hidden" id="jumpBottomBtn" type="button" aria-label="Jump to latest messages" title="Jump to latest messages"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 16.5 4.5 9l1.8-1.8L12 12.9l5.7-5.7L19.5 9z"/></svg><span class="jump-unread-badge hidden" id="jumpUnreadBadge"></span></button>
         <div class="typing" id="typingRow" hidden role="status" aria-label="Partner is typing">
@@ -240,16 +239,16 @@
           <span class="attach-bar-text">
             <input id="imageCaptionInput" class="caption-input" type="text" maxlength="200" placeholder="Add a caption…" aria-label="Image caption" />
           </span>
-          <button class="plain-btn small view-once-toggle" id="imageViewOnceToggle" type="button" aria-pressed="false" title="Recipient can open this photo only once">👁 Once</button>
+          <button class="plain-btn small view-once-toggle" id="imageViewOnceToggle" type="button" aria-pressed="false" title="Recipient can open this photo only once">Once</button>
           <button class="plain-btn small" id="imageCancelBtn" type="button">Remove</button>
           <button class="send-btn small" id="imageSendBtn" type="button">Send</button>
         </div>
 
         <div class="attach-sheet hidden" id="attachSheet" role="menu" aria-label="Send attachment">
-          <button type="button" class="attach-option" id="attachCameraBtn" data-feature="imagesEnabled"><span aria-hidden="true">📷</span>Camera<small>Take a photo</small></button>
-          <button type="button" class="attach-option" id="attachPhotoBtn" data-feature="imagesEnabled"><span aria-hidden="true">🖼️</span>Photo</button>
-          <button type="button" class="attach-option" id="attachGifBtn" data-feature="gifsEnabled"><span aria-hidden="true">🎞️</span>GIF<small>Built-in animated set</small></button>
-          <button type="button" class="attach-option" id="attachStickerBtn" data-feature="stickersEnabled"><span aria-hidden="true">💟</span>Sticker</button>
+          <button type="button" class="attach-option" id="attachCameraBtn" data-feature="imagesEnabled"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.2 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.2L15 2H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></span>Camera<small>Take a photo</small></button>
+          <button type="button" class="attach-option" id="attachPhotoBtn" data-feature="imagesEnabled"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5Z"/></svg></span>Photo</button>
+          <button type="button" class="attach-option" id="attachGifBtn" data-feature="gifsEnabled"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="15.5" text-anchor="middle" font-size="6.5" font-weight="700" fill="currentColor" font-family="Inter,sans-serif">GIF</text></svg></span>GIF<small>Built-in animated set</small></button>
+          <button type="button" class="attach-option" id="attachStickerBtn" data-feature="stickersEnabled"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l7-7V5a2 2 0 0 0-2-2Zm-5 16.6V14a1 1 0 0 1 1-1h5.6L14 19.6Z"/></svg></span>Sticker</button>
         </div>
         <div class="picker-panel hidden" id="stickerPanel" aria-label="Stickers"></div>
         <div class="picker-panel hidden" id="emojiPanel" aria-label="Emoji"></div>
@@ -272,7 +271,7 @@
         <form class="composer" id="composer">
           <button class="next-inline-btn hidden" id="nextBtn" type="button" title="End this chat and meet someone new" aria-label="Next person">NEXT</button>
           <span class="composer-pill">
-            <button class="emoji-btn" id="emojiBtn" type="button" title="Emoji" aria-label="Insert emoji" aria-expanded="false">😊</button>
+            <button class="emoji-btn" id="emojiBtn" type="button" title="Emoji" aria-label="Insert emoji" aria-expanded="false"><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-3.5 6A1.6 1.6 0 1 1 8.5 11.2 1.6 1.6 0 0 1 8.5 8Zm7 0a1.6 1.6 0 1 1 0 3.2A1.6 1.6 0 0 1 15.5 8ZM12 18a5.2 5.2 0 0 1-4.3-2.3c-.3-.4 0-1 .5-1h7.6c.5 0 .8.6.5 1A5.2 5.2 0 0 1 12 18Z"/></svg></button>
             <textarea id="messageInput" rows="1" maxlength="1000" placeholder="Type a message" autocomplete="off" enterkeyhint="send" aria-label="Type a message"></textarea>
             <button class="icon-btn attach-plus" id="attachBtn" type="button" title="Send photo, GIF or sticker" aria-label="Open attachment menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M16.5 6.5 8.9 14.1a3.6 3.6 0 0 0 5.1 5.1l7.6-7.6a5.4 5.4 0 0 0-7.6-7.6L6.4 11.6a7.2 7.2 0 0 0 10.2 10.2l6.8-6.8-1.4-1.4-6.8 6.8a5.2 5.2 0 0 1-7.4-7.4L15.4 5.4a3.4 3.4 0 0 1 4.8 4.8l-7.6 7.6a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6z"/></svg>
@@ -375,22 +374,10 @@
   </div>
 
 
-  <!-- Forward -->
-  <div class="modal-backdrop hidden" id="forwardModal" role="dialog" aria-modal="true" aria-labelledby="forwardTitle">
-    <div class="modal">
-      <h2 id="forwardTitle">Forward to…</h2>
-      <p class="modal-sub">Pick a recent group, or enter any UID.</p>
-      <div id="forwardList" class="rows modal-rows"></div>
-      <input id="forwardUidInput" class="uid-input" type="text" maxlength="40" placeholder="Enter group UID" autocapitalize="none" spellcheck="false" autocomplete="off" aria-label="Forward to UID" />
-      <button class="start-btn" id="forwardSendBtn" type="button">Forward</button>
-      <button class="link-btn center" id="forwardCloseBtn" type="button">Cancel</button>
-    </div>
-  </div>
-
   <!-- Starred -->
   <div class="modal-backdrop hidden" id="starredModal" role="dialog" aria-modal="true" aria-labelledby="starredTitle">
     <div class="modal">
-      <h2 id="starredTitle">⭐ Starred messages</h2>
+      <h2 id="starredTitle">Starred messages</h2>
       <div id="starredList" class="rows modal-rows"></div>
       <button class="link-btn center" id="starredCloseBtn" type="button">Close</button>
     </div>
@@ -405,20 +392,6 @@
     </div>
   </div>
 
-  <!-- Chat lock PIN -->
-  <div class="modal-backdrop hidden" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
-    <div class="modal pin-modal" id="pinCard">
-      <h2 id="pinTitle">🔒 Chat locked</h2>
-      <p class="modal-sub">Enter your 4-digit PIN for this chat. This lock is on this device only.</p>
-      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" aria-label="4-digit PIN" autocomplete="off" />
-      <p class="auth-error hidden" id="pinError" role="alert">Wrong PIN. Try again.</p>
-      <button class="start-btn" id="pinSubmitBtn" type="button">Unlock</button>
-      <button class="plain-btn center hidden" id="fingerprintUnlockBtn" type="button">Use fingerprint</button>
-      <p class="settings-note hidden" id="fingerprintUnlockNote">Fingerprint unlock is on this device only. Your PIN still works.</p>
-      <button class="link-btn center" id="pinCancelBtn" type="button">Cancel</button>
-    </div>
-  </div>
-
   <!-- Chat settings (device-local preferences per chat) -->
   <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal settings-modal">
@@ -427,13 +400,6 @@
         <h2 id="settingsTitle">Chat settings</h2>
       </div>
       <p class="modal-sub settings-context">Chat <span aria-hidden="true">›</span> Settings · for this chat, on this device.</p>
-
-      <h3 class="settings-h">Chat name</h3>
-      <div class="settings-row">
-        <input id="chatNameInput" class="settings-input" type="text" maxlength="60" placeholder="Chat name" aria-label="Chat name" />
-        <button class="plain-btn small" id="chatNameSaveBtn" type="button">Save</button>
-      </div>
-      <p class="settings-note" id="chatNameNote">In a UID group the name is shared with everyone in the group.</p>
 
       <h3 class="settings-h">Theme · chat background</h3>
       <div class="wallpaper-grid" id="wallpaperChips" role="group" aria-label="Chat background">
@@ -447,11 +413,7 @@
         <button type="button" class="chip wallpaper-swatch" data-wallpaper="peach" aria-label="Peach chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Peach</span></button>
         <button type="button" class="chip wallpaper-swatch" data-wallpaper="mist" aria-label="Mist chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Mist</span></button>
         <button type="button" class="chip wallpaper-swatch" data-wallpaper="pearl" aria-label="Pearl chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Pearl</span></button>
-        <button type="button" class="chip wallpaper-swatch wallpaper-custom" data-wallpaper="custom" aria-label="My photo chat background"><span class="swatch-preview swatch-photo" aria-hidden="true">🖼️</span><span class="swatch-name">My photo</span></button>
       </div>
-      <label class="plain-btn small wallpaper-upload">Upload photo
-        <input type="file" id="wallpaperUpload" accept="image/*" hidden />
-      </label>
 
       <h3 class="settings-h">Theme</h3>
       <div class="chip-row" id="themeChips">
@@ -461,14 +423,6 @@
         <button type="button" class="chip" data-theme="emerald">Emerald</button>
         <button type="button" class="chip" data-theme="amber">Amber</button>
         <button type="button" class="chip" data-theme="mono">Mono</button>
-      </div>
-
-      <h3 class="settings-h">Bubble style</h3>
-      <div class="chip-row" id="bubbleChips">
-        <button type="button" class="chip" data-bubble="rounded">Rounded</button>
-        <button type="button" class="chip" data-bubble="pill">Pill</button>
-        <button type="button" class="chip" data-bubble="sharp">Sharp</button>
-        <button type="button" class="chip" data-bubble="soft">Soft</button>
       </div>
 
       <h3 class="settings-h">Font size</h3>
@@ -484,22 +438,11 @@
         <span>Message notifications</span>
         <button class="plain-btn small toggle-btn" id="notifToggleBtn" type="button" aria-pressed="true">On</button>
       </div>
-      <div class="chip-row" id="toneChips">
-        <button type="button" class="chip" data-tone="chime">Chime</button>
-        <button type="button" class="chip" data-tone="pop">Pop</button>
-        <button type="button" class="chip" data-tone="bell">Bell</button>
-        <button type="button" class="chip" data-tone="soft">Soft</button>
-        <button type="button" class="chip" data-tone="none">None</button>
-      </div>
 
-      <h3 class="settings-h" id="privacyHeading">Privacy · 🔒 Private chat</h3>
+      <h3 class="settings-h" id="privacyHeading">Privacy · Private chat</h3>
       <p class="settings-note" id="privacyNote">Private chat, protected in transit. Safety reports can be reviewed by the admin.</p>
       <div class="settings-row spread" data-feature="privacyControlsEnabled"><span>Read receipts</span>
         <button class="plain-btn small toggle-btn" id="readReceiptsToggleBtn" type="button" aria-pressed="true">On</button></div>
-      <div class="settings-row spread" data-feature="privacyControlsEnabled"><span>Online status</span>
-        <button class="plain-btn small toggle-btn" id="onlineStatusToggleBtn" type="button" aria-pressed="true">On</button></div>
-      <div class="settings-row spread" data-feature="privacyControlsEnabled"><span>Last seen</span>
-        <button class="plain-btn small toggle-btn" id="lastSeenToggleBtn" type="button" aria-pressed="true">On</button></div>
       <div class="settings-row spread" data-feature="disappearingEnabled"><span>Disappearing messages</span></div>
       <div class="chip-row" id="disappearingChips" data-feature="disappearingEnabled">
         <button type="button" class="chip" data-disappearing="0">Off</button>
@@ -521,20 +464,6 @@
       <div class="settings-row spread"><span>Archive this chat</span>
         <button class="plain-btn small toggle-btn" id="archiveToggleBtn" type="button" aria-pressed="false">Off</button></div>
 
-      <div data-feature="chatLockEnabled">
-      <h3 class="settings-h">Chat lock</h3>
-      <p class="settings-note">4-digit PIN before opening this chat, on this device only.</p>
-      <div class="settings-row">
-        <input id="lockPinInput" class="settings-input pin-set-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4-digit PIN" aria-label="New 4-digit PIN" autocomplete="off" />
-        <button class="plain-btn small" id="lockSetBtn" type="button">Set PIN</button>
-        <button class="plain-btn small hidden" id="lockRemoveBtn" type="button">Remove PIN</button>
-      </div>
-      <p class="settings-note" id="lockStatus">No PIN set for this chat.</p>
-      <div class="settings-row spread" data-feature="fingerprintEnabled"><span>Fingerprint lock</span>
-        <button class="plain-btn small toggle-btn" id="fingerprintToggleBtn" type="button" aria-pressed="false">Off</button></div>
-      <p class="settings-note" id="fingerprintNote" data-feature="fingerprintEnabled">Optional fingerprint unlock on this device only. Your PIN still works.</p>
-      </div>
-
       <button class="start-btn" id="settingsCloseBtn" type="button">Done</button>
     </div>
   </div>
@@ -544,13 +473,13 @@
   <!-- Abuse warning alert -->
   <div class="warning-alert hidden" id="warningAlert" role="alertdialog" aria-labelledby="warningTitle">
     <div class="warning-card">
-      <h2 id="warningTitle">⚠️ Warning</h2>
+      <h2 id="warningTitle">Warning</h2>
       <p id="warningText">This kind of language is not allowed on Soulmate. Continuing may get you banned.</p>
       <button class="start-btn" id="warningOkBtn" type="button">I understand</button>
     </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=34"></script>
+  <script src="/app.js?v=35"></script>
 </body>
 </html>

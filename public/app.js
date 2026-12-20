@@ -54,7 +54,7 @@ const STR = {
   helpReplied: 'The Help Center replied to you.',
   contactMasked: 'Number or email hidden for your safety.',
   profanityMasked: 'Offensive words were hidden.',
-  abuseWarning: '⚠️ This kind of language is not allowed on Soulmate. Continuing may get you banned.',
+  abuseWarning: 'This kind of language is not allowed on Soulmate. Continuing may get you banned.',
   abuseBlocked: 'Your message was not sent.',
   slowDown: 'Please slow down a little.',
   micNotFound: 'No microphone was found on this device.',
@@ -150,37 +150,53 @@ let starredIds = new Set();
 let selectMode = false;
 let selectedIds = new Set();
 let editTargetId = null;
-let forwardIds = [];
 let reportMessageId = null;
 let reportSlotOverride = null;
 let recentSummary = new Map(); // uid -> recent_summary chat
 let archivedOpen = false;
 let expandedRecentUid = null;
-let unlockedChats = new Set();
-let pendingLockedUid = null;
 let audioCtx = null;
 let recentSummaryInFlight = false;
 
 /* ---- per-chat device-local preferences + drafts ---- */
 const PREF_DEFAULTS = {
-  wallpaper: 'cream', wallpaperData: '', theme: 'ocean', bubble: 'rounded',
-  fontSize: 'm', tone: 'chime', notif: true,
+  wallpaper: 'cream', theme: 'ocean',
+  fontSize: 'm', notif: true,
   hideMedia: false, muted: false, archived: false, pinnedChat: false,
-  lockHash: '', localName: '', disappearingSec: 0,
-  fingerprintLock: false, fingerprintCredentialId: '',
+  disappearingSec: 0,
 };
-/* Device-wide privacy controls (read receipts / online / last seen).
-   Stored on this device and on the server device record; the server
-   enforces them. Defaults are all on. */
+/* v35 settings trim: removed options (chat lock / fingerprint, bubble
+   style, tone choices, custom wallpaper photo, chat name) are stripped
+   from stored prefs so old values can never trap or resurface. */
+const REMOVED_PREF_KEYS = ['wallpaperData', 'bubble', 'tone', 'lockHash',
+  'localName', 'fingerprintLock', 'fingerprintCredentialId'];
+function cleanStoredPrefs() {
+  const all = store.get('chatPrefs', null);
+  if (!all || typeof all !== 'object') return;
+  let changed = false;
+  for (const key of Object.keys(all)) {
+    const prefs = all[key];
+    if (!prefs || typeof prefs !== 'object') continue;
+    for (const k of REMOVED_PREF_KEYS) {
+      if (k in prefs) { delete prefs[k]; changed = true; }
+    }
+    if (prefs.wallpaper === 'custom') { prefs.wallpaper = 'cream'; changed = true; }
+  }
+  if (changed) store.set('chatPrefs', all);
+}
+/* Read receipts is the only privacy choice (v35). Online status and
+   last seen are automatic site behaviour — always on, no option.
+   Stored on this device and on the server device record. */
 const PRIVACY_DEFAULTS = { readReceipts: true, onlineStatus: true, lastSeen: true };
 let privacySettings = null;
 function normalizePrivacyClient(input) {
   const out = { ...PRIVACY_DEFAULTS };
-  if (input && typeof input === 'object') {
-    for (const k of Object.keys(PRIVACY_DEFAULTS)) {
-      if (typeof input[k] === 'boolean') out[k] = input[k];
-    }
+  if (input && typeof input === 'object' &&
+      typeof input.readReceipts === 'boolean') {
+    out.readReceipts = input.readReceipts;
   }
+  out.onlineStatus = true;
+  out.lastSeen = true;
   return out;
 }
 function getPrivacy() {
@@ -213,7 +229,6 @@ const FEATURE_DEFAULTS = {
   imagesEnabled: true, stickersEnabled: true, gifsEnabled: true,
   reactionsEnabled: true, messageEditEnabled: true,
   disappearingEnabled: true, viewOnceEnabled: true,
-  chatLockEnabled: true, fingerprintEnabled: true,
   privacyControlsEnabled: true, typingEnabled: true, ageGateEnabled: true,
 };
 const CONTENT_DEFAULTS = {
@@ -259,7 +274,7 @@ function allChatPrefs() { return store.get('chatPrefs', {}) || {}; }
 const WALLPAPER_LEGACY = { scene: 'cream', aurora: 'sky', hearts: 'blush',
   stars: 'mist', rose: 'blush', teal: 'mint', plain: 'pearl' };
 const WALLPAPERS = ['cream', 'mint', 'sky', 'blush', 'lavender', 'sand',
-  'sage', 'peach', 'mist', 'pearl', 'custom'];
+  'sage', 'peach', 'mist', 'pearl'];
 function normalizeWallpaper(value) {
   if (WALLPAPERS.includes(value)) return value;
   return WALLPAPER_LEGACY[value] || 'cream';
@@ -281,19 +296,13 @@ function applyChatPrefs() {
   if (!shell || !shell.dataset) return;
   const prefs = getPrefs();
   shell.dataset.theme = prefs.theme;
-  shell.dataset.bubble = prefs.bubble;
+  shell.dataset.bubble = 'rounded';
   shell.dataset.fontsize = prefs.fontSize;
   shell.dataset.wallpaper = prefs.wallpaper;
   shell.classList.toggle('hide-media', Boolean(prefs.hideMedia));
   const scene = shell.querySelector ? shell.querySelector('.chat-scene') : null;
   if (scene) scene.classList.add('hidden'); // v28 soft backgrounds replace scene
-  if (prefs.wallpaper === 'custom' && prefs.wallpaperData) {
-    shell.style.backgroundImage = 'url(' + prefs.wallpaperData + ')';
-    shell.style.backgroundSize = 'cover';
-    shell.style.backgroundPosition = 'center';
-  } else {
-    shell.style.backgroundImage = '';
-  }
+  shell.style.backgroundImage = '';
 }
 /* v34 dark mode: device-wide, persisted, applies immediately to
    the chat shell only. Toggling never navigates or disconnects. */
@@ -339,13 +348,7 @@ function fmtDateTime(ts) {
   return fmtDayLabel(ts) + ', ' + fmtClock(ts);
 }
 /* Synthesized tones (WebAudio oscillators, no audio files). */
-const TONE_PATTERNS = {
-  chime: [[880, 0, .14], [1318, .12, .2]],
-  pop: [[520, 0, .07], [760, .06, .09]],
-  bell: [[1568, 0, .35], [2093, .02, .25]],
-  soft: [[659, 0, .18], [988, .14, .22]],
-  none: [],
-};
+const TONE_PATTERN = [[880, 0, .14], [1318, .12, .2]];
 function playPattern(pattern, volume) {
   if (!pattern || !pattern.length) return;
   try {
@@ -371,124 +374,8 @@ function playPattern(pattern, volume) {
 function playMessageTone(key) {
   const prefs = getPrefs(key);
   if (!prefs.notif || prefs.muted) return;
-  playPattern(TONE_PATTERNS[prefs.tone] || TONE_PATTERNS.chime, 0.1);
+  playPattern(TONE_PATTERN, 0.1);
 }
-async function hashPin(pin) {
-  try {
-    if (crypto && crypto.subtle && window.isSecureContext) {
-      const buf = await crypto.subtle.digest('SHA-256',
-        new TextEncoder().encode('soulmate-lock:' + pin));
-      return 'sha256:' + [...new Uint8Array(buf)]
-        .map((b) => b.toString(16).padStart(2, '0')).join('');
-    }
-  } catch { /* fall through */ }
-  let h = 2166136261;
-  const str = 'soulmate-lock:' + pin;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return 'fnv:' + (h >>> 0).toString(16);
-}
-
-/* Fingerprint lock: optional WebAuthn platform-authenticator gate
-   for a PIN-locked chat, on this device only. There is no server
-   verification; the PIN always remains as fallback. */
-function fingerprintSupported() {
-  return Boolean(window.isSecureContext && window.PublicKeyCredential &&
-    navigator.credentials && navigator.credentials.create &&
-    navigator.credentials.get);
-}
-async function fingerprintAvailable() {
-  if (!fingerprintSupported()) return false;
-  try {
-    if (PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
-      return await PublicKeyCredential
-        .isUserVerifyingPlatformAuthenticatorAvailable();
-    }
-  } catch { return false; }
-  return true;
-}
-function bufferToBase64Url(buf) {
-  const bytes = new Uint8Array(buf);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-function base64UrlToBuffer(str) {
-  const pad = '='.repeat((4 - (str.length % 4)) % 4);
-  const bin = atob((str + pad).replace(/-/g, '+').replace(/_/g, '/'));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes.buffer;
-}
-async function registerFingerprint(key) {
-  if (!(await fingerprintAvailable())) return false;
-  const challenge = new Uint8Array(32);
-  crypto.getRandomValues(challenge);
-  const userId = new Uint8Array(16);
-  crypto.getRandomValues(userId);
-  const cred = await navigator.credentials.create({
-    publicKey: {
-      challenge,
-      rp: { name: 'Soulmate', id: window.location.hostname },
-      user: { id: userId, name: 'soulmate-chat-lock',
-        displayName: 'Soulmate chat lock' },
-      pubKeyCredParams: [
-        { type: 'public-key', alg: -7 },
-        { type: 'public-key', alg: -257 },
-      ],
-      authenticatorSelection: {
-        authenticatorAttachment: 'platform',
-        userVerification: 'required',
-        residentKey: 'preferred',
-      },
-      timeout: 60000,
-      attestation: 'none',
-    },
-  });
-  if (!cred || !cred.rawId) return false;
-  setPref(key, { fingerprintLock: true,
-    fingerprintCredentialId: bufferToBase64Url(cred.rawId) });
-  return true;
-}
-async function verifyFingerprint(key) {
-  const prefs = getPrefs(key);
-  if (!prefs.fingerprintLock || !prefs.fingerprintCredentialId) return false;
-  if (!(await fingerprintAvailable())) return false;
-  const challenge = new Uint8Array(32);
-  crypto.getRandomValues(challenge);
-  const assertion = await navigator.credentials.get({
-    publicKey: {
-      challenge,
-      allowCredentials: [{
-        id: base64UrlToBuffer(prefs.fingerprintCredentialId),
-        type: 'public-key', transports: ['internal'],
-      }],
-      userVerification: 'required',
-      timeout: 60000,
-    },
-  });
-  return Boolean(assertion);
-}
-function refreshFingerprintUI() {
-  const prefs = getPrefs();
-  setToggleBtn('fingerprintToggleBtn', prefs.fingerprintLock);
-  const note = $('fingerprintNote');
-  if (!note) return;
-  if (!fingerprintSupported()) {
-    note.textContent = 'Fingerprint unlock is not available in this ' +
-      'browser. Your PIN still works.';
-    return;
-  }
-  note.textContent = prefs.fingerprintLock
-    ? 'Fingerprint unlock is on for this chat, on this device only. Your PIN still works.'
-    : 'Optional fingerprint unlock on this device only. Your PIN still works.';
-  fingerprintAvailable().then((ok) => {
-    if (!ok && note) {
-      note.textContent = 'No fingerprint sensor is available here. ' +
-        'Your PIN still works.';
-    }
-  }).catch(() => {});
-}
-
 /* v31 WhatsApp-style scroll: auto-scroll only when already near
    the bottom (or own message); if reading history, don't yank —
    show jump-to-bottom with unread badge instead. */
@@ -561,8 +448,8 @@ function showScreen(name) {
    (home, nothing open) continues traversing to actually leave.
    Leftover guard entries are harmless: they are reused on re-entry
    and chained through in one press when leaving from home. */
-const BACK_LAYERS = ['warningAlert', 'ageGateModal', 'pinModal',
-  'settingsModal', 'forwardModal', 'starredModal', 'infoModal',
+const BACK_LAYERS = ['warningAlert', 'ageGateModal',
+  'settingsModal', 'starredModal', 'infoModal',
   'reportModal', 'safetyModal', 'msgMenu', 'overflowMenu',
   'attachSheet', 'stickerPanel', 'emojiPanel',
   'imagePreviewBar', 'selectBar', 'editBar', 'replyBar', 'helpPanel'];
@@ -617,8 +504,7 @@ function closeTopLayer() {
   if (isLayerOpen('ageGateModal')) {
     pendingAgeAction = null; hide('ageGateModal'); return true;
   }
-  if (isLayerOpen('pinModal')) { pendingLockedUid = null; hide('pinModal'); return true; }
-  for (const id of ['settingsModal', 'forwardModal', 'starredModal',
+  for (const id of ['settingsModal', 'starredModal',
                     'infoModal', 'reportModal', 'safetyModal']) {
     if (isLayerOpen(id)) { hide(id); return true; }
   }
@@ -734,7 +620,7 @@ function toast(msg, ms = 3400, kind) {
   // Clear feedback kind: success (green edge) / error (red edge).
   const k = kind || (/could not|problem|failed|not allowed|too large|invalid|wrong|slow down|not available|denied|blocked/i.test(msg)
     ? 'error'
-    : /copied|sent|saved|pinned|starred|forwarded|unbanned|can chat again|welcome/i.test(msg)
+    : /copied|sent|saved|pinned|starred|unbanned|can chat again|welcome/i.test(msg)
       ? 'success' : '');
   el.classList.toggle('toast-error', k === 'error');
   el.classList.toggle('toast-success', k === 'success');
@@ -812,9 +698,8 @@ function recentRowEl(uid) {
   main.dataset.action = 'open';
   main.dataset.uid = uid;
   const name = document.createElement('strong');
-  name.textContent = (prefs.pinnedChat ? '📌 ' : '') +
-    (summary.name || prefs.localName || uid) +
-    (prefs.muted ? ' 🔕' : '') + (prefs.lockHash ? ' 🔒' : '');
+  name.textContent = (summary.name || uid) +
+    (prefs.muted ? ' · Muted' : '');
   const sub = document.createElement('span');
   sub.className = 'row-sub' + (draft ? ' draft-preview' : '');
   sub.textContent = draft
@@ -929,7 +814,7 @@ function handleOtherRoomMessage(msg, snippet) {
   if (!recentUids().includes(uid)) rememberUid(uid);
   renderRecentUids();
   playMessageTone(uid);
-  toast('New message in ' + (summary.name || getPrefs(uid).localName || uid), 4500);
+  toast('New message in ' + (summary.name || uid), 4500);
 }
 
 async function copyText(text, doneMsg) {
@@ -1098,32 +983,7 @@ function nextLiveChat() {
 }
 
 /* Option 2: Search UID — both people enter the SAME UID */
-function enterUidChat(rawUid) { requireAge(() => enterUidChatGated(rawUid)); }
-function enterUidChatGated(rawUid) {
-  const uid = normalizeUid(rawUid);
-  const prefs = getPrefs(uid);
-  if (featureOn('chatLockEnabled') &&
-      /^[a-z0-9][a-z0-9_-]{2,39}$/.test(uid) && prefs.lockHash &&
-      !unlockedChats.has(uid)) {
-    // Device-local chat lock: verify the PIN before joining.
-    $('uidInput').value = uid;
-    hideUidError();
-    pendingLockedUid = uid;
-    $('pinInput').value = '';
-    $('pinError').classList.add('hidden');
-    const fpBtn = $('fingerprintUnlockBtn');
-    const fpNote = $('fingerprintUnlockNote');
-    const fpOn = Boolean(featureOn('fingerprintEnabled') &&
-      prefs.fingerprintLock &&
-      prefs.fingerprintCredentialId && fingerprintSupported());
-    if (fpBtn) fpBtn.classList.toggle('hidden', !fpOn);
-    if (fpNote) fpNote.classList.toggle('hidden', !fpOn);
-    $('pinModal').classList.remove('hidden');
-    setTimeout(() => $('pinInput').focus(), 60);
-    return;
-  }
-  enterUidChatUnlocked(rawUid);
-}
+function enterUidChat(rawUid) { requireAge(() => enterUidChatUnlocked(rawUid)); }
 function enterUidChatUnlocked(rawUid) {
   const uid = normalizeUid(rawUid);
   $('uidInput').value = uid;
@@ -1375,12 +1235,6 @@ function wrapMessage(bubble, opts) {
   check.textContent = '✓';
   wrap.appendChild(check);
   const deleted = Boolean(meta && meta.deleted);
-  if (meta && meta.forwarded && !deleted) {
-    const fwd = document.createElement('div');
-    fwd.className = 'msg-forwarded';
-    fwd.textContent = '↪ Forwarded';
-    bubble.insertBefore(fwd, bubble.firstChild);
-  }
   if (meta && meta.caption && !deleted) {
     const cap = document.createElement('div');
     cap.className = 'msg-caption';
@@ -1477,6 +1331,7 @@ function attachMsgGestures(wrap, bubble, id) {
   let pointerId = null;
   let swiping = false;
   let swipeDx = 0;
+  let swipeVibrated = false;
   let suppressClick = false;
   const swipeIcon = wrap.querySelector('.swipe-reply-icon');
   function resetSwipe(animate) {
@@ -1486,14 +1341,18 @@ function attachMsgGestures(wrap, bubble, id) {
       swipeIcon.style.opacity = '0';
       swipeIcon.style.transform = 'translateY(-50%) scale(.7)';
     }
-    swiping = false; swipeDx = 0;
+    swiping = false; swipeDx = 0; swipeVibrated = false;
   }
   bubble.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (pointerId !== null) return; // one finger owns the gesture
     longPressed = false; suppressClick = false;
     pointerId = e.pointerId;
+    // Capture so the swipe keeps tracking even when the finger
+    // leaves the (moving) bubble — media/sticker bubbles are small.
+    try { bubble.setPointerCapture(e.pointerId); } catch { /* noop */ }
     startX = e.clientX; startY = e.clientY;
-    swiping = false; swipeDx = 0;
+    swiping = false; swipeDx = 0; swipeVibrated = false;
     bubble.style.transition = '';
     clearTimeout(pressTimer);
     pressTimer = setTimeout(() => { longPressed = true; if (selectMode) toggleSelectMessage(id); else openMsgMenu(id, bubble); }, 450);
@@ -1505,11 +1364,17 @@ function attachMsgGestures(wrap, bubble, id) {
     const decision = swipeReplyDecision(dx, dy);
     if (decision === 'scroll') { clearTimeout(pressTimer); return; }
     if (decision === 'drag' || decision === 'reply') {
+      const entry = msgRegistry.get(id);
+      if (selectMode || !entry || entry.deleted || entry.pending) return;
       // Horizontal intent: bubble follows the finger, reply icon
       // reveals. touch-action:pan-y keeps vertical scroll native.
       swiping = true; swipeDx = dx;
       clearTimeout(pressTimer);
-      const shift = Math.min(dx, 84);
+      if (dx >= 48 && !swipeVibrated) {
+        swipeVibrated = true;
+        if (navigator.vibrate) navigator.vibrate(15);
+      }
+      const shift = Math.min(dx, 64);
       bubble.style.transform = 'translateX(' + shift + 'px)';
       if (swipeIcon) {
         const progress = Math.min(1, dx / 48);
@@ -1531,16 +1396,15 @@ function attachMsgGestures(wrap, bubble, id) {
       suppressClick = true;
       if (shouldReply && !selectMode) {
         const e2 = msgRegistry.get(id);
-        if (e2 && !e2.deleted) {
-          if (navigator.vibrate) navigator.vibrate(15);
-          setReplyTarget(id);
-        }
+        if (e2 && !e2.deleted && !e2.pending) setReplyTarget(id);
       }
     }
   }
   bubble.addEventListener('pointerup', (e) => finishPointer(e, false));
   bubble.addEventListener('pointercancel', (e) => finishPointer(e, true));
-  bubble.addEventListener('pointerleave', () => clearTimeout(pressTimer));
+  bubble.addEventListener('pointerleave', () => {
+    if (!swiping) clearTimeout(pressTimer);
+  });
   bubble.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (selectMode) toggleSelectMessage(id); else openMsgMenu(id, bubble);
@@ -1599,35 +1463,34 @@ function openMsgMenu(id, anchorEl) {
   actions.innerHTML = '';
   const add = (label, fn, danger) => actions.appendChild(menuActionBtn(label, fn, danger));
   if (entry.deleted) {
-    add('ℹ️ Message info', () => { closeMsgMenu(); openMessageInfo(id); });
-    add('🗑️ Delete for me', () => confirmDeleteMessage(id, 'me', anchorEl), true);
+    add('Message info', () => { closeMsgMenu(); openMessageInfo(id); });
+    add('Delete for me', () => confirmDeleteMessage(id, 'me', anchorEl), true);
   } else {
-    add('↩️ Reply', () => { closeMsgMenu(); setReplyTarget(id); });
-    add('↪️ Forward', () => { closeMsgMenu(); openForwardModal([id]); });
-    add('📋 Copy', () => {
+    add('Reply', () => { closeMsgMenu(); setReplyTarget(id); });
+    add('Copy', () => {
       closeMsgMenu();
       copyText(entry.text || (entry.meta && entry.meta.caption) || entry.snippet, 'Copied');
     });
     if (entry.text) {
-      add('🔤 Select text', () => { closeMsgMenu(); selectMessageText(id); });
+      add('Select text', () => { closeMsgMenu(); selectMessageText(id); });
     }
     if (featureOn('messageEditEnabled') && entry.side === 'me' &&
         entry.msgKind === 'text' &&
         Date.now() - entry.ts < 15 * 60 * 1000) {
-      add('✏️ Edit', () => { closeMsgMenu(); startEditMessage(id); });
+      add('Edit', () => { closeMsgMenu(); startEditMessage(id); });
     }
-    add(entry.starred ? '⭐ Unstar' : '☆ Star', () => { closeMsgMenu(); toggleStarMessage(id); });
-    add(pinnedMsg && pinnedMsg.id === id ? '📌 Unpin' : '📌 Pin',
+    add(entry.starred ? 'Unstar' : 'Star', () => { closeMsgMenu(); toggleStarMessage(id); });
+    add(pinnedMsg && pinnedMsg.id === id ? 'Unpin' : 'Pin',
       () => { closeMsgMenu(); togglePinMessage(id); });
-    add('☑️ Select', () => { closeMsgMenu(); enterSelectMode(id); });
-    add('ℹ️ Message info', () => { closeMsgMenu(); openMessageInfo(id); });
+    add('Select', () => { closeMsgMenu(); enterSelectMode(id); });
+    add('Message info', () => { closeMsgMenu(); openMessageInfo(id); });
     if (entry.side === 'peer') {
-      add('🚩 Report', () => { closeMsgMenu(); openReportForMessage(id); }, true);
+      add('Report', () => { closeMsgMenu(); openReportForMessage(id); }, true);
     }
     if (entry.side === 'me') {
-      add('🗑️ Delete for everyone', () => confirmDeleteMessage(id, 'everyone', anchorEl), true);
+      add('Delete for everyone', () => confirmDeleteMessage(id, 'everyone', anchorEl), true);
     }
-    add('🗑️ Delete for me', () => confirmDeleteMessage(id, 'me', anchorEl), true);
+    add('Delete for me', () => confirmDeleteMessage(id, 'me', anchorEl), true);
   }
   positionMsgMenu(anchorEl);
 }
@@ -1788,66 +1651,6 @@ function updateSelectBar() {
   const count = $('selectCount');
   if (count) count.textContent = selectedIds.size + ' selected';
 }
-/* ---- forward ---- */
-function openForwardModal(ids) {
-  forwardIds = [...ids];
-  const list = $('forwardList');
-  list.innerHTML = '';
-  for (const uid of recentUids()) {
-    const prefs = getPrefs(uid);
-    const summary = recentSummary.get(uid) || {};
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'row forward-row';
-    const main = document.createElement('span');
-    main.className = 'row-main';
-    const name = document.createElement('strong');
-    name.textContent = summary.name || prefs.localName || uid;
-    const sub = document.createElement('span');
-    sub.className = 'row-sub';
-    sub.textContent = uid === (currentConv && currentConv.uid)
-      ? uid + ' · this chat' : uid;
-    main.append(name, sub);
-    row.appendChild(main);
-    row.addEventListener('click', () => { $('forwardUidInput').value = uid; });
-    list.appendChild(row);
-  }
-  if (!recentUids().length) {
-    const note = document.createElement('p');
-    note.className = 'empty-state';
-    note.textContent = 'No recent groups yet — enter a UID below.';
-    list.appendChild(note);
-  }
-  $('forwardUidInput').value = '';
-  $('forwardModal').classList.remove('hidden');
-}
-async function sendForward() {
-  const targetUid = normalizeUid($('forwardUidInput').value);
-  if (!/^[a-z0-9][a-z0-9_-]{2,39}$/.test(targetUid)) {
-    toast('Enter a valid UID to forward to.');
-    return;
-  }
-  if (!socket || !currentConv || !forwardIds.length) return;
-  const res = await emitAck('forward_message', {
-    channelId: currentConv.channelId,
-    messageIds: forwardIds,
-    targetUid,
-  });
-  if (res && res.ok) {
-    $('forwardModal').classList.add('hidden');
-    if (targetUid === currentConv.uid && Array.isArray(res.messages)) {
-      for (const m of res.messages) {
-        if (!msgRegistry.has(m.id)) renderHistoryMessage(m);
-      }
-      const box = $('messages');
-      box.scrollTop = box.scrollHeight;
-    }
-    toast('↪ Forwarded ' + (res.forwarded || forwardIds.length) +
-      ' message(s) to ' + targetUid, 3000);
-    forwardIds = [];
-    exitSelectMode();
-  } else toast('Could not forward. Check the UID and try again.');
-}
 /* ---- starred view + message info ---- */
 async function openStarredModal() {
   $('starredModal').classList.remove('hidden');
@@ -1929,7 +1732,6 @@ async function openMessageInfo(id) {
     ? read.map((d) => d.nickname + ' · ' + fmtDateTime(d.ts)).join(String.fromCharCode(10))
     : 'Not yet');
   if (info.editedAt) addRow('Edited', fmtDateTime(info.editedAt));
-  if (info.forwarded) addRow('Forwarded', 'Yes');
 }
 function openReportForMessage(id) {
   const entry = msgRegistry.get(id);
@@ -2012,7 +1814,8 @@ function setReplyTarget(id) {
   $('replyBarTitle').textContent = 'Replying to ' + entry.sender;
   $('replyBarSnippet').textContent = entry.snippet;
   $('replyBar').classList.remove('hidden');
-  $('messageInput').focus();
+  try { $('messageInput').focus({ preventScroll: true }); }
+  catch { $('messageInput').focus(); }
 }
 function clearReplyTarget() {
   replyTarget = null;
@@ -2298,7 +2101,6 @@ function updateBlockedBar() {
 }
 function backHome() {
   if (currentConv) saveDraft(chatKey(), $('messageInput').value);
-  if (currentConv && currentConv.uid) unlockedChats.delete(currentConv.uid);
   clearPendingImage();
   if (socket && currentConv) {
     socket.emit(currentConv.mode === 'live' ? 'live_leave' : 'room_leave', {});
@@ -2324,9 +2126,9 @@ function backHome() {
    and offers no download/context-menu affordance. */
 function viewOnceLabel(kind, side, opened) {
   const what = kind === 'video' ? 'video' : 'photo';
-  if (opened) return '👁 View once ' + what + ' · Opened';
-  if (side === 'me') return '👁 View once ' + what + ' · Waiting to be opened';
-  return '👁 View once ' + what + ' · Tap to view once';
+  if (opened) return 'View once ' + what + ' · Opened';
+  if (side === 'me') return 'View once ' + what + ' · Waiting to be opened';
+  return 'View once ' + what + ' · Tap to view once';
 }
 function renderViewOncePlaceholder(entry) {
   const meta = entry.meta || {};
@@ -2889,7 +2691,7 @@ function ensureSocket() {
 }
 
 /* v34: if the socket dropped while a UID chat (or its settings) was
-   open — file picker, fingerprint prompt, brief network loss —
+   open — file picker, brief network loss —
    silently rejoin the same room on reconnect. Messages on screen,
    settings state and the chat itself are never cleared. */
 function maybeRejoinRoom() {
@@ -2979,9 +2781,7 @@ function refreshSettingsUI() {
   const prefs = getPrefs();
   markChips('wallpaperChips', 'wallpaper', prefs.wallpaper);
   markChips('themeChips', 'theme', prefs.theme);
-  markChips('bubbleChips', 'bubble', prefs.bubble);
   markChips('fontSizeChips', 'fontsize', prefs.fontSize);
-  markChips('toneChips', 'tone', prefs.tone);
   setToggleBtn('notifToggleBtn', prefs.notif);
   setToggleBtn('mediaHideToggleBtn', prefs.hideMedia);
   setToggleBtn('muteToggleBtn', prefs.muted);
@@ -2989,48 +2789,13 @@ function refreshSettingsUI() {
   setToggleBtn('archiveToggleBtn', prefs.archived);
   const privacy = getPrivacy();
   setToggleBtn('readReceiptsToggleBtn', privacy.readReceipts);
-  setToggleBtn('onlineStatusToggleBtn', privacy.onlineStatus);
-  setToggleBtn('lastSeenToggleBtn', privacy.lastSeen);
   markChips('disappearingChips', 'disappearing',
     String(prefs.disappearingSec || 0));
-  refreshFingerprintUI();
-  if (document.activeElement !== $('chatNameInput')) {
-    $('chatNameInput').value =
-      (currentConv && currentConv.chatName) || prefs.localName || '';
-  }
-  $('chatNameNote').textContent = currentConv && currentConv.mode === 'room'
-    ? 'In a UID group the name is shared with everyone in the group.'
-    : 'For live chat the name is saved on this device only.';
-  $('lockStatus').textContent = prefs.lockHash
-    ? '🔒 A PIN is set for this chat on this device.'
-    : 'No PIN set for this chat.';
-  $('lockRemoveBtn').classList.toggle('hidden', !prefs.lockHash);
-  $('lockSetBtn').textContent = prefs.lockHash ? 'Change PIN' : 'Set PIN';
 }
 function openChatSettings() {
   refreshSettingsUI();
   $('settingsModal').classList.remove('hidden');
 }
-async function compressWallpaper(file) {
-  const bitmap = await createImageBitmap(file);
-  let maxDim = 900;
-  let quality = 0.72;
-  let dataUrl = '';
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    dataUrl = canvas.toDataURL('image/jpeg', quality);
-    if (dataUrl.length <= 300 * 1024) break;
-    maxDim = Math.round(maxDim * 0.75);
-    quality = Math.max(0.4, quality - 0.12);
-  }
-  if (bitmap.close) bitmap.close();
-  return dataUrl;
-}
-
 /* ---------------- events ---------------- */
 
 /* v26 clarity: keyboard (Esc closes top layer, Tab stays in open
@@ -3104,6 +2869,7 @@ function initClarity() {
   }
 }
 function init() {
+  cleanStoredPrefs();
   initBackNavigation();
   initClarity();
   // Bind homepage buttons FIRST: even if the socket library failed to
@@ -3551,10 +3317,6 @@ function init() {
       .map((e) => e.text || (e.meta && e.meta.caption) || e.snippet);
     if (texts.length) copyText(texts.join(String.fromCharCode(10)), 'Copied ' + texts.length + ' message(s)');
   });
-  $('selectForwardBtn').addEventListener('click', () => {
-    if (!selectedIds.size) { toast('Select at least one message.'); return; }
-    openForwardModal([...selectedIds]);
-  });
   $('selectStarBtn').addEventListener('click', async () => {
     if (!selectedIds.size) { toast('Select at least one message.'); return; }
     for (const id of [...selectedIds]) {
@@ -3570,15 +3332,7 @@ function init() {
     toast('Deleted for you.', 2200);
   });
 
-  /* ---- forward / starred / info modals ---- */
-  $('forwardSendBtn').addEventListener('click', sendForward);
-  $('forwardCloseBtn').addEventListener('click', () => $('forwardModal').classList.add('hidden'));
-  $('forwardModal').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
-  });
-  $('forwardUidInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); sendForward(); }
-  });
+  /* ---- starred / info modals ---- */
   $('starredCloseBtn').addEventListener('click', () => $('starredModal').classList.add('hidden'));
   $('starredModal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
@@ -3624,50 +3378,6 @@ function init() {
     renderRecentUids();
   });
 
-  /* ---- chat lock PIN prompt ---- */
-  async function submitPin() {
-    const uid = pendingLockedUid;
-    if (!uid) { $('pinModal').classList.add('hidden'); return; }
-    const pin = $('pinInput').value.trim();
-    const hash = await hashPin(pin);
-    if (hash === getPrefs(uid).lockHash) {
-      unlockedChats.add(uid);
-      pendingLockedUid = null;
-      $('pinModal').classList.add('hidden');
-      enterUidChatUnlocked(uid);
-    } else {
-      $('pinError').classList.remove('hidden');
-      const card = $('pinCard');
-      card.classList.remove('shake');
-      void card.offsetWidth;
-      card.classList.add('shake');
-      $('pinInput').value = '';
-      $('pinInput').focus();
-    }
-  }
-  $('pinSubmitBtn').addEventListener('click', submitPin);
-  $('pinInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); submitPin(); }
-  });
-  $('pinCancelBtn').addEventListener('click', () => {
-    pendingLockedUid = null;
-    $('pinModal').classList.add('hidden');
-  });
-  $('fingerprintUnlockBtn').addEventListener('click', async () => {
-    const uid = pendingLockedUid;
-    if (!uid) return;
-    try {
-      if (await verifyFingerprint(uid)) {
-        unlockedChats.add(uid);
-        pendingLockedUid = null;
-        $('pinModal').classList.add('hidden');
-        enterUidChatUnlocked(uid);
-      } else toast('Fingerprint did not unlock it. Use your PIN.');
-    } catch {
-      toast('Fingerprint did not unlock it. Use your PIN.');
-    }
-  });
-
   /* ---- chat settings ---- */
   $('settingsCloseBtn').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
   $('settingsBackBtn').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
@@ -3679,37 +3389,14 @@ function init() {
     if (!chip) return;
     const key = chatKey();
     const d = chip.dataset;
-    if (d.wallpaper) {
-      if (d.wallpaper === 'custom' && !getPrefs(key).wallpaperData) {
-        toast('Upload a photo first, then choose My photo.');
-        return;
-      }
-      setPref(key, { wallpaper: d.wallpaper });
-    } else if (d.theme) setPref(key, { theme: d.theme });
-    else if (d.bubble) setPref(key, { bubble: d.bubble });
+    if (d.wallpaper) setPref(key, { wallpaper: d.wallpaper });
+    else if (d.theme) setPref(key, { theme: d.theme });
     else if (d.fontsize) setPref(key, { fontSize: d.fontsize });
-    else if (d.tone) {
-      setPref(key, { tone: d.tone });
-      playPattern(TONE_PATTERNS[d.tone], 0.1);
-    } else if (d.disappearing !== undefined) {
+    else if (d.disappearing !== undefined) {
       setPref(key, { disappearingSec: Number(d.disappearing) || 0 });
     } else return;
     applyChatPrefs();
     refreshSettingsUI();
-  });
-  $('wallpaperUpload').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const dataUrl = await compressWallpaper(file);
-      setPref(chatKey(), { wallpaper: 'custom', wallpaperData: dataUrl });
-      applyChatPrefs();
-      refreshSettingsUI();
-      toast('Wallpaper saved on this device.');
-    } catch {
-      toast('Could not use that photo as wallpaper.');
-    }
   });
   function settingsToggle(id, prefName, after) {
     $(id).addEventListener('click', () => {
@@ -3733,8 +3420,6 @@ function init() {
     });
   }
   privacyToggle('readReceiptsToggleBtn', 'readReceipts');
-  privacyToggle('onlineStatusToggleBtn', 'onlineStatus');
-  privacyToggle('lastSeenToggleBtn', 'lastSeen');
   $('privacyReportBtn').addEventListener('click', () => {
     $('settingsModal').classList.add('hidden');
     openReportModal();
@@ -3762,74 +3447,6 @@ function init() {
         openReportModal();
       }
     });
-  });
-  $('fingerprintToggleBtn').addEventListener('click', async () => {
-    const key = chatKey();
-    const prefs = getPrefs(key);
-    if (prefs.fingerprintLock) {
-      setPref(key, { fingerprintLock: false, fingerprintCredentialId: '' });
-      refreshSettingsUI();
-      toast('Fingerprint lock off. Your PIN still works.');
-      return;
-    }
-    if (!prefs.lockHash) {
-      toast('Set a chat PIN first, then turn on fingerprint lock.');
-      return;
-    }
-    if (!(await fingerprintAvailable())) {
-      toast('Fingerprint unlock is not available in this browser. Your PIN still works.');
-      refreshSettingsUI();
-      return;
-    }
-    try {
-      if (await registerFingerprint(key)) {
-        toast('Fingerprint lock on for this chat, on this device only.');
-      } else toast('Fingerprint setup was cancelled. Your PIN still works.');
-    } catch {
-      toast('Fingerprint setup was cancelled. Your PIN still works.');
-    }
-    refreshSettingsUI();
-  });
-  $('chatNameSaveBtn').addEventListener('click', async () => {
-    const name = $('chatNameInput').value.trim().slice(0, 60);
-    if (currentConv && currentConv.mode === 'room' && socket) {
-      const res = await emitAck('rename_chat',
-        { channelId: currentConv.channelId, name });
-      if (res && res.ok) {
-        currentConv.chatName = res.name || name;
-        setPref(chatKey(), { localName: currentConv.chatName });
-        const sum = recentSummary.get(currentConv.uid) || { uid: currentConv.uid };
-        sum.name = currentConv.chatName;
-        recentSummary.set(currentConv.uid, sum);
-        updateChatHeader();
-        renderRecentUids();
-        toast('Chat name saved for everyone in this group.');
-      } else toast('Could not save the chat name.');
-    } else {
-      setPref(chatKey(), { localName: name });
-      updateChatHeader();
-      toast('Chat name saved on this device.');
-    }
-    refreshSettingsUI();
-  });
-  $('lockSetBtn').addEventListener('click', async () => {
-    const pin = $('lockPinInput').value.trim();
-    if (!/^[0-9]{4}$/.test(pin)) {
-      toast('Enter exactly 4 digits for the PIN.');
-      return;
-    }
-    setPref(chatKey(), { lockHash: await hashPin(pin) });
-    $('lockPinInput').value = '';
-    refreshSettingsUI();
-    renderRecentUids();
-    toast('🔒 PIN set. It locks this chat on this device only.');
-  });
-  $('lockRemoveBtn').addEventListener('click', () => {
-    setPref(chatKey(), { lockHash: '', fingerprintLock: false,
-      fingerprintCredentialId: '' });
-    refreshSettingsUI();
-    renderRecentUids();
-    toast('PIN removed for this chat.');
   });
 
   // Device identity handshake (also re-runs on reconnect).

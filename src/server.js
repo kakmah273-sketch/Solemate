@@ -188,7 +188,7 @@ function createServer(options = {}) {
     'imagesEnabled',
     'stickersEnabled', 'gifsEnabled', 'reactionsEnabled',
     'messageEditEnabled', 'disappearingEnabled', 'viewOnceEnabled',
-    'chatLockEnabled', 'fingerprintEnabled', 'privacyControlsEnabled',
+    'privacyControlsEnabled',
     'typingEnabled', 'ageGateEnabled',
   ];
   const CONTENT_DEFAULTS = {
@@ -944,10 +944,12 @@ function createServer(options = {}) {
 
   function privacyOf(device) {
     const p = (device && device.privacy) || {};
+    // v35: online status / last seen are automatic site behaviour,
+    // not user options — always on. Only read receipts is a choice.
     return {
       readReceipts: p.readReceipts !== false,
-      onlineStatus: p.onlineStatus !== false,
-      lastSeen: p.lastSeen !== false,
+      onlineStatus: true,
+      lastSeen: true,
     };
   }
   function normalizePrivacy(input, fallback) {
@@ -956,10 +958,8 @@ function createServer(options = {}) {
     return {
       readReceipts: typeof input.readReceipts === 'boolean'
         ? input.readReceipts : base.readReceipts,
-      onlineStatus: typeof input.onlineStatus === 'boolean'
-        ? input.onlineStatus : base.onlineStatus,
-      lastSeen: typeof input.lastSeen === 'boolean'
-        ? input.lastSeen : base.lastSeen,
+      onlineStatus: true,
+      lastSeen: true,
     };
   }
   const isDeleted = (m) => Boolean(m && m.meta && m.meta.deleted);
@@ -982,7 +982,7 @@ function createServer(options = {}) {
     return { disappearingSec: bounded, expiresAt: ts + bounded * 1000 };
   }
   /* Present a message to one recipient (mine / peer relative).
-     meta (editedAt / forwarded / deleted / caption / stickerId) is
+     meta (editedAt / deleted / caption / stickerId) is
      always included when present. Deleted = placeholder: text null,
      no media. Own messages carry receipt summary when m.receipts is
      provided ({deliveredBy, readBy}); starred when m.starred is set. */
@@ -2312,7 +2312,7 @@ function createServer(options = {}) {
       }, { filterBlocked: true });
     }));
 
-    /* ---- message actions: edit / delete / star / pin / forward ---- */
+    /* ---- message actions: edit / delete / star / pin ---- */
     socket.on('edit_message', guard(async (payload, done) => {
       const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
@@ -2506,113 +2506,11 @@ function createServer(options = {}) {
       done({ ok: true, pinned });
     }));
 
+    // v35: forwarding removed permanently (owner). Reject any
+    // forward payload from old clients; nothing is copied anywhere.
     socket.on('forward_message', guard(async (payload, done) => {
-      if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled' });
-      const { device, ch, error, restricted } = await channelGate(payload);
-      if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
-      if (!takeToken(`${device.id}:forward`, 5, 2000)) {
-        return done({ ok: false, error: 'rate_limited' });
-      }
-      const targetUid = normalizeUid(payload.targetUid);
-      if (!UID_RE.test(targetUid)) {
-        return done({ ok: false, error: 'invalid_uid' });
-      }
-      const ids = [...new Set(
-        (Array.isArray(payload.messageIds) ? payload.messageIds : [])
-          .map((id) => String(id)))].slice(0, 20);
-      if (!ids.length) return done({ ok: false, error: 'invalid_message' });
-      const sources = [];
-      for (const id of ids) {
-        const src = await findChannelMessage(ch, id);
-        if (!src) return done({ ok: false, error: 'invalid_message' });
-        // View-once and expired content can never be forwarded.
-        if (!isDeleted(src) && !isExpired(src) && !isViewOnce(src)) {
-          sources.push(src);
-        }
-      }
-      if (!sources.length) {
-        return done({ ok: true, targetUid, forwarded: [], messages: [] });
-      }
-      // Blocked 2-person target: refuse before joining it.
-      const existingRoom = await db.getRoom(targetUid);
-      if (existingRoom) {
-        const members = await db.roomMembers(targetUid);
-        const amMember = members.some((m) => m.deviceHash === device.id);
-        const others = members.filter((m) => m.deviceHash !== device.id);
-        if (others.length === 1 && members.length <= 2 &&
-            await db.isBlockedPair(device.id, others[0].deviceHash)) {
-          return done({ ok: false, error: 'blocked' });
-        }
-        if (!amMember && members.length >= groupLimit()) {
-          return done({ ok: false, error: 'room_full' });
-        }
-      }
-      const joined = await joinRoom(device, targetUid);
-      if (joined.error) return done({ ok: false, error: joined.error });
-      const targetChannelId = 'room:' + targetUid;
-      const presence = await roomPresence(targetUid, device.id);
-      if (presence.memberCount === 2) {
-        const peer = presence.members.find((m) => !m.me);
-        if (peer && await db.isBlockedPair(device.id, peer.deviceHash)) {
-          return done({ ok: false, error: 'blocked' });
-        }
-      }
-      const blockedHashes = await blockedHashesFor(device.id);
-      const others = presence.members.filter(
-        (m) => !m.me && !blockedHashes.has(m.deviceHash));
-      if (joined.isNew) {
-        for (const m of others) {
-          const rel = await roomPresence(targetUid, m.deviceHash);
-          emitToDevice(m.deviceHash, 'room_member_joined', {
-            channelId: targetChannelId, uid: targetUid,
-            nickname: device.nickname, slot: joined.side,
-            peerNickname: device.nickname,
-            members: publicMembers(rel),
-            memberCount: rel.memberCount, onlineCount: rel.onlineCount,
-            maxMembers: groupLimit(),
-          });
-        }
-      }
-      const baseTs = Date.now();
-      const forwarded = [];
-      const myMessages = [];
-      for (let i = 0; i < sources.length; i++) {
-        const src = sources[i];
-        const meta = { ...(src.meta || {}), forwarded: true };
-        delete meta.editedAt;
-        delete meta.deleted;
-        delete meta.expiresAt;
-        delete meta.disappearingSec;
-        delete meta.viewOnce;
-        delete meta.viewOnceOpened;
-        const msg = {
-          id: crypto.randomUUID(), fromDevice: device.id,
-          fromNickname: device.nickname, fromSlot: joined.side,
-          kind: src.kind, text: src.text || null,
-          media: src.media ? Buffer.from(src.media) : null,
-          mime: src.mime || null, duration: src.duration || null,
-          replyTo: null, meta, ts: baseTs + i,
-        };
-        await db.addRoomMessage({
-          id: msg.id, roomUid: targetUid, fromSide: joined.side,
-          fromDevice: device.id, kind: msg.kind, text: msg.text,
-          media: msg.media, mime: msg.mime, duration: msg.duration,
-          replyTo: null, meta, ts: msg.ts,
-        });
-        forwarded.push(msg.id);
-        myMessages.push(presentMessage(
-          { ...msg, starred: false, receipts: { deliveredBy: [], readBy: [] } },
-          device.id, targetChannelId, emptyReactions()));
-        const event = msg.kind === 'image' ? 'image'
-          : msg.kind === 'video' ? 'video'
-          : msg.kind === 'voice' ? 'voice' : 'message';
-        for (const m of others) {
-          emitToDevice(m.deviceHash, event, presentMessage(
-            { ...msg, starred: false }, m.deviceHash,
-            targetChannelId, emptyReactions()));
-        }
-      }
-      done({ ok: true, targetUid, forwarded, messages: myMessages });
+      return done({ ok: false, error: 'forward_removed',
+        message: 'Forwarding is not available.' });
     }));
 
     socket.on('message_info', guard(async (payload, done) => {
@@ -2641,7 +2539,6 @@ function createServer(options = {}) {
           id: target.id, ts: target.ts, sentAt: target.ts,
           delivered: summary.deliveredBy, read: summary.readBy,
           editedAt: (target.meta && target.meta.editedAt) || null,
-          forwarded: Boolean(target.meta && target.meta.forwarded),
         },
       });
     }));
