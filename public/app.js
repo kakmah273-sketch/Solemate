@@ -2832,15 +2832,7 @@ function initClarity() {
   // Validation: typing clears the UID error state.
   const uid = $('uidInput');
   if (uid) uid.addEventListener('input', hideUidError);
-  // Chat empty state.
-  const messages = $('messages');
-  const empty = $('chatEmpty');
-  if (messages && empty && typeof MutationObserver !== 'undefined') {
-    const update = () => empty.classList.toggle('hidden',
-      messages.children.length > 0 || currentScreen !== 'chat');
-    new MutationObserver(update).observe(messages, { childList: true });
-    update();
-  }
+  // Empty chat shows clean background only (owner: no 'No messages yet' box).
   // Drag & drop an image into the chat (desktop/tablet).
   const shell = $('chatShell');
   const overlay = $('dropOverlay');
