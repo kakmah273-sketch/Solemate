@@ -160,8 +160,7 @@ function createServer(options = {}) {
   const online = new Map();      // deviceHash -> Set<socketId>
   const socketById = new Map();  // socketId -> socket
   const waiting = [];            // sockets waiting for a live partner
-  const livePairs = new Map();   // channelId -> {sockets, consent, messages, recent}
-  const calls = new Map();       // channelId -> {caller, callee, state}
+  const livePairs = new Map();   // channelId -> {sockets, messages, recent}
   const viewOnceOpening = new Set(); // messageIds being consumed
   const buckets = new Map();
 
@@ -186,7 +185,7 @@ function createServer(options = {}) {
      editable site content, DB-persisted, pushed live to clients,
      enforced server-side. Defaults = behaviour before v25. */
   const FEATURE_KEYS = [
-    'imagesEnabled', 'voiceMessagesEnabled', 'videoMessagesEnabled',
+    'imagesEnabled',
     'stickersEnabled', 'gifsEnabled', 'reactionsEnabled',
     'messageEditEnabled', 'disappearingEnabled', 'viewOnceEnabled',
     'chatLockEnabled', 'fingerprintEnabled', 'privacyControlsEnabled',
@@ -207,7 +206,7 @@ function createServer(options = {}) {
   };
   const DEFAULT_SETTINGS = {
     maintenance: false, liveChatEnabled: true, uidEnabled: true,
-    callsEnabled: true, groupLimit: MAX_GROUP_MEMBERS,
+    groupLimit: MAX_GROUP_MEMBERS,
     announcementEnabled: false, announcementText: '',
     features: Object.fromEntries(FEATURE_KEYS.map((k) => [k, true])),
     content: { ...CONTENT_DEFAULTS },
@@ -250,7 +249,6 @@ function createServer(options = {}) {
     maintenance: Boolean(siteSettings.maintenance),
     liveChatEnabled: Boolean(siteSettings.liveChatEnabled),
     uidEnabled: Boolean(siteSettings.uidEnabled),
-    callsEnabled: Boolean(siteSettings.callsEnabled),
     groupLimit: groupLimit(),
     features: featuresView(),
     content: contentView(),
@@ -505,7 +503,6 @@ function createServer(options = {}) {
     if (!room) return res.status(404).json({ error: 'room not found' });
     const members = await db.roomMembers(uid);
     await db.resetRoomMembers(uid); // history in room_messages is kept
-    calls.delete('room:' + uid);
     for (const m of members) {
       emitToDevice(m.deviceHash, 'room_reset', { channelId: 'room:' + uid, uid });
     }
@@ -722,7 +719,6 @@ function createServer(options = {}) {
     if (!deviceHash) return res.status(400).json({ error: 'deviceHash required' });
     const removed = await db.removeRoomMember(found.uid, deviceHash);
     if (!removed) return res.status(404).json({ error: 'member not found' });
-    calls.delete('room:' + found.uid);
     emitToDevice(deviceHash, 'room_reset', { channelId: 'room:' + found.uid, uid: found.uid, kicked: true });
     const presence = await roomPresence(found.uid, null);
     for (const m of presence.members) {
@@ -751,7 +747,6 @@ function createServer(options = {}) {
     const found = await roomOr404(req, res); if (!found) return;
     const members = await db.roomMembers(found.uid);
     const result = await db.deleteRoom(found.uid);
-    calls.delete('room:' + found.uid);
     for (const m of members) {
       emitToDevice(m.deviceHash, 'room_reset', {
         channelId: 'room:' + found.uid, uid: found.uid, deleted: true,
@@ -791,7 +786,7 @@ function createServer(options = {}) {
     const body = req.body || {};
     const patch = {};
     for (const key of ['maintenance', 'liveChatEnabled', 'uidEnabled',
-                       'callsEnabled', 'announcementEnabled']) {
+                       'announcementEnabled']) {
       if (key in body) patch[key] = Boolean(body[key]);
     }
     if ('groupLimit' in body) {
@@ -923,7 +918,7 @@ function createServer(options = {}) {
         lastSeenAt: privacy.lastSeen && !actuallyOnline
           ? (d ? d.lastSeenAt : null) : null,
         me: m.deviceHash === recipientHash,
-        consent: m.consent, seenMessageId: m.seenMessageId,
+        seenMessageId: m.seenMessageId,
       });
     }
     return {
@@ -1132,9 +1127,6 @@ function createServer(options = {}) {
   }
 
   async function applyRestriction(hash) {
-    for (const [channelId, call] of calls) {
-      if (call.caller === hash || call.callee === hash) calls.delete(channelId);
-    }
     const set = online.get(hash);
     if (set) {
       for (const sid of [...set]) {
@@ -1204,7 +1196,6 @@ function createServer(options = {}) {
     socket.data.channel = null;
     if (!pair) return;
     livePairs.delete(ch.id);
-    calls.delete(ch.id);
     const partner = pair.sockets.find((s) => s !== socket);
     if (partner) {
       partner.data.channel = null;
@@ -1216,12 +1207,6 @@ function createServer(options = {}) {
   function leaveChannel(socket, reason) {
     const ch = socket.data.channel;
     if (!ch) { removeFromWaiting(socket); return; }
-    if (calls.has(ch.id)) {
-      const call = calls.get(ch.id);
-      calls.delete(ch.id);
-      const other = call.caller === socket.data.device.id ? call.callee : call.caller;
-      emitToDevice(other, 'call_ended', { channelId: ch.id, reason: 'left' });
-    }
     if (ch.type === 'live') endLivePair(socket, reason);
     else socket.data.channel = null; // room membership persists in DB
   }
@@ -1274,8 +1259,7 @@ function createServer(options = {}) {
       const channelId = 'live:' + crypto.randomUUID();
       const pair = {
         sockets: [socket, other],
-        consent: new Map([[socket.id, false], [other.id, false]]),
-        messages: new Map(), recent: [],
+                messages: new Map(), recent: [],
         reactions: new Map(),
         receipts: new Map(),
         stars: new Map(),
@@ -1293,7 +1277,6 @@ function createServer(options = {}) {
           ? (peer.data.device.lastSeenAt || null) : null,
         peerNickname: peer.data.device.nickname,
         youNickname: s.data.device.nickname,
-        consent: { you: false, peer: false, both: false },
         messages: [],
         chatName: null, pinned: null, starredIds: [],
         unreadCount: 0, mySeenMessageId: null,
@@ -1738,17 +1721,6 @@ function createServer(options = {}) {
         lightMessages, device.id, mySeenTs, hiddenSet, blockedHashes);
       const pinned = await pinnedForRoom(room, presence);
       const myMember = presence.members.find((m) => m.me);
-      const legacyYou = side === 'a' ? room.consentA
-        : side === 'b' ? room.consentB : false;
-      const legacyPeer = side === 'a' ? room.consentB
-        : side === 'b' ? room.consentA : false;
-      const consent = {
-        you: Boolean((myMember && myMember.consent) || legacyYou),
-        peer: solePeer ? Boolean(solePeer.consent || legacyPeer) : false,
-        group: presence.memberCount > 2,
-        memberCount: presence.memberCount,
-      };
-      consent.both = consent.you && consent.peer && presence.memberCount === 2;
       const seenState = [];
       for (const m of presence.members) {
         if (m.privacy && !m.privacy.readReceipts) continue;
@@ -1774,7 +1746,7 @@ function createServer(options = {}) {
         peerNickname: solePeer ? solePeer.nickname : null,
         youNickname: device.nickname,
         blocked: solePeer ? blockedHashes.has(solePeer.deviceHash) : false,
-        blockedSlots, consent, seenState,
+        blockedSlots, seenState,
         peerSeenMessageId: solePeer && solePeer.privacy.readReceipts
           ? memberSeenId(solePeer, room) : null,
         chatName: room.name || null,
@@ -1814,81 +1786,6 @@ function createServer(options = {}) {
     socket.on('room_leave', guard(async (payload, done) => {
       leaveChannel(socket, 'left');
       done({ ok: true });
-    }));
-
-    /* Accept-from-anywhere: callee taps Accept on the top banner while
-       on home / waiting / another chat. Re-enter the call's channel
-       first (UID room join, or re-attach this socket to the live pair),
-       then the client answers. Only a call participant may rejoin. */
-    socket.on('call_rejoin', guard(async (payload, done) => {
-      const device = me();
-      if (!device) return done({ ok: false, error: 'unauthorized' });
-      if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
-      const channelId = String(payload.channelId || '');
-      const call = calls.get(channelId);
-      if (!call || (call.caller !== device.id && call.callee !== device.id)) {
-        return done({ ok: false, error: 'no_call' });
-      }
-      const ch = channel();
-      if (ch && ch.id === channelId) {
-        return done({ ok: true, alreadyInChat: true, channelId });
-      }
-      if (channelId.startsWith('room:')) {
-        return handleRoomJoin({ uid: channelId.slice(5) }, done);
-      }
-      if (channelId.startsWith('live:')) {
-        const pair = livePairs.get(channelId);
-        if (!pair) return done({ ok: false, error: 'no_call' });
-        const idx = pair.sockets.findIndex(
-          (s2) => s2.data.device && s2.data.device.id === device.id);
-        if (idx < 0) return done({ ok: false, error: 'no_call' });
-        leaveChannel(socket, 'left');
-        const old = pair.sockets[idx];
-        if (old !== socket) {
-          pair.consent.set(socket.id, Boolean(pair.consent.get(old.id)));
-          pair.consent.delete(old.id);
-          pair.sockets[idx] = socket;
-        }
-        removeFromWaiting(socket);
-        socket.data.channel = { type: 'live', id: channelId };
-        ensureLivePair(pair);
-        const partner = pair.sockets.find((s2) => s2 !== socket);
-        const you = Boolean(pair.consent.get(socket.id));
-        const peer = partner ? Boolean(pair.consent.get(partner.id)) : false;
-        const allLive = [...pair.messages.values()];
-        const myStars = pair.stars.get(device.id) || new Set();
-        let mySeenMessageId = null;
-        let unreadCount = 0;
-        for (const m of allLive) {
-          if (m.fromDevice === device.id) continue;
-          const receipt = pair.receipts.get(m.id)?.get(device.id);
-          if (receipt && receipt.readAt) mySeenMessageId = m.id;
-          else if (!isDeleted(m) && !pair.hidden.has(device.id + '|' + m.id)) {
-            unreadCount += 1;
-          }
-        }
-        const pinnedMsg = pair.pinnedMessageId
-          ? pair.messages.get(pair.pinnedMessageId) : null;
-        return done({
-          ok: true, state: 'matched', channelId, mode: 'live',
-          peerNickname: partner ? partner.data.device.nickname : 'Partner',
-          youNickname: device.nickname,
-          consent: { you, peer, both: you && peer },
-          chatName: null,
-          pinned: pinnedObject(pinnedMsg),
-          starredIds: [...myStars].filter((id) => pair.messages.has(id)),
-          unreadCount, mySeenMessageId,
-          peerOnline: partner ? privacyOf(partner.data.device).onlineStatus : false,
-          peerLastSeenAt: partner && !privacyOf(partner.data.device).onlineStatus &&
-              privacyOf(partner.data.device).lastSeen
-            ? (partner.data.device.lastSeenAt || null) : null,
-          messages: allLive
-            .filter((m) => !isExpired(m) &&
-              !pair.hidden.has(device.id + '|' + m.id))
-            .map((m) => presentLiveMessage(pair, m, device.id, channelId)),
-        });
-      }
-      return done({ ok: false, error: 'no_call' });
     }));
 
     /* ---- shared channel helpers ---- */
@@ -2100,9 +1997,7 @@ function createServer(options = {}) {
     async function relayMedia(kind, payload, done) {
       const { device, ch, error, restricted } = await channelGate(payload);
       if (error) return done({ ok: false, error, restricted: Boolean(restricted) });
-      const mediaGate = { image: ['imagesEnabled', 'Photo sending'],
-        voice: ['voiceMessagesEnabled', 'Voice messages'],
-        video: ['videoMessagesEnabled', 'Video messages'] }[kind];
+      const mediaGate = { image: ['imagesEnabled', 'Photo sending'] }[kind];
       if (mediaGate && !featureOn(mediaGate[0])) {
         return done(featureDisabled(mediaGate[1]));
       }
@@ -2164,8 +2059,13 @@ function createServer(options = {}) {
       });
     }
     socket.on('image', guard((p, d) => relayMedia('image', p, d)));
-    socket.on('voice', guard((p, d) => relayMedia('voice', p, d)));
-    socket.on('video', guard((p, d) => relayMedia('video', p, d)));
+    // v33: voice/video recording removed by owner; old clients get
+    // a clean rejection. Old voice/video bubbles still play.
+    for (const ev of ['voice', 'video']) {
+      socket.on(ev, guard(async (payload, done) => {
+        done({ ok: false, error: 'media_removed' });
+      }));
+    }
 
     /* ---- structured messages: sticker / GIF ----
        Delivered on the 'message' event with their kind; persisted in
@@ -2408,18 +2308,6 @@ function createServer(options = {}) {
       if (!me() || me().restricted || !ch || payload.channelId !== ch.id) return;
       await deliverToOthers('typing', {
         channelId: ch.id, isTyping: Boolean(payload.isTyping),
-        slot: ch.side || null, nickname: me().nickname,
-      }, { filterBlocked: true });
-    }));
-
-    socket.on('recording', guard(async (payload) => {
-      const ch = channel();
-      if (!me() || me().restricted || !ch || payload.channelId !== ch.id) return;
-      if (!takeToken(`${me().id}:recording`, 10, 500)) return;
-      const kind = payload.kind === 'video' ? 'video' : 'voice';
-      await deliverToOthers('recording', {
-        channelId: ch.id, kind,
-        isRecording: Boolean(payload.isRecording),
         slot: ch.side || null, nickname: me().nickname,
       }, { filterBlocked: true });
     }));
@@ -2975,181 +2863,16 @@ function createServer(options = {}) {
       });
     }));
 
-    /* ---- audio calls: BOTH sides must enable "Allow audio call".
-       Server enforces consent on every signal, in both modes. ---- */
-    async function consentState(socket) {
-      const ch = channel();
-      if (!ch) return null;
-      if (ch.type === 'live') {
-        const pair = livePairs.get(ch.id);
-        const partner = partnerSocket(socket);
-        if (!pair || !partner) return null;
-        const you = Boolean(pair.consent.get(socket.id));
-        const peer = Boolean(pair.consent.get(partner.id));
-        return { you, peer, both: you && peer, group: false, memberCount: 2 };
-      }
-      const room = await db.getRoom(ch.uid);
-      if (!room) return null;
-      const presence = await roomPresence(ch.uid, me().id);
-      const mine = presence.members.find((m) => m.me);
-      const legacyYou = ch.side === 'a' ? room.consentA
-        : ch.side === 'b' ? room.consentB : false;
-      const you = Boolean((mine && mine.consent) || legacyYou);
-      if (presence.memberCount !== 2) {
-        return { you, peer: false, both: false,
-                 group: presence.memberCount > 2,
-                 memberCount: presence.memberCount };
-      }
-      const peerMember = presence.members.find((m) => !m.me);
-      const legacyPeer = ch.side === 'a' ? room.consentB
-        : ch.side === 'b' ? room.consentA : false;
-      const peer = Boolean((peerMember && peerMember.consent) || legacyPeer);
-      return { you, peer, both: you && peer, group: false, memberCount: 2 };
+    /* ---- v33: audio calls removed by owner. Old cached clients
+       get a clean rejection; chat is unaffected. Voice messages
+       remain. ---- */
+    for (const ev of ['call_consent', 'call_offer', 'call_answer',
+                      'call_ice', 'call_decline', 'call_end',
+                      'call_rejoin']) {
+      socket.on(ev, guard(async (payload, done) => {
+        done({ ok: false, error: 'calls_removed' });
+      }));
     }
-    socket.on('call_consent', guard(async (payload, done) => {
-      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
-      if (!siteSettings.callsEnabled) return done({ ok: false, error: 'calls_disabled', message: 'Audio calls are turned off right now.' });
-      const device = me();
-      const ch = channel();
-      if (!device || !ch || payload.channelId !== ch.id) {
-        return done({ ok: false, error: 'not_in_channel' });
-      }
-      const allow = Boolean(payload.allow);
-      if (ch.type === 'room') {
-        const presence = await roomPresence(ch.uid, device.id);
-        if (presence.memberCount > 2) {
-          return done({
-            ok: false, error: 'group_call',
-            message: 'Audio calls work in 2-person chats.',
-            group: true, memberCount: presence.memberCount,
-          });
-        }
-        await db.setRoomConsent(ch.uid, ch.side, allow, device.id);
-      } else {
-        const pair = livePairs.get(ch.id);
-        if (!pair) return done({ ok: false, error: 'no_partner' });
-        pair.consent.set(socket.id, allow);
-      }
-      if (!allow && calls.has(ch.id)) {
-        calls.delete(ch.id);
-        await deliverToPeer('call_ended',
-          { channelId: ch.id, reason: 'consent_revoked' });
-      }
-      const mine = await consentState(socket);
-      const peer = await peerOf(socket);
-      if (peer && mine) {
-        await deliverToPeer('call_consent_state', {
-          channelId: ch.id,
-          you: mine.peer, peer: mine.you, both: mine.both,
-          group: false, memberCount: 2,
-        });
-      }
-      done({ ok: true, channelId: ch.id, ...mine });
-    }));
-    function validSdp(sdp, type) {
-      return sdp && sdp.type === type && typeof sdp.sdp === 'string' &&
-        sdp.sdp.length > 0 && sdp.sdp.length <= MAX_SDP_LEN;
-    }
-    async function callGate(payload) {
-      if (siteSettings.maintenance) return { error: 'maintenance' };
-      if (!siteSettings.callsEnabled) return { error: 'calls_disabled' };
-      const device = me();
-      const ch = channel();
-      if (!device) return { error: 'unauthorized' };
-      if (device.restricted) return { error: 'restricted' };
-      if (!ch || payload.channelId !== ch.id) return { error: 'not_in_channel' };
-      if (ch.type === 'room') {
-        const presence = await roomPresence(ch.uid, device.id);
-        if (presence.memberCount > 2) {
-          return { error: 'group_call',
-                   message: 'Audio calls work in 2-person chats.' };
-        }
-      }
-      const peer = await peerOf(socket);
-      if (!peer) return { error: 'no_partner' };
-      if (await db.isBlockedPair(device.id, peer.device.id)) return { error: 'blocked' };
-      const consent = await consentState(socket);
-      if (!consent || !consent.both) return { error: 'consent_required' };
-      return { device, ch, peer };
-    }
-    socket.on('call_offer', guard(async (payload, done) => {
-      const { device, ch, peer, error } = await callGate(payload);
-      if (error) return done({ ok: false, error });
-      if (!validSdp(payload.sdp, 'offer')) return done({ ok: false, error: 'invalid_sdp' });
-      if (calls.has(ch.id)) return done({ ok: false, error: 'busy' });
-      if (!peer.online) return done({ ok: false, error: 'peer_offline' });
-      calls.set(ch.id, { caller: device.id, callee: peer.device.id, state: 'ringing' });
-      // Delivered to every live socket of the callee device, whatever
-      // screen they are on; if none actually received it, say so
-      // instead of ringing forever.
-      const delivered = emitToDevice(peer.device.id, 'call_incoming', {
-        channelId: ch.id, from: device.nickname, sdp: payload.sdp,
-        mode: ch.type, uid: ch.type === 'room' ? ch.uid : null,
-      });
-      if (!delivered) {
-        calls.delete(ch.id);
-        return done({ ok: false, error: 'peer_offline' });
-      }
-      done({ ok: true, ringing: true });
-    }));
-    /* Answer/ICE/decline/end are authorised by call participation, NOT
-       by which screen/channel the socket is currently in: the callee
-       may be on the homepage when the banner rings, and caller ICE
-       arrives before the callee has re-entered the chat. */
-    function callParticipant(payload) {
-      const device = me();
-      if (!device) return { error: 'unauthorized' };
-      if (device.restricted) return { error: 'restricted' };
-      const channelId = String((payload || {}).channelId || '');
-      const call = calls.get(channelId);
-      if (!call || (call.caller !== device.id && call.callee !== device.id)) {
-        return { error: 'no_call' };
-      }
-      return { device, channelId, call };
-    }
-    socket.on('call_answer', guard(async (payload, done) => {
-      const { device, channelId, call, error } = callParticipant(payload);
-      if (error) return done({ ok: false, error });
-      if (call.state !== 'ringing' || call.callee !== device.id) {
-        return done({ ok: false, error: 'no_call' });
-      }
-      if (!validSdp(payload.sdp, 'answer')) return done({ ok: false, error: 'invalid_sdp' });
-      call.state = 'active';
-      emitToDevice(call.caller, 'call_answered', { channelId, sdp: payload.sdp });
-      // Dismiss the banner on the callee's other tabs/devices.
-      emitToDevice(call.callee, 'call_ended',
-        { channelId, reason: 'answered_elsewhere' }, socket.id);
-      done({ ok: true });
-    }));
-    socket.on('call_ice', guard(async (payload, done) => {
-      const { device, channelId, call, error } = callParticipant(payload);
-      if (error) return done({ ok: false, error });
-      const candidate = payload.candidate;
-      if (!candidate || JSON.stringify(candidate).length > 4096) {
-        return done({ ok: false, error: 'invalid_candidate' });
-      }
-      const other = call.caller === device.id ? call.callee : call.caller;
-      emitToDevice(other, 'call_ice', { channelId, candidate });
-      done({ ok: true });
-    }));
-    socket.on('call_decline', guard(async (payload, done) => {
-      const { device, channelId, call, error } = callParticipant(payload);
-      if (error) return done({ ok: false, error });
-      if (call.callee !== device.id) return done({ ok: false, error: 'no_call' });
-      calls.delete(channelId);
-      emitToDevice(call.caller, 'call_declined', { channelId });
-      emitToDevice(call.callee, 'call_ended',
-        { channelId, reason: 'declined_elsewhere' }, socket.id);
-      done({ ok: true });
-    }));
-    socket.on('call_end', guard(async (payload, done) => {
-      const { device, channelId, call, error } = callParticipant(payload);
-      if (error) return done({ ok: true }); // already gone; end is idempotent
-      calls.delete(channelId);
-      const other = call.caller === device.id ? call.callee : call.caller;
-      emitToDevice(other, 'call_ended', { channelId, reason: 'ended' });
-      done({ ok: true });
-    }));
 
     /* ---- Help Center appeal (restricted devices) ---- */
     socket.on('help_history', guard(async (payload, done) => {

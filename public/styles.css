@@ -2392,3 +2392,59 @@ body{overscroll-behavior-y:none}
   border:3px solid #d32f2f;color:#d32f2f;display:flex;align-items:center;
   justify-content:center;font-weight:800;font-size:1.25rem}
 .age-gate-note{color:var(--muted);font-size:.9rem}
+
+/* ============================================================
+   v33: mobile chat cleanup — clean Soulmate-only header,
+   Active only when both connected, slim NEXT/Disconnect,
+   compact image preview, normalized proportions.
+   ============================================================ */
+.chat-shell .chat-head{min-height:52px;padding:calc(4px + env(safe-area-inset-top,0px)) 8px 4px}
+.chat-shell .chat-logo{flex:none;width:30px;height:30px;display:grid;place-items:center}
+.chat-shell .chat-logo .logo-mark{width:30px;height:30px;display:block}
+.chat-shell .chat-brand-meta{gap:0}
+.chat-shell .chat-brand-meta strong{font-size:.98rem;line-height:1.15}
+.chat-shell .active-indicator{display:inline-flex;align-items:center;gap:4px;
+  color:rgba(255,255,255,.9);font-size:.68rem;font-weight:600;line-height:1.2}
+.chat-shell .active-indicator.hidden{display:none}
+.chat-shell .active-dot{width:7px;height:7px;border-radius:50%;background:#25d366;flex:none}
+.chat-shell .consent-status{display:none}
+.chat-shell .consent-pill{min-height:34px;padding:3px 8px 3px 4px;font-size:.76rem}
+.chat-shell .call-btn,.chat-shell .overflow-btn{width:36px;min-width:36px;height:40px;min-height:40px}
+.chat-shell .back-btn{width:32px;min-width:32px;height:40px;min-height:40px}
+.chat-shell .uid-bar{padding:3px 10px;font-size:.74rem;min-height:0}
+.chat-shell .uid-copy-btn{min-height:26px;padding:2px 8px;font-size:.72rem}
+.live-action-bar{gap:8px;padding:5px 8px 0}
+.disconnect-btn{min-height:40px;padding:0 14px;font-size:.88rem;border-width:1.2px}
+.next-big-btn{min-height:40px;font-size:.95rem;letter-spacing:.04em;
+  box-shadow:0 1px 4px rgba(0,168,132,.35)}
+.chat-shell .composer textarea{padding:9px 4px 8px}
+.chat-shell .emoji-btn{min-width:38px;min-height:40px;padding:4px 0 6px 4px}
+.chat-shell .composer-pill .icon-btn{width:36px;min-width:36px;height:40px;min-height:40px}
+.chat-shell #voiceBtn,.chat-shell #sendBtn{width:44px;min-width:44px;height:44px;min-height:44px}
+.chat-shell .msg{font-size:.94rem}
+.chat-shell .seen-label{font-size:.66rem;gap:3px;margin-top:1px}
+.chat-shell .seen-avatar{width:14px;height:14px;font-size:.55rem}
+/* Compact image preview: one slim row, small thumb + caption */
+.chat-shell #imagePreviewBar{display:flex;align-items:center;flex-wrap:nowrap;
+  gap:7px;padding:6px 8px}
+.chat-shell #imagePreviewBar.hidden{display:none}
+.chat-shell #imagePreviewBar img{width:42px;height:42px;flex:none;border-radius:7px}
+.chat-shell #imagePreviewBar .attach-bar-text{flex:1 1 auto;min-width:0}
+.chat-shell #imagePreviewBar .caption-input{width:100%;min-height:34px;
+  padding:6px 9px;font-size:.86rem;border-radius:999px}
+.chat-shell #imagePreviewBar .plain-btn.small,
+.chat-shell #imagePreviewBar .send-btn.small{flex:none;min-height:34px;
+  padding:5px 10px;font-size:.8rem;border-radius:999px}
+@media (max-width:430px){
+  .chat-shell .chat-logo,.chat-shell .chat-logo .logo-mark{width:27px;height:27px}
+  .chat-shell .chat-brand-meta strong{font-size:.94rem}
+  .chat-shell #imagePreviewBar .plain-btn.small,
+  .chat-shell #imagePreviewBar .send-btn.small{padding:5px 8px}
+}
+
+/* v33: no call/voice/video recording — Send is the only round
+   composer button: subtle grey when empty, green with text. */
+.chat-shell #sendBtn{display:grid;background:#b9c6c0;box-shadow:none}
+.chat-shell .composer.has-text #sendBtn{background:#00a884;
+  box-shadow:0 2px 5px rgba(11,20,26,.3)}
+.chat-shell #voiceBtn{display:none!important}

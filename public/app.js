@@ -57,25 +57,8 @@ const STR = {
   abuseWarning: '⚠️ This kind of language is not allowed on Soulmate. Continuing may get you banned.',
   abuseBlocked: 'Your message was not sent.',
   slowDown: 'Please slow down a little.',
-  consentNone: 'Both of you must allow audio calls before either can call.',
-  consentYou: 'You allowed audio calls. Waiting for the other person to allow too.',
-  consentPeer: 'The other person allowed audio calls. Switch yours on to enable calling.',
-  consentBoth: 'Audio calls are allowed. Either of you can call now.',
-  callIncoming: (name) => `${name} is calling you…`,
-  callOutgoing: 'Calling…',
-  callRinging: 'Ringing… waiting for them to accept',
-  callActive: (t) => `On call · ${t}`,
-  callDeclined: 'Call declined.',
-  callEnded: 'Call ended.',
-  callRevoked: 'Audio call permission was switched off. Call ended.',
-  callConnecting: 'Connecting call…',
-  callNoAnswer: 'No answer. They may be away — try again in a moment.',
-  callFailed: 'Could not connect the call — check your network and try again.',
-  callBusy: 'They are busy on another call.',
-  callOffline: 'They are offline right now. The call works when both of you are in this chat.',
-  callConsentFail: 'Could not save the call permission — check your connection and try again.',
   micNotFound: 'No microphone was found on this device.',
-  micInsecure: 'Calls need a secure (https) connection in this browser.',
+  micInsecure: 'Voice messages need a secure (https) connection in this browser.',
   micDenied: 'Microphone access was blocked. Allow it in your browser to use voice.',
   mediaTooLarge: 'That file is too large (max 5 MB).',
   videoTooLarge: 'That video is too large (max 8 MB). Record a shorter one.',
@@ -88,7 +71,6 @@ const STR = {
   reported: 'Report sent. They are blocked now.',
   partnerLeft: 'The other person left.',
   roomFull: 'This group is full (20 people).',
-  groupCall: 'Audio calls work in 2-person chats.',
   waitingPartner: 'Share the UID to invite your people',
   partnerJoined: 'joined the group',
   blockedBar: 'This chat is blocked. Messages cannot be sent.',
@@ -113,19 +95,6 @@ let peerTypingTimer = null;
 let typers = new Map();      // slot/nickname -> {nickname, timer}
 let seenBy = new Map();      // messageId -> Map(slot -> nickname)
 let pendingImage = null;
-let recorder = null, recordChunks = [], recordStartedAt = 0, recordTimerInt = null, recordStream = null;
-let videoStream = null, videoRecorder = null, videoChunks = [], videoStartedAt = 0;
-let videoTimerInt = null, pendingVideo = null; // {blob,url,duration}
-const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
-const MAX_VIDEO_SECONDS = 60;
-let myConsent = false, peerConsent = false;
-let callState = 'idle';
-let pc = null, localStream = null, remoteAudio = null, pendingIce = [], incomingOffer = null;
-let pendingIncoming = null; // {channelId, from, sdp, mode, uid} — independent of currentConv,
-                            // so a call rings on ANY screen (home/waiting/other chat)
-let activeCallChannelId = null;
-let callStartedAt = 0, callTimerInt = null, callMuted = false;
-let callTimeoutInt = null, ringInt = null, callConnected = false;
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 /* Built-in sticker set (large, no bubble) + animated GIF-style set
    (CSS-animated expressions; no external GIF API/key). IDs are
@@ -176,7 +145,6 @@ let renderingHistory = false;
 let jumpUnreadCount = 0; // peer msgs arrived while scrolled up (v31)
 let pinnedMsg = null;
 let starredIds = new Set();
-let recorders = new Map(); // slot/nickname -> {nickname,kind,timer}
 let selectMode = false;
 let selectedIds = new Set();
 let editTargetId = null;
@@ -188,17 +156,13 @@ let archivedOpen = false;
 let expandedRecentUid = null;
 let unlockedChats = new Set();
 let pendingLockedUid = null;
-let pendingVoice = null; // {blob,url,duration,audio}
-let voiceRecordingActive = false;
-let videoRecordingActive = false;
 let audioCtx = null;
-let ringToneInt = null;
 let recentSummaryInFlight = false;
 
 /* ---- per-chat device-local preferences + drafts ---- */
 const PREF_DEFAULTS = {
   wallpaper: 'cream', wallpaperData: '', theme: 'ocean', bubble: 'rounded',
-  fontSize: 'm', tone: 'chime', notif: true, ringtone: 'classic',
+  fontSize: 'm', tone: 'chime', notif: true,
   hideMedia: false, muted: false, archived: false, pinnedChat: false,
   lockHash: '', localName: '', disappearingSec: 0,
   fingerprintLock: false, fingerprintCredentialId: '',
@@ -244,8 +208,7 @@ function setPrivacy(patch, sendToServer = true) {
 /* v25 admin-controlled features + content (defaults = all on /
    original wording until the server settings arrive). */
 const FEATURE_DEFAULTS = {
-  imagesEnabled: true, voiceMessagesEnabled: true,
-  videoMessagesEnabled: true, stickersEnabled: true, gifsEnabled: true,
+  imagesEnabled: true, stickersEnabled: true, gifsEnabled: true,
   reactionsEnabled: true, messageEditEnabled: true,
   disappearingEnabled: true, viewOnceEnabled: true,
   chatLockEnabled: true, fingerprintEnabled: true,
@@ -277,11 +240,9 @@ function disappearingPayload() {
   return sec > 0 ? { expiresInSec: sec } : {};
 }
 let imageViewOnce = false;
-let videoViewOnce = false;
 function setViewOnceToggle(kind, on) {
   if (kind === 'image') imageViewOnce = Boolean(on);
-  else videoViewOnce = Boolean(on);
-  const btn = $(kind === 'image' ? 'imageViewOnceToggle' : 'videoViewOnceToggle');
+  const btn = $('imageViewOnceToggle');
   if (btn) {
     btn.setAttribute('aria-pressed', String(Boolean(on)));
     btn.classList.toggle('on', Boolean(on));
@@ -367,12 +328,6 @@ const TONE_PATTERNS = {
   pop: [[520, 0, .07], [760, .06, .09]],
   bell: [[1568, 0, .35], [2093, .02, .25]],
   soft: [[659, 0, .18], [988, .14, .22]],
-  none: [],
-};
-const RING_PATTERNS = {
-  classic: [[1046, 0, .18], [1046, .24, .18], [1318, .48, .3]],
-  soft: [[784, 0, .3], [988, .34, .38]],
-  bell: [[1568, 0, .4], [1568, .5, .4]],
   none: [],
 };
 function playPattern(pattern, volume) {
@@ -518,11 +473,6 @@ function refreshFingerprintUI() {
   }).catch(() => {});
 }
 
-function emitRecording(kind, isRecording) {
-  if (!socket || !currentConv) return;
-  socket.emit('recording',
-    { channelId: currentConv.channelId, kind, isRecording });
-}
 /* v31 WhatsApp-style scroll: auto-scroll only when already near
    the bottom (or own message); if reading history, don't yank —
    show jump-to-bottom with unread badge instead. */
@@ -585,7 +535,7 @@ function showScreen(name) {
 const BACK_LAYERS = ['warningAlert', 'pinModal', 'settingsModal',
   'forwardModal', 'starredModal', 'infoModal', 'reportModal',
   'safetyModal', 'msgMenu', 'overflowMenu', 'attachSheet',
-  'stickerPanel', 'emojiPanel', 'videoPanel', 'recordBar',
+  'stickerPanel', 'emojiPanel',
   'imagePreviewBar', 'selectBar', 'editBar', 'replyBar', 'helpPanel'];
 let currentScreen = 'home';
 let backGuardActive = false;
@@ -629,8 +579,6 @@ function closeTopLayer() {
   for (const id of ['attachSheet', 'stickerPanel', 'emojiPanel']) {
     if (isLayerOpen(id)) { hide(id); return true; }
   }
-  if (isLayerOpen('videoPanel')) { closeVideoRecorder(); return true; }
-  if (isLayerOpen('recordBar')) { cancelRecording(); return true; }
   if (isLayerOpen('imagePreviewBar')) { clearPendingImage(); return true; }
   if (selectMode || isLayerOpen('selectBar')) { exitSelectMode(); return true; }
   if (isLayerOpen('editBar')) { cancelEditMessage(); return true; }
@@ -929,7 +877,7 @@ function showWaitingError(msg) {
 }
 /* Admin-controlled site settings (announcement / maintenance / toggles) */
 let siteSettings = { maintenance: false, liveChatEnabled: true, uidEnabled: true,
-  callsEnabled: true, groupLimit: 20, announcement: null,
+  groupLimit: 20, announcement: null,
   features: { ...FEATURE_DEFAULTS }, content: { ...CONTENT_DEFAULTS } };
 function applySiteSettings(next) {
   if (!next || typeof next !== 'object') return;
@@ -943,6 +891,7 @@ function applySiteSettings(next) {
     if (el && value) el.textContent = value;
   };
   setText('brandText', c.siteName);
+  setText('chatBrandName', c.siteName);
   setText('heroTitle', c.siteName);
   setText('heroSub', c.heroTagline);
   setText('liveTitle', c.liveTitle);
@@ -950,11 +899,6 @@ function applySiteSettings(next) {
   setText('uidTitle', c.uidTitle);
   setText('uidLine', c.uidLine);
   const label = c.privateChatLabel || CONTENT_DEFAULTS.privateChatLabel;
-  const priv = $('privateChatLabel');
-  if (priv) {
-    priv.textContent = '\uD83D\uDD12 ' + label;
-    priv.title = label;
-  }
   setText('privacyHeading', 'Privacy \u00B7 \uD83D\uDD12 ' + label);
   setText('privacyNote', label + ', protected in transit. ' +
     'Safety reports can be reviewed by the admin.');
@@ -969,21 +913,14 @@ function applySiteSettings(next) {
   }
   const attachBtn = $('attachBtn');
   if (attachBtn) {
-    const anyAttach = ['imagesEnabled', 'videoMessagesEnabled',
+    const anyAttach = ['imagesEnabled',
       'gifsEnabled', 'stickersEnabled'].some((k) => featureOn(k));
     attachBtn.classList.toggle('hidden', !anyAttach);
   }
-  const composerEl = $('composer');
-  if (composerEl) {
-    composerEl.classList.toggle('voice-off', !featureOn('voiceMessagesEnabled'));
-  }
   if (!featureOn('viewOnceEnabled')) {
     setViewOnceToggle('image', false);
-    setViewOnceToggle('video', false);
     const imgToggle = $('imageViewOnceToggle');
     if (imgToggle) imgToggle.classList.add('hidden');
-    const vidToggle = $('videoViewOnceToggle');
-    if (vidToggle) vidToggle.classList.add('hidden');
   } else {
     const imgToggle = $('imageViewOnceToggle');
     if (imgToggle) imgToggle.classList.remove('hidden');
@@ -1009,12 +946,6 @@ function applySiteSettings(next) {
   }
   const uidInput = $('uidInput');
   if (uidInput) uidInput.disabled = !siteSettings.uidEnabled || siteSettings.maintenance;
-  const consent = $('callConsentToggle');
-  if (consent) consent.disabled = !siteSettings.callsEnabled || siteSettings.maintenance;
-  const callBtn = $('callBtn');
-  if (callBtn) callBtn.title = siteSettings.callsEnabled
-    ? 'Audio call — both of you must allow it first'
-    : 'Audio calls are turned off right now';
 }
 function fetchSiteSettings() {
   fetch('/api/site-settings').then((r) => r.json())
@@ -1066,9 +997,6 @@ function startLiveChatInner() {
   });
 }
 function nextLiveChat() {
-  teardownCall(false);
-  cancelRecording();
-  closeVideoRecorder();
   clearPendingImage();
   resetInteractions();
   currentConv = null;
@@ -2083,8 +2011,6 @@ function resetInteractions() {
   pinnedMsg = null;
   starredIds = new Set();
   seenBy = new Map();
-  for (const r of recorders.values()) clearTimeout(r.timer);
-  recorders = new Map();
   exitSelectMode();
   cancelEditMessage();
   renderPinnedBanner();
@@ -2104,15 +2030,10 @@ function renderTyping() {
   const row = $('typingRow');
   if (!row) return;
   const typingNames = [...typers.values()].map((t) => t.nickname);
-  const recordingList = [...recorders.values()];
-  row.hidden = typingNames.length === 0 && recordingList.length === 0;
+  row.hidden = typingNames.length === 0;
   if (typeof updateChatHeader === 'function' && currentConv) updateChatHeader();
   if (row.hidden) return;
   const parts = [];
-  for (const r of recordingList) {
-    parts.push(r.nickname + ' is recording a ' +
-      (r.kind === 'video' ? 'video' : 'voice') + ' message…');
-  }
   if (typingNames.length === 1) parts.push(typingNames[0] + ' is typing…');
   else if (typingNames.length === 2) parts.push(typingNames[0] + ' and ' + typingNames[1] + ' are typing…');
   else if (typingNames.length > 2) parts.push(typingNames[0] + ' and ' + (typingNames.length - 1) + ' others are typing…');
@@ -2120,15 +2041,8 @@ function renderTyping() {
   const labelEl = $('typingLabel');
   if (labelEl) labelEl.textContent = label;
   row.setAttribute('aria-label', label);
-  const firstName = recordingList.length ? recordingList[0].nickname : typingNames[0];
+  const firstName = typingNames[0];
   $('typingAvatar').textContent = initialOf(firstName);
-  const icon = $('recordingIcon');
-  if (icon) {
-    icon.classList.toggle('hidden', recordingList.length === 0);
-    if (recordingList.length) {
-      icon.textContent = recordingList[0].kind === 'video' ? '🎥' : '🎙️';
-    }
-  }
 }
 function renderHistoryMessage(m) {
   const side = m.mine ? 'me' : 'peer';
@@ -2168,55 +2082,17 @@ function fmtLastSeen(ts) {
 }
 function updateChatHeader() {
   if (!currentConv) return;
-  const nameEl = $('peerName');
-  const statusEl = $('peerStatus');
-  const avatarEl = $('peerAvatar');
-  const dotEl = $('peerOnlineDot');
-  const displayName = currentConv.chatName || getPrefs().localName || '';
-  // v31: WhatsApp-style header activity replaces status line.
-  const typingNamesH = [...typers.values()].map((t) => t.nickname);
-  const recordingH = [...recorders.values()];
-  const activity = recordingH.length
-    ? (isGroupChat() ? recordingH[0].nickname + ' is recording…' : 'recording audio…')
-    : typingNamesH.length
-      ? (isGroupChat()
-        ? typingNamesH[0] + (typingNamesH.length > 1
-          ? ' and ' + (typingNamesH.length - 1) + ' others are typing…'
-          : ' is typing…')
-        : 'typing…')
-      : null;
-  if (currentConv.mode === 'live') {
-    nameEl.textContent = displayName || currentConv.peerName;
-    statusEl.textContent = currentConv.peerOnline === false
-      ? fmtLastSeen(currentConv.peerLastSeenAt) : 'Active now';
-    avatarEl.textContent = initialOf(currentConv.peerName);
-    dotEl.classList.toggle('hidden', currentConv.peerOnline === false);
-  } else if (currentConv.memberCount > 2) {
-    nameEl.textContent = displayName || 'Group chat';
-    statusEl.textContent = currentConv.memberCount + ' members · ' +
-      currentConv.onlineCount + ' online';
-    avatarEl.textContent = String(currentConv.memberCount);
-    avatarEl.title = currentConv.members
-      .map((m) => m.nickname + (m.me ? ' (you)' : '')).join(', ');
-    dotEl.classList.toggle('hidden', currentConv.onlineCount < 2);
-  } else if (currentConv.memberCount === 2) {
-    nameEl.textContent = displayName || currentConv.peerName;
-    statusEl.textContent = currentConv.peerOnline
-      ? 'Active now' : fmtLastSeen(currentConv.peerLastSeenAt);
-    avatarEl.textContent = initialOf(currentConv.peerName);
-    dotEl.classList.toggle('hidden', !currentConv.peerOnline);
-  } else {
-    nameEl.textContent = displayName || 'Group chat';
-    statusEl.textContent = '1 member · share the UID';
-    avatarEl.textContent = '1';
-    dotEl.classList.add('hidden');
-  }
-  if (activity) {
-    statusEl.textContent = activity;
-    statusEl.classList.add('typing-status');
-  } else statusEl.classList.remove('typing-status');
-  $('typingAvatar').textContent = avatarEl.textContent;
-  updateConsentUI();
+  // v33 clean header: only small Soulmate logo + name. The sole
+  // status text is "Active", shown only when both sides are
+  // connected (live partner present/online, or >=2 room members
+  // online including me). Typing/recording stays in chat area.
+  const active = currentConv.mode === 'live'
+    ? Boolean(currentConv.peerJoined) && currentConv.peerOnline !== false && !currentConv.blocked
+    : Number(currentConv.onlineCount || 0) >= 2;
+  const ind = $('activeIndicator');
+  if (ind) ind.classList.toggle('hidden', !active);
+  const ta = $('typingAvatar');
+  if (ta) ta.textContent = initialOf(currentConv.peerName || 'S');
 }
 function applyMembers(data) {
   if (!currentConv || !data) return;
@@ -2254,10 +2130,7 @@ function enterChat(res, opts = {}) {
   };
   inChat = true;
   resetInteractions();
-  if (!opts.preserveIncomingCall) teardownCall(false);
   clearPendingImage();
-  cancelRecording();
-  closeVideoRecorder();
   $('messages').innerHTML = '';
   jumpUnreadCount = 0;
   $('typingRow').hidden = true;
@@ -2265,8 +2138,6 @@ function enterChat(res, opts = {}) {
   $('liveActionBar').classList.toggle('hidden', res.mode !== 'live');
   $('uidBar').classList.toggle('hidden', res.mode !== 'room');
   if (res.mode === 'room') $('uidBarText').textContent = res.uid;
-  myConsent = Boolean(res.consent && res.consent.you);
-  peerConsent = Boolean(res.consent && res.consent.peer);
   applyChatPrefs();
   updateChatHeader();
   updateBlockedBar();
@@ -2334,14 +2205,10 @@ function updateBlockedBar() {
   $('sendBtn').disabled = blocked;
   $('unblockBtn').classList.toggle('hidden',
     !(blocked && currentConv && currentConv.mode === 'room'));
-  updateConsentUI();
 }
 function backHome() {
   if (currentConv) saveDraft(chatKey(), $('messageInput').value);
   if (currentConv && currentConv.uid) unlockedChats.delete(currentConv.uid);
-  teardownCall(true);
-  cancelRecording();
-  closeVideoRecorder();
   clearPendingImage();
   if (socket && currentConv) {
     socket.emit(currentConv.mode === 'live' ? 'live_leave' : 'room_leave', {});
@@ -2619,171 +2486,6 @@ function addVideoMessage(url, duration, kind, opts = {}) {
   return wrapMessage(div, { ...opts, side: kind, msgKind: 'video',
     snippet: '[video message]' });
 }
-function setVideoPanelState(state) {
-  // state: 'live' (camera preview) | 'recording' | 'preview' (recorded)
-  $('videoRecordBtn').classList.toggle('hidden', state !== 'live');
-  $('videoStopBtn').classList.toggle('hidden', state !== 'recording');
-  $('videoRetakeBtn').classList.toggle('hidden', state !== 'preview');
-  $('videoSendBtn').classList.toggle('hidden', state !== 'preview');
-  const voToggle = $('videoViewOnceToggle');
-  if (voToggle) voToggle.classList.toggle('hidden',
-    state !== 'preview' || !featureOn('viewOnceEnabled'));
-  $('videoRecDot').classList.toggle('hidden', state !== 'recording');
-  const capInput = $('videoCaptionInput');
-  if (capInput) capInput.classList.toggle('hidden', state !== 'preview');
-  $('videoPanelHint').textContent = state === 'recording'
-    ? 'Recording… tap Stop when you are done.'
-    : state === 'preview'
-      ? 'Preview your video message, then send or retake.'
-      : 'Video message — up to 60 seconds, max 8 MB.';
-}
-function stopVideoStream() {
-  if (videoStream) videoStream.getTracks().forEach((t) => t.stop());
-  videoStream = null;
-  clearInterval(videoTimerInt);
-  videoTimerInt = null;
-}
-function closeVideoRecorder() {
-  if (videoRecordingActive) { videoRecordingActive = false; emitRecording('video', false); }
-  if (videoRecorder && videoRecorder.state !== 'inactive') {
-    videoRecorder.onstop = null;
-    try { videoRecorder.stop(); } catch { /* already stopped */ }
-  }
-  videoRecorder = null;
-  videoChunks = [];
-  stopVideoStream();
-  if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
-  pendingVideo = null;
-  const panel = $('videoPanel');
-  if (panel) panel.classList.add('hidden');
-  const preview = $('videoPreview');
-  if (preview) { preview.pause(); preview.removeAttribute('src'); preview.srcObject = null; }
-  const cap = $('videoCaptionInput');
-  if (cap) cap.value = '';
-  setViewOnceToggle('video', false);
-}
-async function openVideoRecorder() {
-  if (!inChat || videoStream || pendingVideo) return;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
-      !window.MediaRecorder) { toast(STR.cameraDenied); return; }
-  try {
-    videoStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: true,
-    });
-  } catch (err) {
-    // Some devices/browsers refuse audio+video together: try video only.
-    try {
-      videoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
-    } catch {
-      toast(err && err.name === 'NotFoundError' ? STR.cameraNotFound : STR.cameraDenied, 5000);
-      return;
-    }
-  }
-  const preview = $('videoPreview');
-  preview.removeAttribute('src');
-  preview.srcObject = videoStream;
-  preview.muted = true;
-  preview.controls = false;
-  preview.classList.add('mirrored');
-  preview.play().catch(() => {});
-  $('videoTimer').textContent = '0:00 / 1:00';
-  $('videoPanel').classList.remove('hidden');
-  setVideoPanelState('live');
-}
-function startVideoRecording() {
-  if (!videoStream || videoRecorder) return;
-  const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus',
-    'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
-  try {
-    videoRecorder = new MediaRecorder(videoStream, {
-      ...(mime ? { mimeType: mime } : {}),
-      videoBitsPerSecond: 800000, audioBitsPerSecond: 64000,
-    });
-  } catch { toast(STR.cameraDenied); return; }
-  videoChunks = [];
-  let bytes = 0;
-  videoRecorder.ondataavailable = (e) => {
-    if (!e.data.size) return;
-    videoChunks.push(e.data);
-    bytes += e.data.size;
-    if (bytes > MAX_VIDEO_BYTES) stopVideoRecording();
-  };
-  videoRecorder.start(250);
-  videoRecordingActive = true;
-  emitRecording('video', true);
-  videoStartedAt = Date.now();
-  setVideoPanelState('recording');
-  clearInterval(videoTimerInt);
-  videoTimerInt = setInterval(() => {
-    const sec = (Date.now() - videoStartedAt) / 1000;
-    $('videoTimer').textContent = fmtDur(sec) + ' / 1:00';
-    if (sec >= MAX_VIDEO_SECONDS) stopVideoRecording();
-  }, 200);
-}
-function stopVideoRecording() {
-  if (videoRecordingActive) { videoRecordingActive = false; emitRecording('video', false); }
-  if (!videoRecorder || videoRecorder.state === 'inactive') return;
-  const rec = videoRecorder;
-  const duration = Math.max(1, Math.min(MAX_VIDEO_SECONDS,
-    Math.round((Date.now() - videoStartedAt) / 1000)));
-  videoRecorder = null;
-  rec.onstop = () => {
-    stopVideoStream();
-    const blob = new Blob(videoChunks, { type: rec.mimeType || 'video/webm' });
-    videoChunks = [];
-    if (!blob.size) { closeVideoRecorder(); toast(STR.mediaFailed); return; }
-    if (blob.size > MAX_VIDEO_BYTES) {
-      closeVideoRecorder(); toast(STR.videoTooLarge, 5000); return;
-    }
-    pendingVideo = { blob, url: URL.createObjectURL(blob), duration };
-    const preview = $('videoPreview');
-    preview.srcObject = null;
-    preview.src = pendingVideo.url;
-    preview.muted = false;
-    preview.controls = true;
-    preview.classList.remove('mirrored');
-    $('videoTimer').textContent = fmtDur(duration);
-    setVideoPanelState('preview');
-  };
-  try { rec.stop(); } catch { stopVideoStream(); }
-}
-async function retakeVideo() {
-  if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
-  pendingVideo = null;
-  await openVideoRecorder();
-}
-async function sendPendingVideo() {
-  if (!pendingVideo || !socket || !currentConv) return;
-  const { blob, url, duration } = pendingVideo;
-  const caption = $('videoCaptionInput').value.trim().slice(0, 200);
-  const viewOnce = videoViewOnce;
-  setViewOnceToggle('video', false);
-  pendingVideo = null;
-  $('videoPanel').classList.add('hidden');
-  $('videoCaptionInput').value = '';
-  const preview = $('videoPreview');
-  preview.pause(); preview.removeAttribute('src');
-  const data = await blob.arrayBuffer();
-  socket.emit('video',
-    { channelId: currentConv.channelId, data, duration, ...(caption ? { caption } : {}),
-      ...(viewOnce ? { viewOnce: true } : {}), ...disappearingPayload(),
-      ...replyPayload() },
-    (res) => {
-      if (res && res.ok) {
-        if (viewOnce) URL.revokeObjectURL(url);
-        addVideoMessage(url, duration, 'me', { id: res.id, replyTo: res.replyTo, ts: res.ts,
-          meta: res.meta || (caption ? { caption } : null) });
-        clearReplyTarget();
-      } else {
-        URL.revokeObjectURL(url);
-        if (!featureOffToast(res)) toast(res && res.error === 'too_large' ? STR.videoTooLarge
-          : res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed, 5000);
-      }
-    });
-}
 function addVoiceMessage(url, duration, kind, opts = {}) {
   const div = document.createElement('div');
   div.className = 'msg voice-msg ' + kind;
@@ -2819,459 +2521,6 @@ function addVoiceMessage(url, duration, kind, opts = {}) {
   div.appendChild(row);
   return wrapMessage(div, { ...opts, side: kind, msgKind: 'voice', snippet: '[voice message]' });
 }
-async function startRecording() {
-  if (!inChat || recorder) return;
-  if (!navigator.mediaDevices || !window.MediaRecorder) { toast(STR.micDenied); return; }
-  try {
-    recordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch { toast(STR.micDenied); return; }
-  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
-    .find((m) => MediaRecorder.isTypeSupported(m));
-  recorder = new MediaRecorder(recordStream, mime ? { mimeType: mime } : undefined);
-  recordChunks = [];
-  recorder.ondataavailable = (e) => { if (e.data.size) recordChunks.push(e.data); };
-  recorder.start(250);
-  voiceRecordingActive = true;
-  emitRecording('voice', true);
-  recordStartedAt = Date.now();
-  $('recordTimer').textContent = '0:00';
-  setRecordBarState('recording');
-  $('recordBar').classList.remove('hidden');
-  clearInterval(recordTimerInt);
-  recordTimerInt = setInterval(() => {
-    const sec = (Date.now() - recordStartedAt) / 1000;
-    $('recordTimer').textContent = fmtDur(sec);
-    if (sec >= 120) finishRecording();
-  }, 250);
-}
-function setRecordBarState(state) {
-  // 'recording': dot + timer + Cancel + Stop
-  // 'preview': play/pause + duration + Delete + Send voice
-  const recording = state === 'recording';
-  $('recordDot').classList.toggle('hidden', !recording);
-  $('recordPlayBtn').classList.toggle('hidden', recording);
-  $('recordCancelBtn').classList.toggle('hidden', !recording);
-  $('recordStopBtn').classList.toggle('hidden', !recording);
-  $('recordDeleteBtn').classList.toggle('hidden', recording);
-  $('recordSendBtn').classList.toggle('hidden', recording);
-  $('recordBarLabel').textContent = recording ? 'Recording' : 'Voice message';
-  if (recording) $('recordPlayBtn').textContent = '▶';
-}
-function stopRecorderTracks() {
-  if (recordStream) recordStream.getTracks().forEach((t) => t.stop());
-  recordStream = null;
-  clearInterval(recordTimerInt);
-  recordTimerInt = null;
-}
-function hideRecordBar() {
-  const bar = $('recordBar');
-  if (bar) bar.classList.add('hidden');
-}
-function deletePendingVoice() {
-  if (pendingVoice) {
-    if (pendingVoice.audio) pendingVoice.audio.pause();
-    URL.revokeObjectURL(pendingVoice.url);
-  }
-  pendingVoice = null;
-  hideRecordBar();
-}
-function cancelRecording() {
-  if (voiceRecordingActive) { voiceRecordingActive = false; emitRecording('voice', false); }
-  if (recorder && recorder.state !== 'inactive') {
-    recorder.onstop = null;
-    try { recorder.stop(); } catch { /* already stopped */ }
-  }
-  recorder = null;
-  recordChunks = [];
-  stopRecorderTracks();
-  deletePendingVoice();
-}
-/* Stop -> preview (play/pause, duration, Delete, Send). Nothing is
-   sent until the user taps Send voice in the preview. */
-function finishRecording() {
-  if (!recorder) return;
-  if (voiceRecordingActive) { voiceRecordingActive = false; emitRecording('voice', false); }
-  const rec = recorder;
-  const duration = Math.min(120, Math.max(1,
-    Math.round((Date.now() - recordStartedAt) / 1000)));
-  recorder = null;
-  rec.onstop = () => {
-    stopRecorderTracks();
-    const blob = new Blob(recordChunks, { type: rec.mimeType || 'audio/webm' });
-    recordChunks = [];
-    if (blob.size === 0) { hideRecordBar(); return; }
-    if (blob.size > 5 * 1024 * 1024) { hideRecordBar(); toast(STR.mediaTooLarge); return; }
-    deletePendingVoice();
-    pendingVoice = { blob, url: URL.createObjectURL(blob), duration, audio: null };
-    $('recordTimer').textContent = fmtDur(duration);
-    setRecordBarState('preview');
-    $('recordBar').classList.remove('hidden');
-  };
-  try { rec.stop(); } catch { stopRecorderTracks(); hideRecordBar(); }
-}
-function toggleVoicePreview() {
-  if (!pendingVoice) return;
-  if (!pendingVoice.audio) {
-    pendingVoice.audio = new Audio(pendingVoice.url);
-    pendingVoice.audio.addEventListener('timeupdate', () => {
-      const a = pendingVoice && pendingVoice.audio;
-      if (!a) return;
-      $('recordTimer').textContent =
-        fmtDur(a.currentTime) + ' / ' + fmtDur(pendingVoice.duration);
-    });
-    pendingVoice.audio.addEventListener('ended', () => {
-      $('recordPlayBtn').textContent = '▶';
-      if (pendingVoice) $('recordTimer').textContent = fmtDur(pendingVoice.duration);
-    });
-  }
-  const audio = pendingVoice.audio;
-  if (audio.paused) {
-    audio.play().catch(() => {});
-    $('recordPlayBtn').textContent = '❚❚';
-  } else {
-    audio.pause();
-    $('recordPlayBtn').textContent = '▶';
-  }
-}
-async function sendPendingVoice() {
-  if (!pendingVoice || !socket || !currentConv) return;
-  const { blob, url, duration } = pendingVoice;
-  if (pendingVoice.audio) pendingVoice.audio.pause();
-  pendingVoice = null;
-  hideRecordBar();
-  const data = await blob.arrayBuffer();
-  socket.emit('voice',
-    { channelId: currentConv.channelId, data, duration,
-      ...disappearingPayload(), ...replyPayload() },
-    (res) => {
-      if (res && res.ok) {
-        addVoiceMessage(url, duration, 'me',
-          { id: res.id, replyTo: res.replyTo, ts: res.ts, meta: res.meta });
-        clearReplyTarget();
-      } else {
-        URL.revokeObjectURL(url);
-        if (!featureOffToast(res)) toast(res && res.error === 'rate_limited' ? STR.slowDown : STR.mediaFailed);
-      }
-    });
-}
-
-/* ---------------- audio call (mutual consent per conversation) ---------------- */
-/* Multiple STUN + a TURN relay fallback: a single STUN server cannot
-   connect calls across mobile-carrier NAT (CGNAT, common in BD), which
-   made calls ring forever / never connect. Open Relay is a free public
-   TURN service; at production scale Soulmate should run its own TURN. */
-const RTC_CONFIG = {
-  iceServers: [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302',
-             'stun:stun2.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443',
-             'turn:openrelay.metered.ca:443?transport=tcp'],
-      username: 'openrelayproject', credential: 'openrelayproject' },
-  ],
-  iceCandidatePoolSize: 4,
-};
-function updateConsentUI() {
-  const toggle = $('callConsentToggle');
-  if (toggle) toggle.checked = myConsent;
-  const group = isGroupChat();
-  const both = myConsent && peerConsent && !group;
-  const btn = $('callBtn');
-  btn.disabled = false; // a disabled button swallows taps silently;
-  // keep it tappable so startCall() can explain what is missing.
-  btn.classList.toggle('not-ready',
-    !both || callState !== 'idle' || !inChat ||
-    Boolean(currentConv && currentConv.blocked));
-  btn.setAttribute('aria-disabled', String(btn.classList.contains('not-ready')));
-  const status = $('callConsentStatus');
-  status.textContent = group ? '2-person only'
-    : both ? 'Call ready'
-    : myConsent ? 'Waiting…'
-    : peerConsent ? 'Partner on'
-    : 'Call off';
-  const pill = $('consentPill');
-  if (pill) {
-    pill.dataset.state = both ? 'both' : myConsent ? 'you' : peerConsent ? 'peer' : 'off';
-    pill.title = group ? STR.groupCall
-      : both ? STR.consentBoth
-      : myConsent ? STR.consentYou
-      : peerConsent ? STR.consentPeer
-      : STR.consentNone;
-  }
-}
-function showCallBar(text, actions) {
-  $('callBarText').textContent = text;
-  $('callAcceptBtn').classList.toggle('hidden', !actions.includes('accept'));
-  $('callDeclineBtn').classList.toggle('hidden', !actions.includes('decline'));
-  $('callMuteBtn').classList.toggle('hidden', !actions.includes('mute'));
-  $('callEndBtn').classList.toggle('hidden', !actions.includes('end'));
-  $('callBar').classList.remove('hidden');
-}
-function hideCallBar() { const b = $('callBar'); if (b) b.classList.add('hidden'); }
-function clearCallTimeout() {
-  if (callTimeoutInt) { clearTimeout(callTimeoutInt); callTimeoutInt = null; }
-}
-function armCallTimeout(ms, message) {
-  clearCallTimeout();
-  callTimeoutInt = setTimeout(() => {
-    if (callState !== 'idle' && !callConnected) endCallLocal(message, true);
-  }, ms);
-}
-function stopRinging() {
-  if (ringInt) { clearInterval(ringInt); ringInt = null; }
-  if (ringToneInt) { clearInterval(ringToneInt); ringToneInt = null; }
-  if (navigator.vibrate) { try { navigator.vibrate(0); } catch { /* noop */ } }
-}
-function startRinging() {
-  stopRinging();
-  const buzz = () => { if (navigator.vibrate) { try { navigator.vibrate([350, 180, 350]); } catch { /* noop */ } } };
-  buzz();
-  ringInt = setInterval(buzz, 2400);
-  // Synthesized ringtone for this chat, looped until accept/decline.
-  const key = (pendingIncoming && pendingIncoming.uid) || chatKey();
-  const pattern = RING_PATTERNS[getPrefs(key).ringtone] || RING_PATTERNS.classic;
-  if (pattern.length) {
-    playPattern(pattern, 0.14);
-    ringToneInt = setInterval(() => playPattern(pattern, 0.14), 2600);
-  }
-}
-/* Incoming call: compact top banner shown from ANY screen. The pending
-   call is stored independent of currentConv — previously call_incoming
-   was dropped unless the callee was already inside that exact chat,
-   so Accept/Reject never appeared and the call never connected. */
-function showIncomingBanner(from) {
-  const name = from || 'Partner';
-  $('incomingCallName').textContent = name;
-  $('incomingCallAvatar').textContent = ([...name][0] || 'S').toUpperCase();
-  $('incomingCallBanner').classList.remove('hidden');
-}
-function hideIncomingBanner() {
-  const b = $('incomingCallBanner');
-  if (b) b.classList.add('hidden');
-}
-function showIncomingCall(data) {
-  if (!data || !data.channelId || !data.sdp) return;
-  if (callState !== 'idle') {
-    // Busy (or already ringing): decline THIS channel, wherever we are.
-    if (socket) socket.emit('call_decline', { channelId: data.channelId });
-    return;
-  }
-  pendingIncoming = {
-    channelId: data.channelId,
-    from: data.from || 'Partner',
-    sdp: data.sdp,
-    mode: data.mode || (data.channelId.startsWith('room:') ? 'room' : 'live'),
-    uid: data.uid || (data.channelId.startsWith('room:')
-      ? data.channelId.slice(5) : null),
-  };
-  incomingOffer = data.sdp;
-  activeCallChannelId = data.channelId;
-  callState = 'incoming';
-  showIncomingBanner(pendingIncoming.from);
-  startRinging();
-  armCallTimeout(45000, STR.callNoAnswer);
-  updateConsentUI();
-}
-function dismissIncomingCall(message) {
-  // Caller hung up / call taken elsewhere while ringing: banner goes away.
-  if (!pendingIncoming && callState !== 'incoming') return false;
-  pendingIncoming = null;
-  incomingOffer = null;
-  activeCallChannelId = null;
-  hideIncomingBanner();
-  teardownCall(false);
-  if (message) toast(message, 2600);
-  return true;
-}
-function emitAck(event, payload) {
-  return new Promise((resolve) => {
-    if (!socket) return resolve({ ok: false, error: 'no_socket' });
-    const timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), 15000);
-    socket.emit(event, payload, (res) => {
-      clearTimeout(timer);
-      resolve(res || { ok: false });
-    });
-  });
-}
-function micErrorMessage(err) {
-  if (!window.isSecureContext) return STR.micInsecure;
-  const name = err && err.name;
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') return STR.micNotFound;
-  return STR.micDenied;
-}
-function flushPendingIce() {
-  const queued = pendingIce;
-  pendingIce = [];
-  for (const c of queued) pc.addIceCandidate(c).catch(() => {});
-}
-async function openPeerConnection() {
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  pc = new RTCPeerConnection(RTC_CONFIG);
-  for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
-  if (!remoteAudio) {
-    remoteAudio = new Audio();
-    remoteAudio.autoplay = true;
-  }
-  pc.ontrack = (e) => { remoteAudio.srcObject = e.streams[0]; remoteAudio.play().catch(() => {}); };
-  pc.onicecandidate = (e) => {
-    const channelId = activeCallChannelId ||
-      (currentConv && currentConv.channelId);
-    if (e.candidate && socket && channelId) {
-      socket.emit('call_ice',
-        { channelId, candidate: e.candidate.toJSON() });
-    }
-  };
-  const onConnState = () => {
-    if (!pc) return;
-    const st = pc.connectionState || pc.iceConnectionState;
-    if (st === 'connected' || st === 'completed') {
-      if (!callConnected && callState !== 'idle') { callConnected = true; setCallActive(); }
-    } else if (st === 'failed') {
-      if (callState !== 'idle') endCallLocal(STR.callFailed, true);
-    } else if (st === 'disconnected') {
-      if (callState === 'active') showCallBar('Connection unstable…', ['mute', 'end']);
-    } else if (st === 'closed') {
-      if (callState === 'active' || callState === 'outgoing') endCallLocal(STR.callEnded, true);
-    }
-  };
-  pc.onconnectionstatechange = onConnState;
-  pc.oniceconnectionstatechange = onConnState;
-  return pc;
-}
-function teardownCall(notifyServer) {
-  const notifyChannelId = activeCallChannelId ||
-    (pendingIncoming && pendingIncoming.channelId) ||
-    (currentConv && currentConv.channelId);
-  if (notifyServer && socket && notifyChannelId && callState !== 'idle') {
-    socket.emit('call_end', { channelId: notifyChannelId });
-  }
-  if (pc) { try { pc.close(); } catch { /* noop */ } pc = null; }
-  if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
-  if (remoteAudio) remoteAudio.srcObject = null;
-  pendingIce = [];
-  incomingOffer = null;
-  pendingIncoming = null;
-  activeCallChannelId = null;
-  hideIncomingBanner();
-  callConnected = false;
-  clearCallTimeout();
-  stopRinging();
-  const bar = $('callBar');
-  if (bar) bar.classList.remove('incoming');
-  callState = 'idle';
-  callMuted = false;
-  clearInterval(callTimerInt);
-  callTimerInt = null;
-  hideCallBar();
-  if ($('callBtn')) updateConsentUI();
-}
-function endCallLocal(message, notifyServer = false) {
-  const wasInCall = callState !== 'idle';
-  teardownCall(notifyServer);
-  if (wasInCall && message) toast(message, 2600);
-}
-function setCallActive() {
-  clearCallTimeout();
-  stopRinging();
-  const bar = $('callBar');
-  if (bar) bar.classList.remove('incoming');
-  if (callState === 'active' && callTimerInt) return;
-  callState = 'active';
-  callStartedAt = Date.now();
-  const tick = () => showCallBar(
-    STR.callActive(fmtDur((Date.now() - callStartedAt) / 1000)), ['mute', 'end']);
-  tick();
-  clearInterval(callTimerInt);
-  callTimerInt = setInterval(tick, 1000);
-  $('callMuteBtn').textContent = callMuted ? 'Unmute' : 'Mute';
-  updateConsentUI();
-}
-async function startCall() {
-  if (!inChat || !currentConv || callState !== 'idle') return;
-  if (isGroupChat()) { toast(STR.groupCall); return; }
-  if (currentConv.blocked) { toast(STR.blockedBar); return; }
-  if (!myConsent && !peerConsent) { toast(STR.consentNone); return; }
-  if (!myConsent) { toast(STR.consentPeer); return; }
-  if (!peerConsent) { toast(STR.consentYou); return; }
-  if (!window.isSecureContext) { toast(STR.micInsecure); return; }
-  if (!navigator.mediaDevices || !window.RTCPeerConnection) { toast(STR.micDenied); return; }
-  callState = 'outgoing';
-  activeCallChannelId = currentConv.channelId;
-  showCallBar(STR.callOutgoing, ['end']);
-  updateConsentUI();
-  try {
-    await openPeerConnection();
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    socket.emit('call_offer',
-      { channelId: currentConv.channelId, sdp: pc.localDescription }, (res) => {
-        if (!res || !res.ok) {
-          endCallLocal(res && res.error === 'busy' ? STR.callBusy
-            : res && res.error === 'peer_offline' || res && res.error === 'no_partner'
-              ? STR.callOffline
-            : res && res.error === 'group_call' ? STR.groupCall
-            : res && res.error === 'consent_required' ? STR.consentNone
-            : STR.callFailed);
-        } else {
-          showCallBar(STR.callRinging, ['end']);
-          armCallTimeout(40000, STR.callNoAnswer);
-        }
-      });
-  } catch (err) {
-    endCallLocal(micErrorMessage(err));
-  }
-}
-async function acceptCall() {
-  if (callState !== 'incoming' || !pendingIncoming) return;
-  const pending = pendingIncoming;
-  hideIncomingBanner();
-  stopRinging();
-  try {
-    // Accept from ANY screen: first join/open that exact channel
-    // (UID room re-entry, or re-attach to the live pair), then answer.
-    if (!currentConv || currentConv.channelId !== pending.channelId) {
-      showCallBar(STR.callConnecting, ['end']);
-      const res = await emitAck('call_rejoin', { channelId: pending.channelId });
-      if (callState !== 'incoming' || pendingIncoming !== pending) return;
-      if (!res || !res.ok) {
-        if (socket) socket.emit('call_decline', { channelId: pending.channelId });
-        endCallLocal(STR.callEnded);
-        return;
-      }
-      if (!res.alreadyInChat) {
-        enterChat(res, { preserveIncomingCall: true });
-        pendingIncoming = pending;      // enterChat may reset call UI state
-        incomingOffer = pending.sdp;
-        activeCallChannelId = pending.channelId;
-        callState = 'incoming';
-      }
-    }
-    await openPeerConnection();
-    if (callState !== 'incoming' || pendingIncoming !== pending) return;
-    await pc.setRemoteDescription(pending.sdp);
-    flushPendingIce();
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    pendingIncoming = null;
-    incomingOffer = null;
-    callState = 'connecting';
-    showCallBar(STR.callConnecting, ['end']);
-    socket.emit('call_answer',
-      { channelId: pending.channelId, sdp: pc.localDescription }, (res) => {
-        if (res && res.ok) armCallTimeout(30000, STR.callFailed);
-        else endCallLocal(STR.callFailed);
-      });
-  } catch (err) {
-    if (socket) socket.emit('call_decline', { channelId: pending.channelId });
-    endCallLocal(micErrorMessage(err));
-  }
-}
-function declineCall() {
-  const channelId = (pendingIncoming && pendingIncoming.channelId) ||
-    activeCallChannelId || (currentConv && currentConv.channelId);
-  if (socket && channelId) socket.emit('call_decline', { channelId });
-  endCallLocal(null);
-}
-
 /* ---------------- restricted + Help Center ---------------- */
 function addHelpMessage(msg) {
   const box = $('helpMessages');
@@ -3290,9 +2539,6 @@ function showRestricted(helpMessages) {
   inChat = false;
   currentConv = null;
   const lab = $('liveActionBar'); if (lab) lab.classList.add('hidden');
-  teardownCall(false);
-  cancelRecording();
-  closeVideoRecorder();
   if (Array.isArray(helpMessages)) renderHelpMessages(helpMessages);
   if (helpMessages && helpMessages.length) $('helpPanel').classList.remove('hidden');
   showScreen('restricted');
@@ -3349,11 +2595,10 @@ function ensureSocket() {
   });
   socket.on('partner_left', ({ channelId } = {}) => {
     if (!currentConv || currentConv.channelId !== channelId) return;
-    teardownCall(false);
-    addMessage(STR.partnerLeft + ' Tap Next to meet someone new, or go back.', 'system');
-    $('peerStatus').textContent = 'Disconnected';
-    $('peerOnlineDot').classList.add('hidden');
+      addMessage(STR.partnerLeft + ' Tap Next to meet someone new, or go back.', 'system');
+    currentConv.peerOnline = false;
     currentConv.blocked = true; // composer off until Next / back
+    updateChatHeader();
     updateBlockedBar();
     $('blockedBar').classList.add('hidden');
   });
@@ -3460,23 +2705,6 @@ function ensureSocket() {
     addVoiceMessage(url, msg.duration || 0, 'peer', { id: msg.id, replyTo: msg.replyTo, ts: msg.ts, senderName: msg.fromNickname, senderSlot: msg.fromSlot, meta: msg.meta });
     playMessageTone(chatKey());
   });
-  socket.on('recording', (event) => {
-    if (!inThisChat(event)) return;
-    const key = event.slot || event.nickname || 'peer';
-    if (event.isRecording) {
-      clearTimeout((recorders.get(key) || {}).timer);
-      recorders.set(key, {
-        nickname: event.nickname || currentConv.peerName,
-        kind: event.kind === 'video' ? 'video' : 'voice',
-        timer: setTimeout(() => { recorders.delete(key); renderTyping(); }, 15000),
-      });
-    } else {
-      const r = recorders.get(key);
-      if (r) clearTimeout(r.timer);
-      recorders.delete(key);
-    }
-    renderTyping();
-  });
   socket.on('delivered', (event) => {
     if (inThisChat(event)) recordDelivered(event.messageId, event.slot, event.nickname);
   });
@@ -3547,61 +2775,6 @@ function ensureSocket() {
     renderTyping();
   });
 
-  socket.on('call_consent_state', (state) => {
-    if (!inThisChat(state)) return;
-    myConsent = Boolean(state.you);
-    peerConsent = Boolean(state.peer);
-    updateConsentUI();
-  });
-  socket.on('call_incoming', (data) => {
-    // Ring on ANY screen — home, waiting, another chat, UID room.
-    showIncomingCall(data);
-  });
-  socket.on('call_answered', async ({ sdp } = {}) => {
-    if (callState !== 'outgoing' || !pc) return;
-    try {
-      await pc.setRemoteDescription(sdp);
-      flushPendingIce();
-      callState = 'connecting';
-      showCallBar(STR.callConnecting, ['end']);
-      armCallTimeout(30000, STR.callFailed);
-      updateConsentUI();
-    } catch { endCallLocal(STR.callFailed, true); }
-  });
-  socket.on('call_ice', async ({ channelId, candidate } = {}) => {
-    if (!candidate) return;
-    const expected = activeCallChannelId ||
-      (pendingIncoming && pendingIncoming.channelId) ||
-      (currentConv && currentConv.channelId);
-    if (channelId && expected && channelId !== expected) return;
-    if (pc && pc.remoteDescription) {
-      try { await pc.addIceCandidate(candidate); } catch { /* stale */ }
-    } else pendingIce.push(candidate);
-  });
-  socket.on('call_declined', ({ channelId } = {}) => {
-    if (callState === 'outgoing' &&
-        (!channelId || channelId === activeCallChannelId)) {
-      endCallLocal(STR.callDeclined);
-    }
-  });
-  socket.on('call_ended', ({ channelId, reason } = {}) => {
-    // Caller cancelled while ringing -> dismiss the banner wherever we are.
-    if (pendingIncoming &&
-        (!channelId || channelId === pendingIncoming.channelId)) {
-      dismissIncomingCall(
-        reason === 'answered_elsewhere' || reason === 'declined_elsewhere'
-          ? null : STR.callEnded);
-      return;
-    }
-    if (callState !== 'idle' &&
-        (!channelId || channelId === activeCallChannelId ||
-         (currentConv && channelId === currentConv.channelId))) {
-      endCallLocal(reason === 'consent_revoked' ? STR.callRevoked : STR.callEnded);
-    }
-  });
-  socket.on('disconnect', () => {
-    if (callState !== 'idle') endCallLocal(STR.callEnded);
-  });
   socket.on('connect', () => { hello(); });
   socket.on('disconnect', () => { helloDone = false; });
   return socket;
@@ -3671,7 +2844,6 @@ function refreshSettingsUI() {
   markChips('bubbleChips', 'bubble', prefs.bubble);
   markChips('fontSizeChips', 'fontsize', prefs.fontSize);
   markChips('toneChips', 'tone', prefs.tone);
-  markChips('ringtoneChips', 'ringtone', prefs.ringtone);
   setToggleBtn('notifToggleBtn', prefs.notif);
   setToggleBtn('mediaHideToggleBtn', prefs.hideMedia);
   setToggleBtn('muteToggleBtn', prefs.muted);
@@ -4054,16 +3226,6 @@ function init() {
     panel.appendChild(grid);
     panel.classList.remove('hidden');
   }
-  $('attachVideoBtn').addEventListener('click', () => {
-    closePanels(); openVideoRecorder();
-  });
-  $('videoRecordBtn').addEventListener('click', startVideoRecording);
-  $('videoStopBtn').addEventListener('click', stopVideoRecording);
-  $('videoRetakeBtn').addEventListener('click', retakeVideo);
-  $('videoCancelBtn').addEventListener('click', closeVideoRecorder);
-  $('videoSendBtn').addEventListener('click', () => { sendPendingVideo(); refocusComposer(); });
-  $('videoViewOnceToggle').addEventListener('click', () =>
-    setViewOnceToggle('video', !videoViewOnce));
   $('attachGifBtn').addEventListener('click', () => openStickerPanel('gif'));
   $('attachStickerBtn').addEventListener('click', () => openStickerPanel('sticker'));
   /* Emoji picker inserts into the composer. */
@@ -4103,46 +3265,6 @@ function init() {
   $('imageSendBtn').addEventListener('click', () => { sendPendingImage(); refocusComposer(); });
   $('imageViewOnceToggle').addEventListener('click', () =>
     setViewOnceToggle('image', !imageViewOnce));
-  $('voiceBtn').addEventListener('click', startRecording);
-  $('recordCancelBtn').addEventListener('click', cancelRecording);
-  $('recordStopBtn').addEventListener('click', finishRecording);
-  $('recordSendBtn').addEventListener('click', () => { sendPendingVoice(); refocusComposer(); });
-  $('recordDeleteBtn').addEventListener('click', deletePendingVoice);
-  $('recordPlayBtn').addEventListener('click', toggleVoicePreview);
-
-  $('callConsentToggle').addEventListener('change', (e) => {
-    if (!socket || !currentConv) { e.target.checked = false; toast(STR.connError); return; }
-    if (isGroupChat()) {
-      e.target.checked = myConsent;
-      toast(STR.groupCall);
-      updateConsentUI();
-      return;
-    }
-    const allow = e.target.checked;
-    socket.emit('call_consent',
-      { channelId: currentConv.channelId, allow }, (res) => {
-        if (res && res.ok) {
-          myConsent = Boolean(res.you);
-          peerConsent = Boolean(res.peer);
-        } else {
-          toast(res && res.error === 'group_call' ? STR.groupCall : STR.callConsentFail);
-        }
-        updateConsentUI();
-      });
-    if (!allow && callState !== 'idle') endCallLocal(STR.callRevoked);
-  });
-  $('callBtn').addEventListener('click', startCall);
-  $('callAcceptBtn').addEventListener('click', acceptCall);
-  $('incomingAcceptBtn').addEventListener('click', acceptCall);
-  $('callDeclineBtn').addEventListener('click', declineCall);
-  $('incomingDeclineBtn').addEventListener('click', declineCall);
-  $('callEndBtn').addEventListener('click', () => endCallLocal(STR.callEnded, true));
-  $('callMuteBtn').addEventListener('click', () => {
-    callMuted = !callMuted;
-    if (localStream) localStream.getAudioTracks().forEach((t) => { t.enabled = !callMuted; });
-    $('callMuteBtn').textContent = callMuted ? 'Unmute' : 'Mute';
-  });
-
   $('replyCancelBtn').addEventListener('click', clearReplyTarget);
   document.addEventListener('pointerdown', (e) => {
     const menu = $('msgMenu');
@@ -4428,9 +3550,6 @@ function init() {
       playPattern(TONE_PATTERNS[d.tone], 0.1);
     } else if (d.disappearing !== undefined) {
       setPref(key, { disappearingSec: Number(d.disappearing) || 0 });
-    } else if (d.ringtone) {
-      setPref(key, { ringtone: d.ringtone });
-      playPattern(RING_PATTERNS[d.ringtone], 0.12);
     } else return;
     applyChatPrefs();
     refreshSettingsUI();

@@ -111,7 +111,6 @@ function renderOverview(stats) {
     (s.maintenance ? '<span class="badge">Maintenance — site off</span>' : '<span class="badge ok">Site on</span>') + ' ' +
     (s.liveChatEnabled ? '<span class="badge ok">Live chat on</span>' : '<span class="badge warn">Live chat off</span>') + ' ' +
     (s.uidEnabled ? '<span class="badge ok">UID groups on</span>' : '<span class="badge warn">UID groups off</span>') + ' ' +
-    (s.callsEnabled ? '<span class="badge ok">Calls on</span>' : '<span class="badge warn">Calls off</span>') +
     ' <span class="badge info">Group limit ' + esc(s.groupLimit) + '</span>' +
     Object.entries(s.features || {}).filter(([, on]) => !on)
       .map(([k]) => ' <span class="badge warn">' +
@@ -123,7 +122,6 @@ function renderOverview(stats) {
   $('ctlSiteOn').checked = !s.maintenance;
   $('ctlLive').checked = s.liveChatEnabled;
   $('ctlUid').checked = s.uidEnabled;
-  $('ctlCalls').checked = s.callsEnabled;
   if (document.activeElement !== $('announceText')) $('announceText').value = s.announcementText || '';
   $('announceOn').checked = s.announcementEnabled;
   // v25 feature toggles + content inputs (don't fight the editor).
@@ -497,7 +495,6 @@ $('controlsSave').addEventListener('click', async () => {
       maintenance,
       liveChatEnabled: $('ctlLive').checked,
       uidEnabled: $('ctlUid').checked,
-      callsEnabled: $('ctlCalls').checked,
       groupLimit: Number($('ctlLimit').value) || 20,
       features, content,
     });

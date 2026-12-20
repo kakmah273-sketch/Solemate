@@ -201,47 +201,21 @@ async function main() {
     const fakeImg = await emitAck(A.socket, 'image',
       { channelId: liveId, data: Buffer.from('not an image at all......') });
     assert.strictEqual(fakeImg.ok, false, 'fake image rejected');
-    const bVoiceP = waitEvent(B.socket, 'voice');
     const voiceSend = await emitAck(A.socket, 'voice',
       { channelId: liveId, data: WEBM, duration: 3 });
-    assert.strictEqual(voiceSend.ok, true);
-    assert.strictEqual((await bVoiceP).duration, 3);
-    ok('live: image + voice relayed, fake media rejected');
-
-    // Call consent: neither allowed -> offer never reaches peer.
-    let incoming = null;
-    B.socket.once('call_incoming', (d) => { incoming = d; });
-    const earlyOffer = await emitAck(A.socket, 'call_offer',
-      { channelId: liveId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(earlyOffer.ok, false);
-    assert.strictEqual(earlyOffer.error, 'consent_required');
-    await sleep(150);
-    assert.strictEqual(incoming, null, 'call did not reach peer without consent');
-    await emitAck(A.socket, 'call_consent', { channelId: liveId, allow: true });
-    const stillNo = await emitAck(A.socket, 'call_offer',
-      { channelId: liveId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(stillNo.error, 'consent_required', 'one-sided consent is not enough');
-    const aConsentP = waitEvent(A.socket, 'call_consent_state');
-    await emitAck(B.socket, 'call_consent', { channelId: liveId, allow: true });
-    assert.strictEqual((await aConsentP).both, true);
-    const bIncomingP = waitEvent(B.socket, 'call_incoming');
-    const offer = await emitAck(A.socket, 'call_offer',
-      { channelId: liveId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(offer.ok, true);
-    assert.strictEqual((await bIncomingP).sdp.sdp, FAKE_SDP_OFFER.sdp);
-    const aAnsweredP = waitEvent(A.socket, 'call_answered');
-    const answer = await emitAck(B.socket, 'call_answer',
-      { channelId: liveId, sdp: FAKE_SDP_ANSWER });
-    assert.strictEqual(answer.ok, true);
-    await aAnsweredP;
-    const bIceP = waitEvent(B.socket, 'call_ice');
-    await emitAck(A.socket, 'call_ice',
-      { channelId: liveId, candidate: { candidate: 'candidate:1' } });
-    await bIceP;
-    const bEndedP = waitEvent(B.socket, 'call_ended');
-    await emitAck(A.socket, 'call_end', { channelId: liveId });
-    await bEndedP;
-    ok('live: mutual-consent audio call enforced (offer/answer/ICE/end)');
+    assert.strictEqual(voiceSend.error, 'media_removed',
+      'v33: voice messages removed, server rejects');
+    const videoSendLive = await emitAck(A.socket, 'video',
+      { channelId: liveId, data: WEBM, duration: 3 });
+    assert.strictEqual(videoSendLive.error, 'media_removed',
+      'v33: video messages removed, server rejects');
+    ok('live: image relayed, fake media + voice/video rejected');
+    for (const ev of ['call_consent', 'call_offer', 'call_answer',
+      'call_ice', 'call_decline', 'call_end', 'call_rejoin']) {
+      const res = await emitAck(A.socket, ev, { channelId: liveId });
+      assert.strictEqual(res.error, 'calls_removed', 'v33: ' + ev + ' rejected');
+    }
+    ok('live: audio call removed, signaling rejected, chat unaffected');
 
     // Next: B leaves A, waits; C enters and matches B.
     const aLeftP = waitEvent(A.socket, 'partner_left');
@@ -332,123 +306,23 @@ async function main() {
     const bRoomImgP = waitEvent(B.socket, 'image');
     await emitAck(A.socket, 'image', { channelId: roomId, data: PNG });
     await bRoomImgP;
-    const aRoomVoiceP = waitEvent(A.socket, 'voice');
-    await emitAck(B.socket, 'voice',
+    const roomVoice = await emitAck(B.socket, 'voice',
       { channelId: roomId, data: WEBM, duration: 5 });
-    assert.strictEqual((await aRoomVoiceP).duration, 5);
-    ok('UID room: message/reply/reaction/Seen/image/voice both ways');
+    assert.strictEqual(roomVoice.error, 'media_removed');
+    ok('UID room: message/reply/reaction/Seen/image both ways, voice rejected');
 
-    // Call consent in room.
-    const roomEarlyOffer = await emitAck(A.socket, 'call_offer',
-      { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(roomEarlyOffer.error, 'consent_required');
-    await emitAck(A.socket, 'call_consent', { channelId: roomId, allow: true });
-    const roomOneSide = await emitAck(A.socket, 'call_offer',
-      { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(roomOneSide.error, 'consent_required',
-      'one-side consent cannot call in UID room');
-    const aRoomConsentP = waitEvent(A.socket, 'call_consent_state');
-    await emitAck(B.socket, 'call_consent', { channelId: roomId, allow: true });
-    assert.strictEqual((await aRoomConsentP).both, true,
-      'both consent state reaches peer in UID room');
-    const bRoomIncomingP = waitEvent(B.socket, 'call_incoming');
+    // v33: call signaling rejected in UID room too.
     const roomOffer = await emitAck(A.socket, 'call_offer',
       { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(roomOffer.ok, true);
-    await bRoomIncomingP;
-    const aRoomAnsweredP = waitEvent(A.socket, 'call_answered');
-    await emitAck(B.socket, 'call_answer',
-      { channelId: roomId, sdp: FAKE_SDP_ANSWER });
-    await aRoomAnsweredP;
-    const bRoomIceP = waitEvent(B.socket, 'call_ice');
-    await emitAck(A.socket, 'call_ice',
-      { channelId: roomId, candidate: { candidate: 'candidate:room-a' } });
-    assert.strictEqual((await bRoomIceP).candidate.candidate, 'candidate:room-a');
-    const aRoomIceP = waitEvent(A.socket, 'call_ice');
-    await emitAck(B.socket, 'call_ice',
-      { channelId: roomId, candidate: { candidate: 'candidate:room-b' } });
-    assert.strictEqual((await aRoomIceP).candidate.candidate, 'candidate:room-b');
-    await emitAck(B.socket, 'call_end', { channelId: roomId });
-    ok('UID room: mutual-consent audio call enforced');
-
-    /* Incoming call must ring even when callee is NOT in the chat
-       (homepage), with Accept/Reject working from there. This is the
-       owner's "no Receive/Cancel option appears" bug. */
-    await emitAck(B.socket, 'room_leave', {}); // B back on homepage
-    const bHomeIncomingP = waitEvent(B.socket, 'call_incoming');
-    const homeOffer = await emitAck(A.socket, 'call_offer',
-      { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(homeOffer.ok, true);
-    assert.strictEqual(homeOffer.ringing, true);
-    const homeIncoming = await bHomeIncomingP;
-    assert.strictEqual(homeIncoming.channelId, roomId);
-    assert.strictEqual(homeIncoming.mode, 'room');
-    assert.strictEqual(homeIncoming.uid, uid);
-    // Caller ICE arrives before callee re-enters: must still deliver.
-    const bHomeIceP = waitEvent(B.socket, 'call_ice');
-    const homeIce = await emitAck(A.socket, 'call_ice',
-      { channelId: roomId, candidate: { candidate: 'candidate:home' } });
-    assert.strictEqual(homeIce.ok, true, 'ICE accepted while callee on homepage');
-    assert.strictEqual((await bHomeIceP).candidate.candidate, 'candidate:home');
-    // Reject from homepage reaches caller.
-    const aDeclinedP = waitEvent(A.socket, 'call_declined');
-    const homeDecline = await emitAck(B.socket, 'call_decline',
-      { channelId: roomId });
-    assert.strictEqual(homeDecline.ok, true, 'decline works from homepage');
-    await aDeclinedP;
-    ok('call: rings on homepage, ICE + Reject work outside the chat');
-
-    // Accept from homepage: rejoin channel first, then answer.
-    const bHomeIncoming2P = waitEvent(B.socket, 'call_incoming');
-    await emitAck(A.socket, 'call_offer',
-      { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    await bHomeIncoming2P;
-    const rejoin = await emitAck(B.socket, 'call_rejoin',
-      { channelId: roomId });
-    assert.strictEqual(rejoin.ok, true, 'call_rejoin from homepage');
-    assert.strictEqual(rejoin.channelId, roomId);
-    assert.strictEqual(rejoin.mode, 'room');
-    assert.ok(rejoin.messages.length >= 4, 'rejoin restores chat history');
-    const aHomeAnsweredP = waitEvent(A.socket, 'call_answered');
-    const homeAnswer = await emitAck(B.socket, 'call_answer',
-      { channelId: roomId, sdp: FAKE_SDP_ANSWER });
-    assert.strictEqual(homeAnswer.ok, true);
-    await aHomeAnsweredP;
-    await emitAck(A.socket, 'call_end', { channelId: roomId });
-    ok('call: Accept from homepage rejoins UID chat then answers');
-
-    // Caller cancels while ringing: callee (homepage) gets call_ended
-    // so the banner dismisses instead of ringing forever.
-    await emitAck(B.socket, 'room_leave', {});
-    const bRingP = waitEvent(B.socket, 'call_incoming');
-    await emitAck(A.socket, 'call_offer',
-      { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    await bRingP;
-    const bDismissP = waitEvent(B.socket, 'call_ended');
-    await emitAck(A.socket, 'call_end', { channelId: roomId });
-    assert.strictEqual((await bDismissP).channelId, roomId);
-    ok('call: caller cancel dismisses ringing banner on homepage');
-
-    // Callee reconnects (new socket, same device, homepage): the call
-    // must be delivered to the NEW socket, not a stale socket id.
+    assert.strictEqual(roomOffer.error, 'calls_removed');
+    ok('UID room: audio call removed, signaling rejected');
+    // B reconnects (new socket, same device) and rejoins the room.
     B.socket.disconnect();
     await sleep(150);
     const B2 = await connectDevice(B.token);
-    const b2IncomingP = waitEvent(B2.socket, 'call_incoming');
-    const reconOffer = await emitAck(A.socket, 'call_offer',
-      { channelId: roomId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(reconOffer.ok, true,
-      'offer after callee reconnect: ' + JSON.stringify(reconOffer));
-    assert.strictEqual((await b2IncomingP).channelId, roomId,
-      'incoming delivered to reconnected socket');
-    const aReconDeclinedP = waitEvent(A.socket, 'call_declined');
-    await emitAck(B2.socket, 'call_decline', { channelId: roomId });
-    await aReconDeclinedP;
-    // Put B back in the room for the checks that follow.
     const bBack = await emitAck(B2.socket, 'room_join', { uid });
     assert.strictEqual(bBack.ok, true);
     B.socket = B2.socket;
-    ok('call: delivery reaches callee after reconnect (no stale socket)');
 
     // History persists across disconnect + re-entry on same device.
     A.socket.disconnect();
@@ -458,16 +332,14 @@ async function main() {
     const aRoom2 = await emitAck(A2.socket, 'room_join', { uid });
     assert.strictEqual(aRoom2.ok, true);
     assert.strictEqual(aRoom2.side, 'a', 'resumes own side');
-    assert.strictEqual(aRoom2.messages.length, 4, 'full history reloads');
+    assert.strictEqual(aRoom2.messages.length, 3, 'full history reloads');
     const imgInHistory = aRoom2.messages.find((m) => m.kind === 'image');
     assert.ok(imgInHistory && Buffer.from(imgInHistory.data).equals(PNG),
       'image history reloads complete');
-    const voiceInHistory = aRoom2.messages.find((m) => m.kind === 'voice');
-    assert.ok(voiceInHistory && voiceInHistory.duration === 5);
     assert.strictEqual(aRoom2.messages[0].reactions.peer, '👍',
       'reactions persist');
     assert.ok(aRoom2.peerSeenMessageId, 'Seen state persists');
-    assert.strictEqual(aRoom2.consent.both, true, 'call consent persists');
+    assert.strictEqual(aRoom2.consent, undefined, 'v33: no call consent state');
     ok('UID room: re-entering same UID restores side + full history, never lost');
 
     // Invalid UID rejected clearly.
@@ -535,15 +407,10 @@ async function main() {
     assert.strictEqual(abuseGroup.error, 'abuse_blocked', 'abuse warning works in group');
     ok('group: broadcast + sender names + typing/seen/reaction/image/abuse');
 
-    const groupConsent = await emitAck(C.socket, 'call_consent',
-      { channelId: groupId, allow: true });
-    assert.strictEqual(groupConsent.ok, false);
-    assert.strictEqual(groupConsent.error, 'group_call');
-    assert.strictEqual(groupConsent.message, 'Audio calls work in 2-person chats.');
     const groupOffer = await emitAck(C.socket, 'call_offer',
       { channelId: groupId, sdp: FAKE_SDP_OFFER });
-    assert.strictEqual(groupOffer.error, 'group_call', 'no call in >2 group');
-    ok('group: audio call explains 2-person only (2-person call untouched)');
+    assert.strictEqual(groupOffer.error, 'calls_removed', 'v33: no call anywhere');
+    ok('group: audio call removed');
 
     // Group report targets one member; pair hidden, group carries on.
     const hBlockedP = waitEvent(H.socket, 'blocked_state');
@@ -586,7 +453,7 @@ async function main() {
     for (const dev of [...fillers, extra]) dev.socket.disconnect();
     await sleep(150);
 
-    /* ---------- sticker / GIF / video message ---------- */
+    /* ---------- sticker / GIF (video removed v33) ---------- */
     const P = await connectDevice();
     const Q = await connectDevice();
     const featUid = 'features-room-14';
@@ -612,34 +479,19 @@ async function main() {
 
     const VIDEO_WEBM = Buffer.concat([
       Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(2048, 7)]);
-    const qVideoP = waitEvent(Q.socket, 'video');
     const videoSend = await emitAck(P.socket, 'video',
       { channelId: featId, data: VIDEO_WEBM, duration: 12 });
-    assert.strictEqual(videoSend.ok, true, 'video message accepted');
-    const qVideo = await qVideoP;
-    assert.strictEqual(qVideo.kind, 'video');
-    assert.strictEqual(qVideo.mime, 'video/webm');
-    assert.strictEqual(qVideo.duration, 12);
-    assert.ok(Buffer.from(qVideo.data).equals(VIDEO_WEBM), 'video bytes broadcast');
-    assert.ok(qVideo.fromNickname, 'video carries sender name (group)');
-    const fakeVideo = await emitAck(P.socket, 'video',
-      { channelId: featId, data: Buffer.from('not a video at all....'), duration: 5 });
-    assert.strictEqual(fakeVideo.error, 'invalid_type', 'fake video rejected');
-    const longVideo = await emitAck(P.socket, 'video',
-      { channelId: featId, data: VIDEO_WEBM, duration: 90 });
-    assert.strictEqual(longVideo.error, 'invalid_duration', 'over-60s video rejected');
+    assert.strictEqual(videoSend.error, 'media_removed',
+      'v33: video messages removed, server rejects');
     const qRejoin = await emitAck(Q.socket, 'room_join', { uid: featUid });
-    const histVideo = qRejoin.messages.find((m) => m.id === videoSend.id);
-    assert.ok(histVideo && histVideo.kind === 'video' && histVideo.data &&
-      histVideo.duration === 12, 'history: video message persisted');
     assert.ok(qRejoin.messages.some((m) => m.kind === 'sticker') &&
       qRejoin.messages.some((m) => m.kind === 'gif'),
       'history: sticker/GIF persisted');
-    ok('UID group: video message broadcast, validated, persisted');
+    ok('UID group: sticker/GIF persisted, video rejected');
     P.socket.disconnect(); Q.socket.disconnect();
     await sleep(150);
 
-    // Live chat: sticker + video message too.
+    // Live chat: sticker/GIF too; video rejected.
     const R = await connectDevice();
     const S = await connectDevice();
     await emitAck(R.socket, 'live_join', {});
@@ -652,15 +504,10 @@ async function main() {
     assert.strictEqual((await sStickerP).kind, 'gif');
     const MP4 = Buffer.concat([
       Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(1024, 3)]);
-    const sVideoP = waitEvent(S.socket, 'video');
     const liveVideo = await emitAck(R.socket, 'video',
       { channelId: rMatched.channelId, data: MP4, duration: 8 });
-    assert.strictEqual(liveVideo.ok, true);
-    const sVideo = await sVideoP;
-    assert.strictEqual(sVideo.kind, 'video');
-    assert.strictEqual(sVideo.mime, 'video/mp4', 'Safari MP4 video accepted');
-    assert.strictEqual(sVideo.duration, 8);
-    ok('live: GIF + video message');
+    assert.strictEqual(liveVideo.error, 'media_removed');
+    ok('live: GIF works, video rejected');
     R.socket.disconnect(); S.socket.disconnect();
     await sleep(150);
 
@@ -674,7 +521,7 @@ async function main() {
     assert.ok(roomRow, 'room listed for admin');
     assert.strictEqual(roomRow.memberCount, 2);
     assert.strictEqual(roomRow.maxMembers, 20, 'admin sees max 20');
-    assert.strictEqual(roomRow.messageCount, 4);
+    assert.strictEqual(roomRow.messageCount, 3);
     ok('admin: stats (rooms/live/devices) + room list');
 
     const reset = await adminApi('/api/admin/rooms/reset-members', {
@@ -693,7 +540,7 @@ async function main() {
     assert.strictEqual(aRoom3.ok, true, 'third device now joins as group member');
     assert.strictEqual(aRoom3.memberCount, 3);
     assert.strictEqual(aRoom3.isGroup, true);
-    assert.strictEqual(aRoom3.messages.length, 4, 'history kept for group member');
+    assert.strictEqual(aRoom3.messages.length, 3, 'history kept for group member');
     ok('admin: member reset keeps history; room grows into a group');
     // Reset again so the report check below is a clean 2-person room.
     const reset2 = await adminApi('/api/admin/rooms/reset-members', {
@@ -772,7 +619,7 @@ async function main() {
     await emitAck(F.socket, 'live_leave', {});
     ok('Help Center: appeal, admin reply, unban restores chat');
 
-    /* ---------- protocol: recording/ticks/edit/delete/star/pin/
+    /* ---------- protocol: ticks/edit/delete/star/pin/
        forward/rename/recent/caption (UID room) ---------- */
     const U = await connectDevice();
     const V = await connectDevice();
@@ -785,16 +632,6 @@ async function main() {
     assert.deepStrictEqual(vJoin.starredIds, []);
     assert.strictEqual(vJoin.unreadCount, 0);
     assert.strictEqual(vJoin.mySeenMessageId, null);
-
-    const vRecordingP = waitEvent(V.socket, 'recording');
-    U.socket.emit('recording',
-      { channelId: protoId, kind: 'voice', isRecording: true });
-    const recordingEvt = await vRecordingP;
-    assert.strictEqual(recordingEvt.kind, 'voice');
-    assert.strictEqual(recordingEvt.isRecording, true);
-    assert.strictEqual(recordingEvt.nickname, U.hello.nickname);
-    assert.strictEqual(recordingEvt.slot, uJoin.side);
-    ok('protocol: recording indicator broadcast with who/kind');
 
     const vCaptionP = waitEvent(V.socket, 'image');
     const captionSend = await emitAck(U.socket, 'image',
@@ -1071,12 +908,6 @@ async function main() {
     const liveProtoId = l2Join.channelId;
     assert.strictEqual(l1Matched.pinned, null);
     assert.deepStrictEqual(l1Matched.starredIds, []);
-    const l2RecordingP = waitEvent(L2.socket, 'recording');
-    L1.socket.emit('recording',
-      { channelId: liveProtoId, kind: 'video', isRecording: true });
-    const liveRecording = await l2RecordingP;
-    assert.strictEqual(liveRecording.kind, 'video');
-    assert.strictEqual(liveRecording.slot, null);
     const l2MsgP = waitEvent(L2.socket, 'message');
     const l1Send = await emitAck(L1.socket, 'message',
       { channelId: liveProtoId, text: 'live ticks' });
@@ -1129,7 +960,7 @@ async function main() {
     assert.strictEqual(liveDelete.pinned, null,
       'deleting pinned message clears the pin');
     assert.strictEqual((await l2DeletedP).scope, 'everyone');
-    ok('protocol live: recording/ticks/info/edit/star/pin/rename/forward/delete');
+    ok('protocol live: ticks/info/edit/star/pin/rename/forward/delete');
 
     // Report with messageId: excerpt is exactly that message.
     const l2Msg2P = waitEvent(L2.socket, 'message');
@@ -1268,18 +1099,17 @@ async function main() {
     await adminApi('/api/admin/settings', {
       method: 'POST',
       body: JSON.stringify({ liveChatEnabled: false, uidEnabled: false,
-        callsEnabled: false, groupLimit: 2 }),
+        groupLimit: 2 }),
     });
     const tog = await connectDevice();
     assert.strictEqual((await emitAck(tog.socket, 'live_join', {})).error, 'live_disabled');
     assert.strictEqual((await emitAck(tog.socket, 'room_join',
       { uid: 'toggle-room-1' })).error, 'uid_disabled');
     assert.strictEqual((await emitAck(admA.socket, 'call_consent',
-      { channelId: admChan, allow: true })).error, 'calls_disabled');
+      { channelId: admChan, allow: true })).error, 'calls_removed');
     await adminApi('/api/admin/settings', {
       method: 'POST',
-      body: JSON.stringify({ liveChatEnabled: true, uidEnabled: true,
-        callsEnabled: true }),
+      body: JSON.stringify({ liveChatEnabled: true, uidEnabled: true }),
     });
     // Group limit 2: third member rejected with the new limit.
     const limA = await connectDevice(); const limB = await connectDevice();
@@ -1292,7 +1122,7 @@ async function main() {
     await adminApi('/api/admin/settings', {
       method: 'POST', body: JSON.stringify({ groupLimit: 20 }),
     });
-    ok('admin: live/uid/calls toggles + group limit enforced');
+    ok('admin: live/uid toggles + group limit enforced');
 
     // Maintenance mode blocks visitors, admin still works.
     await adminApi('/api/admin/settings', {

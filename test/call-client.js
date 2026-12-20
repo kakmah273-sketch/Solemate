@@ -10,42 +10,50 @@ const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
 
-assert(/function showIncomingCall\(data\)/.test(app), 'showIncomingCall is defined');
-assert(/incomingOffer = data\.sdp/.test(app), 'incoming offer SDP is stored for accept');
-assert(/callState = 'incoming'/.test(app), 'incoming state is set');
-assert(app.includes('pendingIncoming = {'), 'pending incoming stored independent of currentConv');
-assert(app.includes('showIncomingBanner(pendingIncoming.from)'),
-  'compact top banner shown for incoming call');
-assert(html.includes('id="incomingCallBanner"'), 'incoming banner in HTML');
-assert(html.includes('id="incomingAcceptBtn"') && html.includes('>Accept<'),
-  'banner has Accept button');
-assert(html.includes('id="incomingDeclineBtn"') && html.includes('>Reject<'),
-  'banner has Reject button');
-assert(/\.incoming-call-banner\{[^}]*position:fixed;top:/.test(css),
-  'banner is fixed at the TOP (not full-screen)');
-assert(css.includes('z-index:1000'), 'banner above every screen');
-assert(!app.includes('currentConv.channelId !== data.channelId) return;\n    showIncomingCall'),
-  'call_incoming is NOT dropped when callee is outside that chat');
-assert(app.includes("emitAck('call_rejoin'"),
-  'accept-from-anywhere rejoins the channel before answering');
-assert(app.includes('dismissIncomingCall('),
-  'caller hang-up dismisses the ringing banner');
-assert(app.includes('STR.callRinging'), 'caller sees Ringing feedback');
+/* v33: owner removed audio call, voice messages and video
+   recording entirely. No microphone use anywhere in client. */
+assert(!html.includes('id="callBtn"') && !html.includes('id="consentPill"') &&
+  !html.includes('id="incomingCallBanner"') && !html.includes('id="callConsentToggle"'),
+  'v33: no call button / Allow pill / incoming banner');
+assert(!app.includes('showIncomingCall') && !app.includes('RTCPeerConnection') &&
+  !app.includes("emitAck('call_offer'") && !app.includes('RING_PATTERNS'),
+  'v33: no call signaling or ringtone in client');
+assert(!app.includes('getUserMedia'),
+  'v33: no getUserMedia anywhere (no mic permission popup ever)');
+assert(!html.includes('id="voiceBtn"') && !html.includes('id="recordBar"') &&
+  !html.includes('id="attachVideoBtn"') && !html.includes('id="videoPanel"'),
+  'v33: no mic button, voice bar, or video recording UI');
+assert(app.includes('function addVoiceMessage') && app.includes('function addVideoMessage'),
+  'v33: old voice/video bubbles in history still play');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=32') && html.includes('styles.css?v=32'),
-  'cache version bumped to v25');
+assert(html.includes('app.js?v=33') && html.includes('styles.css?v=33'),
+  'cache version bumped to v33');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v32') && sw.includes('app.js?v=32') && sw.includes('styles.css?v=32'),
-  'service worker cache v25 everywhere');
-assert(app.includes('navigator.vibrate'), 'incoming call vibrates on mobile');
-assert(app.includes('turn:openrelay.metered.ca'), 'TURN relay fallback configured (mobile NAT)');
-assert((app.match(/stun:/g) || []).length >= 3, 'multiple STUN servers configured');
-assert(app.includes('armCallTimeout'), 'call timeouts armed (no endless ringing)');
-assert(app.includes('STR.callFailed') && app.includes('STR.callNoAnswer'),
-  'visible failure messages exist');
-assert(!html.includes('id="callBtn" type="button" disabled'),
-  'call button is not disabled (disabled = silent tap)');
+assert(sw.includes('soulmate-v33') && sw.includes('app.js?v=33') && sw.includes('styles.css?v=33'),
+  'service worker cache v33 everywhere');
+const headHtml = html.slice(html.indexOf('chat-head'), html.indexOf('uid-bar'));
+assert(headHtml.includes('chat-logo') && headHtml.includes('id="chatBrandName">Soulmate') &&
+  headHtml.includes('id="activeIndicator"') && headHtml.includes('>Active</span>'),
+  'v33: header = small Soulmate logo+name + Active indicator only');
+assert(!headHtml.includes('peerName') && !headHtml.includes('peerStatus') &&
+  !headHtml.includes('Private chat') && !headHtml.includes('Active now') &&
+  !headHtml.includes('Disconnected'),
+  'v33: no peer name/status/Private chat text in header');
+assert(app.includes("Number(currentConv.onlineCount || 0) >= 2") &&
+  app.includes("ind.classList.toggle('hidden', !active)"),
+  'v33: Active shown only when both sides connected');
+assert(css.includes('.next-big-btn{min-height:40px') &&
+  css.includes('.disconnect-btn{min-height:40px'),
+  'v33: slim NEXT/Disconnect bar (~40px)');
+assert(css.includes('.chat-shell #imagePreviewBar{display:flex') &&
+  !html.includes('Send this image?'),
+  'v33: compact image preview bar');
+assert(css.includes('.chat-shell .seen-label{font-size:.66rem'),
+  'v33: small Seen label');
+assert(css.includes('.chat-shell #sendBtn{display:grid;background:#b9c6c0') &&
+  css.includes('.chat-shell .composer.has-text #sendBtn{background:#00a884'),
+  'v33: Send only round button, grey empty / green with text');
 assert(!css.includes('#0084ff'), 'no Messenger blue in Soulmate identity');
 assert(css.includes('--accent:#29b6e8'), 'Soulmate cyan accent present');
 assert(!/(^|\n)\s*\.peer\{[^}]*flex:1/.test(css),
@@ -71,7 +79,7 @@ assert(app.includes('navigator.vibrate(15)'), 'swipe reply haptic');
 assert(css.includes('touch-action:pan-y'), 'vertical scroll preserved during swipe');
 assert(css.includes('.swipe-reply-icon'), 'reply icon reveals during swipe');
 assert(app.includes('room_member_joined'), 'group join events handled');
-assert(app.includes('Audio calls work in 2-person chats.'), 'group call explanation present');
+assert(!app.includes('Audio calls work'), 'v33: no group call explanation');
 assert(app.includes('msg-sender') || css.includes('.msg-sender'), 'group sender name label');
 assert(!app.includes('msg-action-btn') && !css.includes('msg-action-btn'),
   'no always-visible emoji/react button beside message bubbles');
@@ -116,16 +124,10 @@ assert(!app.includes('mymemory') && !html.includes('msgMenuTranslate'),
   'translation removed (not in owner final list)');
 assert(html.includes('imageViewOnceToggle') && app.includes('view_once_open'),
   'view once added (owner v24 privacy list supersedes earlier exclusion)');
-assert(html.includes('id="attachVideoBtn"') && html.includes('id="videoPanel"') &&
-  html.includes('max 60s') && html.includes('max 8 MB'),
-  'attachment sheet has Video Message, caps stated in UI');
-assert(app.includes("facingMode: 'user'") && app.includes('MAX_VIDEO_SECONDS = 60') &&
-  app.includes('MAX_VIDEO_BYTES = 8 * 1024 * 1024') &&
-  app.includes('videoBitsPerSecond: 800000'),
-  'video record: front camera, 60s/8MB caps, bitrate-capped');
-assert(app.includes('function addVideoMessage') && app.includes("socket.on('video'") &&
-  app.includes('STR.cameraDenied'),
-  'inline video bubble + graceful camera-denied handling');
+assert(!html.includes('id="attachVideoBtn"') && !app.includes('openVideoRecorder'),
+  'v33: video recording removed from attachment sheet');
+assert(app.includes('function addVideoMessage') && app.includes("socket.on('video'"),
+  'v33: received/old video bubbles still render');
 
 /* ---- v17: full message controls + chat settings ---- */
 assert(html.includes('id="chatSettingsBtn"') && html.includes('id="settingsModal"') &&
@@ -168,21 +170,16 @@ assert(app.includes('unreadDividerBeforeId') && app.includes('Unread messages') 
   'unread divider from mySeenMessageId/unreadCount');
 assert(app.includes('scrollToMessage(replyTo.id)') && css.includes('highlight-flash'),
   'reply quote tap jumps + highlights');
-assert(app.includes("socket.on('recording'") && app.includes('is recording a ') &&
-  app.includes("emitRecording('voice', true)") && app.includes("emitRecording('video', true)") &&
-  html.includes('id="recordingIcon"'), 'recording indicator + emit on record');
+assert(!app.includes("socket.on('recording'") && !html.includes('recordingIcon'),
+  'v33: no recording indicator (no recording anywhere)');
 assert(html.includes('id="attachCameraBtn"') && html.includes('id="cameraInput"') &&
   html.includes('capture="environment"') && html.includes('id="cameraBtn"'),
   'camera in attach sheet + composer, capture input');
 assert(app.includes("store.get('drafts'") && app.includes('saveDraft(chatKey()') &&
   app.includes("'Draft: '") && css.includes('.draft-preview'),
   'per-chat drafts + recent Draft preview');
-assert(html.includes('id="recordStopBtn"') && html.includes('id="recordPlayBtn"') &&
-  html.includes('id="recordDeleteBtn"') && app.includes('function sendPendingVoice') &&
-  app.includes('function toggleVoicePreview'), 'voice record stop -> preview -> send/delete');
-assert(html.includes('id="imageCaptionInput"') && html.includes('id="videoCaptionInput"') &&
-  app.includes('caption } : {}') && app.includes("slice(0, 200)"),
-  'attachment caption input sent as caption <=200');
+assert(html.includes('id="imageCaptionInput"') && app.includes('slice(0, 200)'),
+  'image caption input sent as caption <=200');
 assert(css.includes('.msg-body{user-select:text') && app.includes('Select text') &&
   app.includes('function selectMessageText'), 'text selection');
 assert(app.includes("addEventListener('paste'") && app.includes('clipboardData'),
@@ -203,8 +200,8 @@ assert(html.includes('data-fontsize="xl"') && css.includes('[data-fontsize="xl"]
 assert(html.includes('data-tone="chime"') && html.includes('data-tone="none"') &&
   html.includes('id="notifToggleBtn"') && app.includes('TONE_PATTERNS') &&
   app.includes('createOscillator'), 'notification tones synthesized, on/off toggle');
-assert(html.includes('data-ringtone="classic"') && app.includes('RING_PATTERNS') &&
-  app.includes('ringToneInt'), 'ringtone patterns loop while ringing');
+assert(!html.includes('data-ringtone') && !app.includes('ringToneInt'),
+  'v33: call ringtone settings removed');
 assert(html.includes('id="mediaHideToggleBtn"') && css.includes('hide-media') &&
   css.includes('blur(18px)'), 'media visibility blur, tap to reveal');
 assert(html.includes('id="pinModal"') && html.includes('id="lockSetBtn"') &&
@@ -236,7 +233,7 @@ assert(/\.overflow-item\{min-height:44px/.test(css), 'overflow items 44px');
 assert(css.includes('.recent-dots{') && /recent-dots\{[^}]*min-width:44px;min-height:44px/.test(css),
   'recent row menu button 44px');
 
-console.log('  \u2713 call client: top banner any-screen, pending incoming, TURN, SW update');
+console.log('  \u2713 v33 client: no call/voice/video, clean header, SW update');
 console.log('ALL CALL CLIENT CHECKS PASSED');
 
 /* ---- v18: full-control admin + login hardening ---- */
@@ -273,7 +270,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=32"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=33"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -308,7 +305,7 @@ assert(css.includes('.settings-modal{width:min(380px') &&
   'chat settings minimized with clear compact font');
 /* ---- v24: privacy ---- */
 assert(html.includes('🔒 Private chat') && html.includes('Privacy · 🔒 Private chat'),
-  'visible honest Private chat label in header and settings');
+  'honest Private chat label in settings (not header, v33)');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'no fake end-to-end encryption claim anywhere');
 assert(html.includes('id="readReceiptsToggleBtn"') &&
@@ -320,9 +317,9 @@ assert(html.includes('id="privacyBlockBtn"') && html.includes('id="privacyReport
   app.includes('privacyBlockBtn') && app.includes('privacyReportBtn'),
   'block/report contact buttons in privacy section');
 assert(html.includes('id="imageViewOnceToggle"') &&
-  html.includes('id="videoViewOnceToggle"') &&
+  !html.includes('id="videoViewOnceToggle"') &&
   app.includes('view_once_open') && app.includes('addViewOnceMessage'),
-  'view once toggle for photo and video previews');
+  'view once toggle for photo preview (video recording removed v33)');
 assert(app.includes('view-once-hidden') &&
   app.includes('Screenshots cannot be fully blocked on the web'),
   'view-once screenshot deterrent with honest wording');
@@ -371,10 +368,9 @@ assert(app.includes('FEATURE_DEFAULTS') && app.includes('featureOn(') &&
   app.includes('featureOffToast'),
   'client hides admin-disabled features and toasts feature-off');
 assert(html.includes('id="heroTitle"') && html.includes('id="liveTitle"') &&
-  html.includes('id="uidTitle"') && html.includes('id="privateChatLabel"') &&
+  html.includes('id="uidTitle"') && !html.includes('id="privateChatLabel"') &&
   app.includes("setText('heroTitle'") &&
-  app.includes("setText('privateChatLabel'") === false &&
-  app.includes('priv.textContent'),
+  app.includes("setText('chatBrandName', c.siteName)"),
   'editable content applied via textContent');
 assert(serverJs.includes('FEATURE_KEYS') &&
   serverJs.includes('feature_disabled') &&
@@ -384,9 +380,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=32') && html.includes('styles.css?v=32') &&
-  sw.includes('soulmate-v32') && adminHtml.includes('/admin.js?v=32'),
-  'v32 cache everywhere');
+assert(html.includes('app.js?v=33') && html.includes('styles.css?v=33') &&
+  sw.includes('soulmate-v33') && adminHtml.includes('/admin.js?v=33'),
+  'v33 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -446,12 +442,12 @@ assert(html.includes('placeholder="Type a message"') &&
   html.indexOf('id="emojiBtn"') < html.indexOf('id="messageInput"') &&
   html.indexOf('id="messageInput"') < html.indexOf('id="attachBtn"') &&
   html.indexOf('id="attachBtn"') < html.indexOf('id="cameraBtn"') &&
-  html.indexOf('id="cameraBtn"') < html.indexOf('id="voiceBtn"'),
-  'v28: composer pill emoji/type/attach/camera + separate mic');
+  !html.includes('id="voiceBtn"') && html.includes('id="sendBtn"'),
+  'v33: composer pill emoji/type/attach/camera + Send only (no mic)');
 assert(css.includes('.chat-shell #voiceBtn,.chat-shell #sendBtn') &&
   css.includes('background:#00a884') && css.includes('border-radius:50%') &&
   app.includes("$('composer').classList.toggle('has-text'"),
-  'v28: round teal mic becomes send when text present');
+  'v33: round Send button, green when text present');
 assert(app.includes('bubble.insertBefore(label, bubble.firstChild)') &&
   css.includes('.chat-shell .msg-sender'),
   'v28: group sender name inside peer bubble');
@@ -463,17 +459,15 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=32') && html.includes('styles.css?v=32') &&
-  sw.includes('soulmate-v32') && adminHtml.includes('/admin.js?v=32'),
-  'v32 cache everywhere');
+assert(html.includes('app.js?v=33') && html.includes('styles.css?v=33') &&
+  sw.includes('soulmate-v33') && adminHtml.includes('/admin.js?v=33'),
+  'v33 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
-  css.includes('.chat-shell .peer-meta strong{') && css.includes('color:#fff;font-size:1.02rem'),
-  'v28: plain back arrow (no dark circle), white bold name');
-assert(html.includes('class="peer-status-row"') &&
-  html.indexOf('id="peerStatus"') < html.indexOf('id="privateChatLabel"') &&
-  css.includes('.chat-shell .private-chat-label::before'),
-  'v28: Private chat in status line, no overlap with name');
+  css.includes('.chat-shell .chat-brand-meta strong{'),
+  'v33: plain back arrow, small Soulmate brand in header');
+assert(!html.includes('class="peer-status-row"') && !html.includes('id="peerStatus"'),
+  'v33: peer status row removed from header');
 assert(css.includes('-webkit-tap-highlight-color:transparent') &&
   css.includes('.chat-shell #messageInput:focus') &&
   css.includes('outline:none;box-shadow:none;border:0') &&
@@ -509,8 +503,8 @@ assert(!app.includes("'touchstart'") &&
 assert(app.includes('getBoundingClientRect') &&
   app.includes('input.value = \'\';\n    refocusComposer();'),
   'v30: pointerup inside button only; input cleared synchronously, no double-send');
-assert(html.includes('app.js?v=32') && sw.includes('soulmate-v32'),
-  'v32 cache');
+assert(html.includes('app.js?v=33') && sw.includes('soulmate-v33'),
+  'v33 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
   'v29: own bubble pale-green with crisp dark text, no fade/blur');
@@ -520,50 +514,49 @@ assert(css.includes('overscroll-behavior:contain') &&
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'v29: still no fake encryption claim');
 
-/* ---- v32: WhatsApp messaging behaviour ---- */
+/* ---- v33: WhatsApp messaging behaviour ---- */
 assert(html.includes('id="jumpBottomBtn"') && html.includes('id="jumpUnreadBadge"') &&
   app.includes('function updateJumpBottomBtn()') && app.includes('jumpUnreadCount += 1') &&
   app.includes('wasNearBottom') && css.includes('.chat-shell .jump-bottom-btn{'),
-  'v32: jump-to-bottom button with unread badge, no yank while reading history');
-assert(app.includes("'typing…'") && app.includes('typing-status') &&
-  app.includes("'recording audio…'") && css.includes('.peer-meta small.typing-status'),
-  'v32: header status shows typing/recording like WhatsApp');
+  'v33: jump-to-bottom button with unread badge, no yank while reading history');
+assert(app.includes('is typing…') && app.includes('typingRow'),
+  'v33: typing indicator in chat area, header stays clean');
 assert(app.includes("const tempId = 'tmp-'") && app.includes('pending: true') &&
   app.includes("entry.ticksEl.textContent = '🕐'") &&
   app.includes('msgRegistry.delete(tempId)') && app.includes('entry.pending = false'),
-  'v32: instant optimistic bubble with clock, ack swaps id/tick');
+  'v33: instant optimistic bubble with clock, ack swaps id/tick');
 assert(app.includes("window.matchMedia('(pointer: coarse)')") &&
   app.includes('mobile Enter = new line'),
-  'v32: mobile Enter newline, desktop Enter sends');
+  'v33: mobile Enter newline, desktop Enter sends');
 assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.msg-in') &&
   !/msgIn[^}]*blur/.test(css) && css.includes('@keyframes sendPop') &&
   css.includes('.chat-shell .composer.has-text #sendBtn'),
-  'v32: subtle message-in + mic/send morph, never blur');
+  'v33: subtle message-in + mic/send morph, never blur');
 assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
   app.includes('function refreshGrouping()'),
-  'v32: grouped consecutive bubbles, tail only on first of group');
-assert(html.includes('app.js?v=32') && sw.includes('soulmate-v32'),
-  'v32 cache');
+  'v33: grouped consecutive bubbles, tail only on first of group');
+assert(html.includes('app.js?v=33') && sw.includes('soulmate-v33'),
+  'v33 cache');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('🔒 Private chat'),
-  'v32: still no fake encryption claim, Private chat kept');
+  'v33: still no fake encryption claim, Private chat kept');
 
-/* ---- v32 spec ---- */
+/* ---- v33 spec ---- */
 assert(html.includes('Meet someone new. Every next.') &&
-  html.includes('SOULMATE'), 'v32: tagline + brand');
+  html.includes('SOULMATE'), 'v33: tagline + brand');
 assert(html.includes('ageGateModal') && app.includes('ageConfirmed18') &&
-  app.includes('age_confirm'), 'v32: 18+ age gate client');
+  app.includes('age_confirm'), 'v33: 18+ age gate client');
 assert(html.includes('nextBigBtn') && html.includes('disconnectBtn') &&
-  html.includes('liveActionBar'), 'v32: prominent NEXT + Disconnect');
+  html.includes('liveActionBar'), 'v33: prominent NEXT + Disconnect');
 assert(html.includes('searching-rings') &&
-  html.includes('Searching for someone'), 'v32: searching animation');
+  html.includes('Searching for someone'), 'v33: searching animation');
 assert(css.includes('.chat-shell .msg.peer{background:#f0f2f5}'),
-  'v32: light grey incoming bubbles');
+  'v33: light grey incoming bubbles');
 assert(html.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
-  'v32: absolute og:image');
+  'v33: absolute og:image');
 assert(app.includes("stats.online + ' online'"),
-  'v32: real online counter updates');
-assert(html.includes('app.js?v=32') && sw.includes('soulmate-v32'),
-  'v32 cache');
+  'v33: real online counter updates');
+assert(html.includes('app.js?v=33') && sw.includes('soulmate-v33'),
+  'v33 cache');
 assert(!/End-to-End Encryption|end-to-end encrypted/i.test(html + app),
-  'v32: still no fake encryption claim');
+  'v33: still no fake encryption claim');

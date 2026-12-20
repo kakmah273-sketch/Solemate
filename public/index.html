@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=32" />
+  <link rel="stylesheet" href="/styles.css?v=33" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -169,31 +169,13 @@
             <button class="plain-btn small back-btn" id="backBtn" type="button" aria-label="Back to home">
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M15.4 4.6 8 12l7.4 7.4-1.8 1.8L4.4 12l9.2-9.2z"/></svg>
             </button>
-            <span class="avatar-wrap" aria-hidden="true">
-              <span class="avatar" id="peerAvatar">S</span>
-              <span class="avatar-dot hidden" id="peerOnlineDot"></span>
-            </span>
-            <div class="peer-meta">
-              <strong id="peerName">Partner</strong>
-              <span class="peer-status-row"><small id="peerStatus">Connected</small><span class="private-chat-label" id="privateChatLabel" title="Private chat">🔒 Private chat</span></span>
+            <span class="chat-logo" aria-hidden="true"><svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M27 8c-9.4 0-17 6.7-17 15 0 4.9 2.7 9.3 6.9 12L15 42l7.6-3.4c1.4.3 2.9.4 4.4.4 9.4 0 17-6.7 17-15S36.4 8 27 8Z" fill="#29b6e8"/><path d="M42 22c7.2 1.6 12 6.8 12 13 0 7.2-6.6 13-14.7 13-1.3 0-2.6-.1-3.8-.4L29 50.6l1.7-6.1C27.2 42 25 38.3 25 34.2c0-6.6 5-12 11.7-13.2 1.7-.3 3.5-.3 5.3.1" fill="#0e7ea8" opacity=".92"/><path d="M32 42.5c-4.8-3.4-7.5-5.9-7.5-9 0-2.1 1.6-3.7 3.7-3.7 1.6 0 3 .9 3.8 2.2.8-1.3 2.2-2.2 3.8-2.2 2.1 0 3.7 1.6 3.7 3.7 0 3.1-2.7 5.6-7.5 9Z" fill="#eaf7ff"/></svg></span>
+            <div class="peer-meta chat-brand-meta">
+              <strong id="chatBrandName">Soulmate</strong>
+              <span class="active-indicator hidden" id="activeIndicator" role="status"><span class="active-dot" aria-hidden="true"></span>Active</span>
             </div>
           </div>
           <div class="chat-actions">
-            <label class="consent-pill" id="consentPill" for="callConsentToggle"
-              title="Allow audio call — both of you must allow it before either can call">
-              <span class="switch">
-                <input type="checkbox" id="callConsentToggle" aria-label="Allow audio call" />
-                <span class="switch-track" aria-hidden="true"></span>
-              </span>
-              <span class="consent-pill-label">Allow<span class="consent-pill-long"> audio call</span></span>
-              <span class="consent-dot" aria-hidden="true"></span>
-              <span class="consent-status" id="callConsentStatus">Call off</span>
-            </label>
-            <button class="call-btn not-ready" id="callBtn" type="button"
-              title="Audio call — both of you must allow it first" aria-label="Start audio call">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.4 21 3 13.6 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
-              <span>Call</span>
-            </button>
             <span class="overflow-wrap">
               <button class="overflow-btn" id="overflowBtn" type="button" title="More options"
                 aria-label="More options" aria-haspopup="menu" aria-expanded="false">
@@ -236,15 +218,6 @@
           </span>
         </div>
 
-        <div class="call-bar hidden" id="callBar" role="status">
-          <span class="call-bar-text" id="callBarText"></span>
-          <span class="call-bar-actions">
-            <button class="call-accept hidden" id="callAcceptBtn" type="button">Accept</button>
-            <button class="call-decline hidden" id="callDeclineBtn" type="button">Decline</button>
-            <button class="plain-btn small hidden" id="callMuteBtn" type="button">Mute</button>
-            <button class="call-end hidden" id="callEndBtn" type="button">End call</button>
-          </span>
-        </div>
 
         <div class="blocked-bar hidden" id="blockedBar" role="status">
           <span>This conversation is blocked. Messages cannot be sent.</span>
@@ -255,53 +228,24 @@
         <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Messages"></div>
         <button class="jump-bottom-btn hidden" id="jumpBottomBtn" type="button" aria-label="Jump to latest messages" title="Jump to latest messages"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 16.5 4.5 9l1.8-1.8L12 12.9l5.7-5.7L19.5 9z"/></svg><span class="jump-unread-badge hidden" id="jumpUnreadBadge"></span></button>
         <div class="typing" id="typingRow" hidden role="status" aria-label="Partner is typing">
-          <span class="typing-avatar" id="typingAvatar" aria-hidden="true">S</span><span class="recording-icon hidden" id="recordingIcon" aria-hidden="true">🎙️</span>
+          <span class="typing-avatar" id="typingAvatar" aria-hidden="true">S</span>
           <span class="typing-bubble" aria-hidden="true"><span></span><span></span><span></span></span>
           <span class="typing-label" id="typingLabel"></span>
         </div>
 
         <div class="attach-bar hidden" id="imagePreviewBar">
           <img id="imagePreviewImg" alt="Image to send" />
-          <span class="attach-bar-text">Send this image?
+          <span class="attach-bar-text">
             <input id="imageCaptionInput" class="caption-input" type="text" maxlength="200" placeholder="Add a caption…" aria-label="Image caption" />
           </span>
-          <button class="plain-btn small view-once-toggle" id="imageViewOnceToggle" type="button" aria-pressed="false" title="Recipient can open this photo only once">👁 View once</button>
+          <button class="plain-btn small view-once-toggle" id="imageViewOnceToggle" type="button" aria-pressed="false" title="Recipient can open this photo only once">👁 Once</button>
           <button class="plain-btn small" id="imageCancelBtn" type="button">Remove</button>
-          <button class="send-btn small" id="imageSendBtn" type="button">Send image</button>
-        </div>
-
-        <div class="attach-bar hidden" id="recordBar">
-          <span class="record-dot" id="recordDot" aria-hidden="true"></span>
-          <button class="voice-play hidden" id="recordPlayBtn" type="button" aria-label="Play voice preview">▶</button>
-          <span class="attach-bar-text"><span id="recordBarLabel">Recording</span> <span id="recordTimer">0:00</span></span>
-          <button class="plain-btn small" id="recordCancelBtn" type="button">Cancel</button>
-          <button class="plain-btn small hidden" id="recordDeleteBtn" type="button">Delete</button>
-          <button class="send-btn small" id="recordStopBtn" type="button">Stop</button>
-          <button class="send-btn small hidden" id="recordSendBtn" type="button">Send voice</button>
-        </div>
-
-        <div class="video-panel hidden" id="videoPanel" aria-label="Record a video message">
-          <video id="videoPreview" playsinline muted aria-label="Camera preview"></video>
-          <div class="video-panel-row">
-            <span class="record-dot hidden" id="videoRecDot" aria-hidden="true"></span>
-            <span class="video-timer" id="videoTimer">0:00 / 1:00</span>
-            <span class="video-panel-hint" id="videoPanelHint">Video message — up to 60 seconds, max 8 MB.</span>
-          </div>
-          <input id="videoCaptionInput" class="caption-input hidden" type="text" maxlength="200" placeholder="Add a caption…" aria-label="Video caption" />
-          <div class="video-panel-actions">
-            <button class="plain-btn small" id="videoCancelBtn" type="button">Cancel</button>
-            <button class="plain-btn small hidden" id="videoRetakeBtn" type="button">Retake</button>
-            <button class="send-btn small" id="videoRecordBtn" type="button">● Record</button>
-            <button class="send-btn small hidden" id="videoStopBtn" type="button">Stop</button>
-            <button class="plain-btn small view-once-toggle hidden" id="videoViewOnceToggle" type="button" aria-pressed="false" title="Recipient can open this video only once">👁 View once</button>
-            <button class="send-btn small hidden" id="videoSendBtn" type="button">Send video</button>
-          </div>
+          <button class="send-btn small" id="imageSendBtn" type="button">Send</button>
         </div>
 
         <div class="attach-sheet hidden" id="attachSheet" role="menu" aria-label="Send attachment">
           <button type="button" class="attach-option" id="attachCameraBtn" data-feature="imagesEnabled"><span aria-hidden="true">📷</span>Camera<small>Take a photo</small></button>
           <button type="button" class="attach-option" id="attachPhotoBtn" data-feature="imagesEnabled"><span aria-hidden="true">🖼️</span>Photo</button>
-          <button type="button" class="attach-option" id="attachVideoBtn" data-feature="videoMessagesEnabled"><span aria-hidden="true">🎥</span>Video<small>Record · max 60s</small></button>
           <button type="button" class="attach-option" id="attachGifBtn" data-feature="gifsEnabled"><span aria-hidden="true">🎞️</span>GIF<small>Built-in animated set</small></button>
           <button type="button" class="attach-option" id="attachStickerBtn" data-feature="stickersEnabled"><span aria-hidden="true">💟</span>Sticker</button>
         </div>
@@ -331,7 +275,7 @@
           <span class="composer-pill">
             <button class="emoji-btn" id="emojiBtn" type="button" title="Emoji" aria-label="Insert emoji" aria-expanded="false">😊</button>
             <textarea id="messageInput" rows="1" maxlength="1000" placeholder="Type a message" autocomplete="off" enterkeyhint="send" aria-label="Type a message"></textarea>
-            <button class="icon-btn attach-plus" id="attachBtn" type="button" title="Send photo, video, GIF or sticker" aria-label="Open attachment menu" aria-expanded="false">
+            <button class="icon-btn attach-plus" id="attachBtn" type="button" title="Send photo, GIF or sticker" aria-label="Open attachment menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M16.5 6.5 8.9 14.1a3.6 3.6 0 0 0 5.1 5.1l7.6-7.6a5.4 5.4 0 0 0-7.6-7.6L6.4 11.6a7.2 7.2 0 0 0 10.2 10.2l6.8-6.8-1.4-1.4-6.8 6.8a5.2 5.2 0 0 1-7.4-7.4L15.4 5.4a3.4 3.4 0 0 1 4.8 4.8l-7.6 7.6a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6z"/></svg>
             </button>
             <button class="icon-btn camera-btn" id="cameraBtn" data-feature="imagesEnabled" type="button" title="Take a photo" aria-label="Take a photo with camera">
@@ -340,9 +284,6 @@
           </span>
           <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
           <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden />
-          <button class="icon-btn" id="voiceBtn" data-feature="voiceMessagesEnabled" type="button" title="Send a voice message" aria-label="Record a voice message">
-            <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
-          </button>
           <button class="send-btn" id="sendBtn" type="button" aria-label="Send message" title="Send">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87z"/></svg>
           </button>
@@ -407,7 +348,6 @@
         <li>Abusive, harassing or threatening behaviour is not allowed. Reports can lead to restricted access; you would then need to talk to the Help Center to get it back.</li>
         <li>Anyone asking for money or pushing links and offers is running a scam — report them.</li>
         <li>UID group chats (up to 20 people) are saved so everyone can always come back with the same UID. Anyone who has the UID can join, so share it only with your people. Direct Live Chat is not saved. Others can keep anything you send.</li>
-        <li>Audio calls work in live chat and 2-person UID chats, only when both people switch on "Allow audio call". Either person can switch it off at any time.</li>
       </ul>
       <button class="start-btn" id="closeSafety" type="button">I understand</button>
     </div>
@@ -553,14 +493,6 @@
         <button type="button" class="chip" data-tone="none">None</button>
       </div>
 
-      <h3 class="settings-h">Call ringtone</h3>
-      <div class="chip-row" id="ringtoneChips">
-        <button type="button" class="chip" data-ringtone="classic">Classic</button>
-        <button type="button" class="chip" data-ringtone="soft">Soft</button>
-        <button type="button" class="chip" data-ringtone="bell">Bell</button>
-        <button type="button" class="chip" data-ringtone="none">None</button>
-      </div>
-
       <h3 class="settings-h" id="privacyHeading">Privacy · 🔒 Private chat</h3>
       <p class="settings-note" id="privacyNote">Private chat, protected in transit. Safety reports can be reviewed by the admin.</p>
       <div class="settings-row spread" data-feature="privacyControlsEnabled"><span>Read receipts</span>
@@ -608,18 +540,6 @@
     </div>
   </div>
 
-    <!-- Incoming audio call: compact top banner, visible from ANY screen -->
-  <div class="incoming-call-banner hidden" id="incomingCallBanner" role="alertdialog"
-       aria-live="assertive" aria-label="Incoming audio call">
-    <span class="incoming-call-avatar" id="incomingCallAvatar" aria-hidden="true">S</span>
-    <span class="incoming-call-meta">
-      <strong id="incomingCallName">Partner</strong>
-      <small>Incoming audio call…</small>
-    </span>
-    <button class="incoming-call-accept" id="incomingAcceptBtn" type="button">Accept</button>
-    <button class="incoming-call-decline" id="incomingDeclineBtn" type="button">Reject</button>
-  </div>
-
   <div class="toast hidden" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Abuse warning alert -->
@@ -632,6 +552,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=32"></script>
+  <script src="/app.js?v=33"></script>
 </body>
 </html>
