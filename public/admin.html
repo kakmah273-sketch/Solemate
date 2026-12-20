@@ -146,6 +146,9 @@
     .tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
     .tab{flex:none}}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms !important}}
+  /* v38: hide visible scrollbar bars, scroll still works */
+  *{scrollbar-width:none;-ms-overflow-style:none}
+  *::-webkit-scrollbar{width:0;height:0;display:none}
 </style>
 </head>
 <body>
@@ -396,6 +399,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=37"></script>
+<script src="/admin.js?v=38"></script>
 </body>
 </html>

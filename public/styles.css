@@ -2746,3 +2746,10 @@ body{letter-spacing:-.01em}
 .chat-shell[data-mode="dark"] #sendBtn{color:#ffffff}
 .chat-shell[data-mode="dark"] .online-dot,
 .chat-shell[data-mode="dark"] .active-dot{background:#25d366}
+
+/* v38: no visible scrollbar bars anywhere (owner: thick grey bar
+   above composer "ata thkbe na"). Scrolling still works by
+   touch/wheel/keyboard; only the bar itself is hidden. */
+html,body,*{scrollbar-width:none;-ms-overflow-style:none}
+*::-webkit-scrollbar{width:0;height:0;display:none}
+.chat-shell .messages{overflow-x:hidden;scrollbar-width:none}
