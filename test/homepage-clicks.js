@@ -76,9 +76,12 @@ function runScenario(label, ioStub) {
   check(label + ': Generate shows big confirmation', !getEl('uidGenerated').classList.contains('hidden')
     && getEl('uidGeneratedValue').textContent === getEl('uidInput').value);
 
-  // Enter with spaces: normalized, button shows Connecting (not silent)
+  // Enter with spaces: 18+ age gate first, confirm, then normalized
   getEl('uidInput').value = '  My UID Test ';
   getEl('uidEnterBtn').click();
+  check(label + ': 18+ age gate shows before chat',
+    !getEl('ageGateModal').classList.contains('hidden'));
+  getEl('ageConfirmBtn').click();
   check(label + ': Enter normalizes spaces to dashes', getEl('uidInput').value === 'my-uid-test');
   check(label + ': Enter visibly reacts (Connecting…)', getEl('uidEnterBtn').textContent === 'Connecting…');
 

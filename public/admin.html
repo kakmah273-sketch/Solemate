@@ -364,6 +364,10 @@
       <div class="grow"><b>Typing indicator</b><span class="muted small">“Typing…” shown to the other person</span></div>
       <label class="switch"><input type="checkbox" id="ctlTyping" data-feature="typingEnabled" /><span class="track"></span></label>
     </div>
+    <div class="toggle-row">
+      <div class="grow"><b>18+ age gate</b><span class="muted small">Visitors confirm they are 18+ before chatting (self-declaration)</span></div>
+      <label class="switch"><input type="checkbox" id="ctlAgeGate" data-feature="ageGateEnabled" /><span class="track"></span></label>
+    </div>
     <h3 style="margin:20px 0 4px;font-size:1rem">Site content</h3>
     <p class="muted small">Homepage and chat wording, applied instantly without redeploying.</p>
     <div class="toggle-row">
@@ -372,7 +376,7 @@
     </div>
     <div class="toggle-row">
       <div class="grow"><b>Homepage line</b><span class="muted small">Shown on the site; empty restores the default</span></div>
-      <input id="ctlHeroTagline" data-content="heroTagline" type="text" maxlength="120" placeholder="Chat live, or with your people by UID." style="width:min(320px,60vw)" aria-label="Homepage line" />
+      <input id="ctlHeroTagline" data-content="heroTagline" type="text" maxlength="120" placeholder="Meet someone new. Every next." style="width:min(320px,60vw)" aria-label="Homepage line" />
     </div>
     <div class="toggle-row">
       <div class="grow"><b>Direct Live Chat title</b><span class="muted small">Shown on the site; empty restores the default</span></div>
@@ -421,6 +425,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=31"></script>
+<script src="/admin.js?v=32"></script>
 </body>
 </html>

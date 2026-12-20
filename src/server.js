@@ -137,6 +137,15 @@ function createServer(options = {}) {
     next();
   });
   const publicDir = path.join(__dirname, '..', 'public');
+  // v32: share image served from code (base64 module) so it survives
+  // snapshot pushes that cannot carry PNG binaries — /og-image.png
+  // previously 404'd on the live site.
+  app.get('/og-image.png', (req, res) => {
+    const { OG_IMAGE_PNG_BASE64 } = require('./og-image');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(Buffer.from(OG_IMAGE_PNG_BASE64, 'base64'));
+  });
   app.use(express.static(publicDir, {
     maxAge: '1h', index: 'index.html',
     setHeaders(res, filePath) {
@@ -181,11 +190,11 @@ function createServer(options = {}) {
     'stickersEnabled', 'gifsEnabled', 'reactionsEnabled',
     'messageEditEnabled', 'disappearingEnabled', 'viewOnceEnabled',
     'chatLockEnabled', 'fingerprintEnabled', 'privacyControlsEnabled',
-    'typingEnabled',
+    'typingEnabled', 'ageGateEnabled',
   ];
   const CONTENT_DEFAULTS = {
     siteName: 'Soulmate',
-    heroTagline: 'Chat live, or with your people by UID.',
+    heroTagline: 'Meet someone new. Every next.',
     liveTitle: 'Direct Live Chat',
     liveLine: 'Connect with someone online now.',
     uidTitle: 'Search UID',
@@ -227,9 +236,16 @@ function createServer(options = {}) {
   const featuresView = () => Object.fromEntries(
     FEATURE_KEYS.map((k) => [k, featureOn(k)]));
   const contentView = () => Object.fromEntries(
-    Object.keys(CONTENT_DEFAULTS).map((k) => [k,
-      String((siteSettings.content && siteSettings.content[k]) ||
-        CONTENT_DEFAULTS[k])]));
+    Object.keys(CONTENT_DEFAULTS).map((k) => {
+      let v = String((siteSettings.content && siteSettings.content[k]) ||
+        CONTENT_DEFAULTS[k]);
+      // v32: owner tagline supersedes the old saved default wording.
+      if (k === 'heroTagline' &&
+          v === 'Chat live, or with your people by UID.') {
+        v = CONTENT_DEFAULTS.heroTagline;
+      }
+      return [k, v];
+    }));
   const publicSettings = () => ({
     maintenance: Boolean(siteSettings.maintenance),
     liveChatEnabled: Boolean(siteSettings.liveChatEnabled),
@@ -261,9 +277,13 @@ function createServer(options = {}) {
       uptimeSec: Math.round(process.uptime()),
     });
   });
-  // Public stats carry NO online count (owner: a small number makes
-  // the site look empty). Real counts live in /api/admin/stats only.
-  app.get('/api/stats', (req, res) => res.json({ ok: true, live: true }));
+  // v32 spec: real online counter (actual connected devices, count
+  // only — no identities). Never hardcoded or simulated.
+  const publicStats = () => ({
+    ok: true, live: true, online: online.size,
+    waiting: waiting.length, liveChats: livePairs.size,
+  });
+  app.get('/api/stats', (req, res) => res.json(publicStats()));
   app.get('/api/site-settings', async (req, res) => {
     await ensureSettings();
     res.json({ ok: true, settings: publicSettings() });
@@ -883,7 +903,7 @@ function createServer(options = {}) {
     return delivered;
   }
   function emitStats() {
-    io.emit('stats', { live: true }); // no public online count
+    io.emit('stats', publicStats()); // v32 real count only
   }
   /* Group-room presence: members with nickname + online flag.
      `me` is relative to the recipient device. */
@@ -1205,25 +1225,61 @@ function createServer(options = {}) {
     if (ch.type === 'live') endLivePair(socket, reason);
     else socket.data.channel = null; // room membership persists in DB
   }
+  /* v32 server-authoritative matching. The claim is atomic within
+     this process: a candidate is removed from the queue and marked
+     claimed SYNCHRONOUSLY before any await, so two concurrent joins
+     can never claim the same stranger (duplicate match). One active
+     live conversation per device is enforced across all its sockets.
+     Multi-instance scale would move this queue to Redis atomic ops. */
+  function deviceLiveState(deviceId, exceptSocket) {
+    for (const pair of livePairs.values()) {
+      if (pair.sockets.some((s) => s !== exceptSocket &&
+          s.data.device && s.data.device.id === deviceId)) return 'paired';
+    }
+    if (waiting.some((s) => s !== exceptSocket &&
+        s.data.device && s.data.device.id === deviceId)) return 'waiting';
+    return null;
+  }
   async function tryMatch(socket) {
+    if (deviceLiveState(socket.data.device.id, socket)) {
+      return { ok: false, error: 'already_in_live_chat',
+        message: 'You are already in a live chat on this device.' };
+    }
     // Find the longest-waiting compatible stranger: not same device,
-    // not a blocked device pair.
-    for (let i = 0; i < waiting.length; i++) {
-      const other = waiting[i];
-      if (other === socket || !other.connected) continue;
-      if (other.data.device.id === socket.data.device.id) continue;
-      if (await db.isBlockedPair(socket.data.device.id, other.data.device.id)) continue;
-      waiting.splice(i, 1);
+    // not a blocked device pair. Claim synchronously, then verify.
+    const tried = new Set();
+    for (;;) {
+      let claimed = null;
+      for (let i = 0; i < waiting.length; i++) {
+        const other = waiting[i];
+        if (other === socket || !other.connected || other.data.matchClaimed || tried.has(other)) continue;
+        if (!other.data.device || other.data.device.id === socket.data.device.id) continue;
+        waiting.splice(i, 1);          // atomic claim (sync)
+        other.data.matchClaimed = true;
+        claimed = other;
+        break;
+      }
+      if (!claimed) break;
+      const blocked = await db.isBlockedPair(
+        socket.data.device.id, claimed.data.device.id).catch(() => false);
+      claimed.data.matchClaimed = false;
+      tried.add(claimed);
+      if (!claimed.connected || blocked ||
+          deviceLiveState(claimed.data.device.id, claimed)) {
+        if (claimed.connected && blocked) waiting.push(claimed);
+        continue; // try next candidate; never match blocked/self/dup
+      }
       removeFromWaiting(socket);
+      const other = claimed;
       const channelId = 'live:' + crypto.randomUUID();
       const pair = {
         sockets: [socket, other],
         consent: new Map([[socket.id, false], [other.id, false]]),
         messages: new Map(), recent: [],
         reactions: new Map(),
-        receipts: new Map(), // msgId -> Map(deviceHash -> receipt)
-        stars: new Map(),    // deviceHash -> Set(messageId)
-        hidden: new Set(),   // `${deviceHash}|${messageId}`
+        receipts: new Map(),
+        stars: new Map(),
+        hidden: new Set(),
         pinnedMessageId: null,
       };
       livePairs.set(channelId, pair);
@@ -1337,6 +1393,7 @@ function createServer(options = {}) {
       await db.touchDeviceLastSeen(hash).catch(() => {});
       device = await db.getDevice(hash) || device;
       socket.data.device = device;
+      socket.data.ageConfirmed = payload.ageConfirmed === true;
       if (!online.has(hash)) online.set(hash, new Set());
       online.get(hash).add(socket.id);
       emitStats();
@@ -1391,10 +1448,21 @@ function createServer(options = {}) {
       done({ ok: true, privacy });
     }));
 
+    socket.on('age_confirm', guard(async (payload, done) => {
+      socket.data.ageConfirmed = payload.confirmed === true;
+      done({ ok: true, ageConfirmed: socket.data.ageConfirmed });
+    }));
+    const ageGateError = () => (featureOn('ageGateEnabled') &&
+      !socket.data.ageConfirmed)
+      ? { ok: false, error: 'age_confirmation_required',
+          message: 'Soulmate is 18+ only. Please confirm your age first.' }
+      : null;
+
     /* ---- option 1: direct live chat ---- */
     socket.on('live_join', guard(async (payload, done) => {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
+      const ageErr = ageGateError(); if (ageErr) return done(ageErr);
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
       if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
       if (!siteSettings.liveChatEnabled) return done({ ok: false, error: 'live_disabled', message: 'Direct Live Chat is turned off right now.' });
@@ -1405,9 +1473,11 @@ function createServer(options = {}) {
     socket.on('live_next', guard(async (payload, done) => {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
+      const ageErr = ageGateError(); if (ageErr) return done(ageErr);
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
       if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
       if (!siteSettings.liveChatEnabled) return done({ ok: false, error: 'live_disabled', message: 'Direct Live Chat is turned off right now.' });
+      if (!takeToken(`${device.id}:livenext`, 6, 10000)) return done({ ok: false, error: 'rate_limited', message: 'Slow down a moment before the next person.' });
       leaveChannel(socket, 'next');
       done(await tryMatch(socket));
     }));
@@ -1600,6 +1670,7 @@ function createServer(options = {}) {
     async function handleRoomJoin(payload, done) {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
+      const ageErr = ageGateError(); if (ageErr) return done(ageErr);
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
       if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
       if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled', message: 'UID group chat is turned off right now.' });

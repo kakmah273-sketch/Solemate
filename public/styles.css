@@ -2356,3 +2356,39 @@ body{overscroll-behavior-y:none}
   .chat-shell .msg-wrap.msg-in,.chat-shell .composer.has-text #sendBtn{animation:none}
   .chat-shell .jump-bottom-btn,.chat-shell #voiceBtn,.chat-shell #sendBtn{transition:none}
 }
+
+/* --- v32 spec: tagline, real online counter, 18+ gate, searching
+   animation, prominent NEXT/Disconnect, light grey incoming --- */
+.chat-shell .msg.peer{background:#f0f2f5}
+.chat-shell .msg.peer::before{background:#f0f2f5}
+.chat-shell .typing-bubble{background:#f0f2f5}
+.live-action-bar{display:flex;gap:10px;padding:8px 10px 2px;background:transparent}
+.live-action-bar.hidden{display:none}
+.disconnect-btn{flex:0 0 auto;min-height:52px;padding:0 20px;border-radius:999px;
+  border:1.5px solid #d32f2f;background:#fff;color:#d32f2f;font-weight:700;
+  font-size:1rem;cursor:pointer}
+.disconnect-btn:hover{background:#fdecea}
+.next-big-btn{flex:1;min-height:52px;border:0;border-radius:999px;background:#00a884;
+  color:#fff;font-weight:800;font-size:1.15rem;letter-spacing:.06em;cursor:pointer;
+  box-shadow:0 2px 8px rgba(0,168,132,.4)}
+.next-big-btn:hover{background:#008f72}
+.next-big-btn:active,.disconnect-btn:active{transform:scale(.98)}
+.searching-rings{position:relative;width:120px;height:120px;margin:0 auto 18px;
+  display:flex;align-items:center;justify-content:center}
+.search-ring{position:absolute;inset:0;border-radius:50%;
+  border:2px solid rgba(0,168,132,.55);animation:searchPulse 1.8s ease-out infinite}
+.search-ring:nth-child(2){animation-delay:.6s}
+.search-ring:nth-child(3){animation-delay:1.2s}
+@keyframes searchPulse{0%{transform:scale(.45);opacity:.9}100%{transform:scale(1);opacity:0}}
+.search-avatar{width:58px;height:58px;border-radius:50%;background:#00a884;color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:1.6rem;font-weight:800;
+  animation:searchBob 1.8s ease-in-out infinite}
+@keyframes searchBob{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+@media (prefers-reduced-motion:reduce){
+  .search-ring,.search-avatar{animation:none}
+}
+.age-gate-card{text-align:center;display:flex;flex-direction:column;gap:12px}
+.age-badge{width:64px;height:64px;margin:0 auto;border-radius:50%;
+  border:3px solid #d32f2f;color:#d32f2f;display:flex;align-items:center;
+  justify-content:center;font-weight:800;font-size:1.25rem}
+.age-gate-note{color:var(--muted);font-size:.9rem}

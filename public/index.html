@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Soulmate — Live Chat & Private UID Chat</title>
-  <meta name="description" content="Soulmate: tap Direct Live Chat to talk one-to-one with someone online now, or share a UID with your people for a group chat of up to 20 that is always saved. No sign-up." />
+  <title>SOULMATE — Meet someone new. Every next.</title>
+  <meta name="description" content="SOULMATE — Meet someone new. Every next. 18+ anonymous random one-to-one live chat, or share a UID with your people for a group chat of up to 20. No sign-up." />
   <meta name="keywords" content="live chat, group chat, chat by UID, Soulmate" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#060b16" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Soulmate" />
-  <meta property="og:title" content="Soulmate — Live Chat & Private UID Chat" />
-  <meta property="og:description" content="Direct live chat with someone online now, or a saved UID group chat for up to 20 people." />
-  <meta property="og:image" content="/og-image.png" />
+  <meta property="og:title" content="SOULMATE — Meet someone new. Every next." />
+  <meta property="og:description" content="Meet someone new. Every next. 18+ anonymous random live chat on SOULMATE." />
+  <meta property="og:image" content="https://soulmate-f3ne.onrender.com/og-image.png" />
   <meta property="og:locale" content="en_US" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Soulmate — Live Chat & Private UID Chat" />
-  <meta name="twitter:description" content="Live one-to-one chat, or UID group chat up to 20 people." />
-  <meta name="twitter:image" content="/og-image.png" />
+  <meta name="twitter:title" content="SOULMATE — Meet someone new. Every next." />
+  <meta name="twitter:description" content="Meet someone new. Every next. 18+ anonymous random live chat." />
+  <meta name="twitter:image" content="https://soulmate-f3ne.onrender.com/og-image.png" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=31" />
+  <link rel="stylesheet" href="/styles.css?v=32" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -49,8 +49,8 @@
       </span>
       <span class="brand-text" id="brandText">Soulmate</span>
     </a>
-    <p class="online" title="Chat is open">
-      <span class="dot" aria-hidden="true"></span>Live
+    <p class="online" title="People online now">
+      <span class="dot" aria-hidden="true"></span><span id="onlineCount">Live</span>
     </p>
   </header>
 
@@ -69,7 +69,7 @@
         <div class="hero-main">
           <div class="hero-logo" aria-hidden="true"><svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M27 8c-9.4 0-17 6.7-17 15 0 4.9 2.7 9.3 6.9 12L15 42l7.6-3.4c1.4.3 2.9.4 4.4.4 9.4 0 17-6.7 17-15S36.4 8 27 8Z" fill="#29b6e8"/><path d="M42 22c7.2 1.6 12 6.8 12 13 0 7.2-6.6 13-14.7 13-1.3 0-2.6-.1-3.8-.4L29 50.6l1.7-6.1C27.2 42 25 38.3 25 34.2c0-6.6 5-12 11.7-13.2 1.7-.3 3.5-.3 5.3.1" fill="#0e7ea8" opacity=".92"/><path d="M32 42.5c-4.8-3.4-7.5-5.9-7.5-9 0-2.1 1.6-3.7 3.7-3.7 1.6 0 3 .9 3.8 2.2.8-1.3 2.2-2.2 3.8-2.2 2.1 0 3.7 1.6 3.7 3.7 0 3.1-2.7 5.6-7.5 9Z" fill="#eaf7ff"/></svg></div>
           <h1 id="heroTitle">Soulmate</h1>
-          <p class="hero-sub" id="heroSub">Chat live, or with your people by UID.</p>
+          <p class="hero-sub" id="heroSub">Meet someone new. Every next.</p>
 
           <div class="option-card">
             <h2 class="option-title" id="liveTitle">Direct Live Chat</h2>
@@ -100,7 +100,7 @@
             </div>
           </div>
         </div>
-        <p class="no-signup"><span class="dot" aria-hidden="true"></span>No sign-up</p>
+        <p class="no-signup"><span class="dot" aria-hidden="true"></span>18+ · No sign-up · <span id="onlineCountHome">Live</span></p>
       </div>
 
       <footer class="footer">
@@ -112,9 +112,12 @@
     <!-- Waiting for a live partner -->
     <section id="screen-waiting" class="screen hidden" aria-labelledby="waitingTitle">
       <div class="search-wrap">
-        <div class="spinner" aria-hidden="true"></div>
-        <h2 id="waitingTitle">Looking for someone…</h2>
-        <p class="search-sub">You will connect automatically.</p>
+        <div class="searching-rings" aria-hidden="true">
+          <span class="search-ring"></span><span class="search-ring"></span><span class="search-ring"></span>
+          <span class="search-avatar">?</span>
+        </div>
+        <h2 id="waitingTitle">Searching for someone…</h2>
+        <p class="search-sub">Meet someone new. Every next. You will connect automatically.</p>
         <p class="auth-error hidden" id="waitingError" role="alert"></p>
         <button class="start-btn hidden" id="waitingRetryBtn" type="button">Try again</button>
         <button class="plain-btn" id="waitingCancelBtn" type="button" title="Stop waiting and go back home">Cancel</button>
@@ -320,6 +323,10 @@
           <button class="send-btn small" id="editSaveBtn" type="button">Save</button>
         </div>
 
+        <div class="live-action-bar hidden" id="liveActionBar">
+          <button class="disconnect-btn" id="disconnectBtn" type="button" title="Disconnect and go home">Disconnect</button>
+          <button class="next-big-btn" id="nextBigBtn" type="button" title="End this chat and meet someone new">NEXT ⏭</button>
+        </div>
         <form class="composer" id="composer">
           <span class="composer-pill">
             <button class="emoji-btn" id="emojiBtn" type="button" title="Emoji" aria-label="Insert emoji" aria-expanded="false">😊</button>
@@ -380,6 +387,17 @@
   </main>
 
   <!-- Safety rules -->
+  <div class="modal-backdrop hidden" id="ageGateModal" role="alertdialog" aria-modal="true" aria-labelledby="ageGateTitle">
+    <div class="modal-card age-gate-card">
+      <div class="age-badge" aria-hidden="true">18+</div>
+      <h2 id="ageGateTitle">SOULMATE is for adults only</h2>
+      <p>Meet someone new. Every next.</p>
+      <p class="age-gate-note">By entering, you confirm you are 18 or older. This is your own declaration — no ID is asked for or stored.</p>
+      <button class="start-btn" id="ageConfirmBtn" type="button">I am 18 or older — Enter</button>
+      <button class="plain-btn" id="ageExitBtn" type="button">I am under 18 — Exit</button>
+      <p class="auth-error hidden" id="ageGateError" role="alert"></p>
+    </div>
+  </div>
   <div class="modal-backdrop hidden" id="safetyModal" role="dialog" aria-modal="true" aria-labelledby="safetyTitle">
     <div class="modal">
       <h2 id="safetyTitle">Safety rules</h2>
@@ -614,6 +632,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=31"></script>
+  <script src="/app.js?v=32"></script>
 </body>
 </html>

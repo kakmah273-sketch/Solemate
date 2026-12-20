@@ -249,11 +249,11 @@ const FEATURE_DEFAULTS = {
   reactionsEnabled: true, messageEditEnabled: true,
   disappearingEnabled: true, viewOnceEnabled: true,
   chatLockEnabled: true, fingerprintEnabled: true,
-  privacyControlsEnabled: true, typingEnabled: true,
+  privacyControlsEnabled: true, typingEnabled: true, ageGateEnabled: true,
 };
 const CONTENT_DEFAULTS = {
   siteName: 'Soulmate',
-  heroTagline: 'Chat live, or with your people by UID.',
+  heroTagline: 'Meet someone new. Every next.',
   liveTitle: 'Direct Live Chat',
   liveLine: 'Connect with someone online now.',
   uidTitle: 'Search UID',
@@ -1021,7 +1021,28 @@ function fetchSiteSettings() {
     .then((d) => { if (d && d.settings) applySiteSettings(d.settings); })
     .catch(() => {});
 }
-function startLiveChat() {
+/* v32 18+ age gate: self-declaration stored on this device,
+   confirmed to the server on hello / age_confirm (server-enforced
+   on live_join, live_next and room_join when admin toggle is on). */
+let pendingAgeAction = null;
+function ageConfirmed() { return store.get('ageConfirmed18', false) === true; }
+function requireAge(action) {
+  if (!featureOn('ageGateEnabled') || ageConfirmed()) { action(); return; }
+  pendingAgeAction = action;
+  $('ageGateError').classList.add('hidden');
+  $('ageGateModal').classList.remove('hidden');
+}
+function confirmAge() {
+  store.set('ageConfirmed18', true);
+  $('ageGateModal').classList.add('hidden');
+  const action = pendingAgeAction; pendingAgeAction = null;
+  const go = () => { if (action) action(); };
+  if (socket && socket.connected && helloDone) {
+    socket.emit('age_confirm', { confirmed: true }, () => go());
+  } else go();
+}
+function startLiveChat() { requireAge(startLiveChatInner); }
+function startLiveChatInner() {
   // React instantly, before any network round-trip.
   $('waitingTitle').textContent = 'Connecting…';
   $('waitingError').classList.add('hidden');
@@ -1034,7 +1055,7 @@ function startLiveChat() {
       return;
     }
     if (res.state === 'waiting') {
-      $('waitingTitle').textContent = 'Looking for someone…';
+      $('waitingTitle').textContent = 'Searching for someone…';
       showScreen('waiting');
     } else enterChat(res);
   });
@@ -1061,7 +1082,8 @@ function nextLiveChat() {
 }
 
 /* Option 2: Search UID — both people enter the SAME UID */
-function enterUidChat(rawUid) {
+function enterUidChat(rawUid) { requireAge(() => enterUidChatGated(rawUid)); }
+function enterUidChatGated(rawUid) {
   const uid = normalizeUid(rawUid);
   const prefs = getPrefs(uid);
   if (featureOn('chatLockEnabled') &&
@@ -2240,6 +2262,7 @@ function enterChat(res, opts = {}) {
   jumpUnreadCount = 0;
   $('typingRow').hidden = true;
   $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
+  $('liveActionBar').classList.toggle('hidden', res.mode !== 'live');
   $('uidBar').classList.toggle('hidden', res.mode !== 'room');
   if (res.mode === 'room') $('uidBarText').textContent = res.uid;
   myConsent = Boolean(res.consent && res.consent.you);
@@ -2327,6 +2350,7 @@ function backHome() {
   }
   inChat = false;
   currentConv = null;
+  const lab = $('liveActionBar'); if (lab) lab.classList.add('hidden');
   resetInteractions();
   renderRecentUids();
   showScreen('home');
@@ -3265,6 +3289,7 @@ function showRestricted(helpMessages) {
   restricted = true;
   inChat = false;
   currentConv = null;
+  const lab = $('liveActionBar'); if (lab) lab.classList.add('hidden');
   teardownCall(false);
   cancelRecording();
   closeVideoRecorder();
@@ -3293,9 +3318,14 @@ function ensureSocket() {
   if (typeof io === 'undefined') return null; // caller retries via hello()
   socket = io({ transports: ['websocket', 'polling'], reconnectionAttempts: Infinity });
 
-  // No public online count anywhere: the topbar shows a plain
-  // "Live" indicator. Real counts are admin-only.
-  socket.on('stats', () => {});
+  // v32: real online counter (actual connected devices from server).
+  socket.on('stats', (stats) => {
+    if (!stats || typeof stats.online !== 'number') return;
+    const label = stats.online + ' online';
+    for (const id of ['onlineCount', 'onlineCountHome']) {
+      const el = $(id); if (el) el.textContent = label;
+    }
+  });
   socket.on('restricted', (data) => {
     showRestricted(data && data.helpMessages);
     toast(STR.restricted, 6000);
@@ -3586,7 +3616,7 @@ function hello() {
       if (!socket) { clearTimeout(timer); finish({ ok: false, error: 'no_socket_lib' }); return; }
       const stored = storedPrivacy();
       const send = () => socket.emit('hello',
-        { deviceId: deviceId(), ...(stored ? { privacy: stored } : {}) }, (res) => {
+        { deviceId: deviceId(), ageConfirmed: ageConfirmed(), ...(stored ? { privacy: stored } : {}) }, (res) => {
         clearTimeout(timer);
         if (!res || !res.ok) { finish(res || { ok: false }); return; }
         helloDone = true;
@@ -3784,6 +3814,15 @@ function init() {
     if (currentConv && currentConv.uid) copyText(currentConv.uid);
   });
   $('nextBtn').addEventListener('click', () => { closeOverflowMenu(); nextLiveChat(); });
+  $('nextBigBtn').addEventListener('click', () => nextLiveChat());
+  $('disconnectBtn').addEventListener('click', () => backHome());
+  $('ageConfirmBtn').addEventListener('click', confirmAge);
+  $('ageExitBtn').addEventListener('click', () => {
+    pendingAgeAction = null;
+    const err = $('ageGateError');
+    err.textContent = 'Sorry — SOULMATE is only for people 18 or older.';
+    err.classList.remove('hidden');
+  });
   function closeOverflowMenu() {
     $('overflowMenu').classList.add('hidden');
     $('overflowBtn').setAttribute('aria-expanded', 'false');

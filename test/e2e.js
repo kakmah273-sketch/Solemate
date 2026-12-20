@@ -94,7 +94,7 @@ async function main() {
   async function connectDevice(token = newDeviceToken()) {
     const s = newClient();
     await waitEvent(s, 'connect');
-    const hello = await emitAck(s, 'hello', { deviceId: token });
+    const hello = await emitAck(s, 'hello', { deviceId: token, ageConfirmed: true });
     assert.strictEqual(hello.ok, true, `hello failed: ${JSON.stringify(hello)}`);
     return { socket: s, token, hello };
   }
@@ -114,13 +114,26 @@ async function main() {
     assert.ok(home.includes('No sign-up'), 'No sign-up kept');
     assert.ok(!home.includes('status-strip'), 'status strip removed (minimal homepage)');
     assert.ok(home.includes('class="uid-input"'), 'full-width UID input');
-    assert.ok(!home.includes('onlineCount') && !home.includes('waitingOnline')
-      && !home.includes('people online'), 'no public online count anywhere');
-    assert.ok(home.includes('>Live</p>') || home.includes('Live\n    </p>'),
-      'simple Live indicator instead of a number');
-    assert.ok(home.includes('Looking for someone…'), 'waiting screen without counts');
+    assert.ok(home.includes('Meet someone new. Every next.'), 'v32 tagline');
+    assert.ok(home.includes('id="onlineCount"'), 'v32 real online counter element');
+    assert.ok(home.includes('ageGateModal') && home.includes('18+'),
+      'v32 age gate present');
+    assert.ok(home.includes('nextBigBtn') && home.includes('disconnectBtn'),
+      'v32 prominent NEXT + Disconnect');
+    assert.ok(home.includes('Searching for someone…'), 'searching screen');
+    assert.ok(home.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
+      'absolute og:image URL');
     const pubStats = (await api('/api/stats')).data;
-    assert.strictEqual(pubStats.online, undefined, 'public stats hide online count');
+    assert.strictEqual(typeof pubStats.online, 'number',
+      'public stats carry REAL online count');
+    const ogRes = await fetch(`${base}/og-image.png`);
+    assert.strictEqual(ogRes.status, 200, 'og-image route 200');
+    assert.ok(/image\/png/.test(ogRes.headers.get('content-type') || ''),
+      'og-image content-type png');
+    const ogBytes = Buffer.from(await ogRes.arrayBuffer());
+    assert.ok(ogBytes.length > 1000 &&
+      ogBytes[0] === 0x89 && ogBytes[1] === 0x50,
+      'og-image PNG magic bytes');
     // PIN-lock inputs use type="password"; no password account wording.
     assert.ok(!/password/i.test(home.replace(/type="password"/g, '')),
       'no password anywhere on homepage (PIN input type aside)');
@@ -1617,6 +1630,101 @@ async function main() {
       voAdmin25.mediaSize === 0 && !voAdmin25.caption && !voAdmin25.data,
       'view-once admin placeholder still enforced in v25');
     ok('admin v25: overview/users/room visibility, privacy promises kept');
+
+
+    /* ---------- v32 spec: age gate, matching rules, counter ---------- */
+    const statsBefore = (await api('/api/stats')).data;
+    assert.ok(statsBefore.online >= 1, 'online counter is a real count');
+    // Age gate: no confirmation -> cannot join; confirm -> can.
+    const ageSock = newClient();
+    await waitEvent(ageSock, 'connect');
+    await emitAck(ageSock, 'hello', { deviceId: newDeviceToken() });
+    const ageBlocked = await emitAck(ageSock, 'live_join', {});
+    assert.strictEqual(ageBlocked.error, 'age_confirmation_required',
+      'under-18/unconfirmed blocked from live chat');
+    await emitAck(ageSock, 'age_confirm', { confirmed: true });
+    const ageJoin = await emitAck(ageSock, 'live_join', {});
+    assert.strictEqual(ageJoin.ok, true, 'confirmed adult can join');
+    await emitAck(ageSock, 'live_leave', {});
+    ageSock.disconnect();
+    ok('v32: 18+ age gate server-enforced');
+
+    // Self-match + one active conversation per device.
+    const selfToken = newDeviceToken();
+    const selfA = await connectDevice(selfToken);
+    const selfB = await connectDevice(selfToken);
+    const selfJoin = await emitAck(selfA.socket, 'live_join', {});
+    assert.strictEqual(selfJoin.state, 'waiting');
+    const selfSecond = await emitAck(selfB.socket, 'live_join', {});
+    assert.strictEqual(selfSecond.ok, false, 'same device second socket rejected');
+    assert.strictEqual(selfSecond.error, 'already_in_live_chat',
+      'one active live conversation per user, never self-match');
+    await emitAck(selfA.socket, 'live_leave', {});
+    selfA.socket.disconnect(); selfB.socket.disconnect();
+    ok('v32: never self-match, one active conversation per user');
+
+    // Concurrent joins: no duplicate matches.
+    const quad = [];
+    for (let i = 0; i < 4; i++) quad.push(await connectDevice());
+    const quadMatched = quad.map((d) =>
+      waitEvent(d.socket, 'live_matched').catch(() => null));
+    const quadJoins = await Promise.all(
+      quad.map((d) => emitAck(d.socket, 'live_join', {})));
+    const quadChannels = new Set();
+    quadJoins.forEach((j) => { if (j.channelId) quadChannels.add(j.channelId); });
+    const quadEvents = await Promise.race([
+      Promise.all(quadMatched), sleep(600).then(() => [])]);
+    quadEvents.forEach((e) => { if (e && e.channelId) quadChannels.add(e.channelId); });
+    assert.strictEqual(quadChannels.size, 2,
+      '4 concurrent joins form exactly 2 pairs, no duplicates');
+    for (const d of quad) {
+      await emitAck(d.socket, 'live_leave', {}).catch(() => {});
+      d.socket.disconnect();
+    }
+    await sleep(150);
+    ok('v32: concurrent matching, no duplicate active matches');
+
+    // NEXT closes previous, rematches; stale messages rejected;
+    // disconnect notifies partner; live text not stored in DB.
+    const nx = await connectDevice();
+    const ny = await connectDevice();
+    await emitAck(nx.socket, 'live_join', {});
+    const nyMatchedP = waitEvent(nx.socket, 'live_matched');
+    const nyJoin = await emitAck(ny.socket, 'live_join', {});
+    const nxMatched = await nyMatchedP;
+    const oldChan = nyJoin.channelId;
+    assert.strictEqual(nxMatched.channelId, oldChan);
+    const liveSecret = 'live-ephemeral-' + Date.now();
+    assert.strictEqual((await emitAck(nx.socket, 'message',
+      { channelId: oldChan, text: liveSecret })).ok, true);
+    const nz = await connectDevice();
+    assert.strictEqual((await emitAck(nz.socket, 'live_join', {})).state,
+      'waiting');
+    const nyLeftP = waitEvent(ny.socket, 'partner_left');
+    const nzMatchedP = waitEvent(nz.socket, 'live_matched');
+    const nxNext = await emitAck(nx.socket, 'live_next', {});
+    assert.strictEqual(nxNext.state, 'matched', 'NEXT rematches');
+    assert.notStrictEqual(nxNext.channelId, oldChan, 'NEXT new channel');
+    assert.strictEqual((await nzMatchedP).channelId, nxNext.channelId);
+    assert.strictEqual((await nyLeftP).channelId, oldChan,
+      'previous partner notified on NEXT');
+    const stale = await emitAck(nx.socket, 'message',
+      { channelId: oldChan, text: 'stale should not arrive' });
+    assert.strictEqual(stale.ok, false, 'stale message to old channel rejected');
+    const stale2 = await emitAck(ny.socket, 'message',
+      { channelId: oldChan, text: 'stale from old partner' });
+    assert.strictEqual(stale2.ok, false, 'old partner cannot message closed chat');
+    const storedLive = await db.q(
+      'SELECT id FROM room_messages WHERE text = ?', [liveSecret]);
+    assert.strictEqual(storedLive.length, 0,
+      'live 1-to-1 messages are not permanently stored');
+    const nxLeftP = waitEvent(nx.socket, 'partner_left');
+    nz.socket.disconnect();
+    assert.strictEqual((await nxLeftP).reason, 'disconnected',
+      'disconnect notifies partner');
+    await emitAck(nx.socket, 'live_leave', {}).catch(() => {});
+    nx.socket.disconnect(); ny.socket.disconnect();
+    ok('v32: NEXT/stale/disconnect/ephemeral live chat');
 
     // Change password: old session + old password die, new works.
     const oldCookie = adminCookie;
