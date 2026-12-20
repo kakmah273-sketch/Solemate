@@ -90,6 +90,8 @@ let restricted = false;
 let currentConv = null;      // {channelId, peerName, mode, uid, blocked, members, memberCount, onlineCount, isGroup}
 let inChat = false;
 let helloDone = false;
+let roomJoinedSocketId = null; // v34: silent UID-room rejoin on reconnect
+let roomRejoinInFlight = false;
 let typingTimer = null;
 let peerTypingTimer = null;
 let typers = new Map();      // slot/nickname -> {nickname, timer}
@@ -292,6 +294,20 @@ function applyChatPrefs() {
   } else {
     shell.style.backgroundImage = '';
   }
+}
+/* v34 dark mode: device-wide, persisted, applies immediately to
+   the chat shell only. Toggling never navigates or disconnects. */
+function darkModeOn() { return store.get('darkMode', false) === true; }
+function applyDarkMode() {
+  const on = darkModeOn();
+  const shell = $('chatShell');
+  if (shell && shell.dataset) shell.dataset.mode = on ? 'dark' : 'light';
+  const btn = $('darkModeBtn');
+  if (btn) {
+    btn.textContent = 'Dark mode: ' + (on ? 'On' : 'Off');
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  return on;
 }
 function getDrafts() { return store.get('drafts', {}) || {}; }
 function saveDraft(key, text) {
@@ -523,47 +539,84 @@ function showScreen(name) {
   }
   window.scrollTo({ top: 0 });
   // Phone back from chat/waiting returns home instead of leaving.
-  if (name !== 'home') ensureBackGuard();
-  else if (!anyLayerOpen()) consumeBackGuard();
+  // v34: only ever ADD guard entries here — never history.back() to
+  // "consume" one. A programmatic traversal racing a settings tap /
+  // manual close could pop past the chat and cut it (owner report).
+  syncBackGuard();
+  maybeReloadForSw();
 }
 /* Phone back button (owner request): back from chat settings or any
    function returns to the chat underneath — it must never throw the
-   user out of the site. A single history guard entry is pushed when
-   entering chat/waiting or opening any layer; popstate closes the
-   top layer first, then chat -> home, waiting -> home. On the home
-   screen with nothing open, back behaves normally. */
-const BACK_LAYERS = ['warningAlert', 'pinModal', 'settingsModal',
-  'forwardModal', 'starredModal', 'infoModal', 'reportModal',
-  'safetyModal', 'msgMenu', 'overflowMenu', 'attachSheet',
-  'stickerPanel', 'emojiPanel',
+   user out of the site or disconnect the chat.
+   v34 root-cause fix: the old design kept ONE guard entry and called
+   history.back() programmatically to "consume" it on manual close /
+   going home, with a suppress flag for the resulting popstate. That
+   asynchronous traversal could race taps and manual closes, desync
+   the boolean, and a later back press popped past the chat (owner:
+   tapping settings items then back cut the chat to home).
+   New design: depth-counted guard entries, pre-pushed on the user's
+   own tap (entering chat/waiting, opening each layer). Manual closes
+   and settings toggles NEVER touch history. Phone back pops one
+   guard and: closes the top layer only, or chat/waiting -> home, or
+   (home, nothing open) continues traversing to actually leave.
+   Leftover guard entries are harmless: they are reused on re-entry
+   and chained through in one press when leaving from home. */
+const BACK_LAYERS = ['warningAlert', 'ageGateModal', 'pinModal',
+  'settingsModal', 'forwardModal', 'starredModal', 'infoModal',
+  'reportModal', 'safetyModal', 'msgMenu', 'overflowMenu',
+  'attachSheet', 'stickerPanel', 'emojiPanel',
   'imagePreviewBar', 'selectBar', 'editBar', 'replyBar', 'helpPanel'];
 let currentScreen = 'home';
-let backGuardActive = false;
-let suppressNextPop = false;
+let backGuardDepth = 0;
+let pendingLeavePops = 0;
+let pendingLeaveTimer = null;
 let backNavReady = false;
-function ensureBackGuard() {
-  if (backGuardActive || typeof history === 'undefined' || !history.pushState) return;
-  try {
-    history.pushState({ soulmateBackGuard: true }, '');
-    backGuardActive = true;
-  } catch { /* history unavailable: in-app back buttons still work */ }
-}
-function consumeBackGuard() {
-  if (!backGuardActive || typeof history === 'undefined') return;
-  backGuardActive = false;
-  suppressNextPop = true;
-  try { history.back(); } catch { suppressNextPop = false; }
-}
+let pendingSwReload = false;
 function isLayerOpen(id) {
   const el = $(id);
   return Boolean(el && el.classList && !el.classList.contains('hidden'));
 }
-function anyLayerOpen() {
-  return selectMode || BACK_LAYERS.some(isLayerOpen);
+function openLayerCount() {
+  return (selectMode ? 1 : 0) + BACK_LAYERS.filter(isLayerOpen).length;
+}
+function anyLayerOpen() { return openLayerCount() > 0; }
+/* Pure back state machine (unit-tested in homepage-clicks). */
+function desiredBackGuardDepth(screen, layerCount) {
+  return (screen !== 'home' ? 1 : 0) + Math.max(0, layerCount || 0);
+}
+function phoneBackAction(screen, layerCount) {
+  if (layerCount > 0) return 'close-layer';
+  if (screen === 'chat') return 'chat-home';
+  if (screen === 'waiting') return 'waiting-home';
+  if (screen === 'restricted') return 'restricted-home';
+  return 'leave';
+}
+function syncBackGuard() {
+  if (typeof history === 'undefined' || !history.pushState) return;
+  const desired = desiredBackGuardDepth(currentScreen, openLayerCount());
+  while (backGuardDepth < desired) {
+    try {
+      history.pushState({ soulmateBackGuard: true }, '');
+      backGuardDepth += 1;
+    } catch { return; }
+  }
+}
+function ensureBackGuard() { syncBackGuard(); }
+function continueLeaving() {
+  pendingLeavePops += 1;
+  if (pendingLeaveTimer) clearTimeout(pendingLeaveTimer);
+  // If the traversal leaves the document (or there is nowhere to go)
+  // no popstate arrives here; do not let the pending flag swallow a
+  // later genuine back press.
+  pendingLeaveTimer = setTimeout(() => { pendingLeavePops = 0; }, 900);
+  try { history.back(); } catch { pendingLeavePops = 0; }
 }
 function closeTopLayer() {
   const hide = (id) => { const el = $(id); if (el) el.classList.add('hidden'); };
   if (isLayerOpen('warningAlert')) { hide('warningAlert'); return true; }
+  if (isLayerOpen('ageGateModal')) {
+    pendingAgeAction = null; hide('ageGateModal'); return true;
+  }
   if (isLayerOpen('pinModal')) { pendingLockedUid = null; hide('pinModal'); return true; }
   for (const id of ['settingsModal', 'forwardModal', 'starredModal',
                     'infoModal', 'reportModal', 'safetyModal']) {
@@ -587,33 +640,55 @@ function closeTopLayer() {
   return false;
 }
 function handlePhoneBack() {
-  backGuardActive = false;
-  if (closeTopLayer()) {
-    // Back landed on the chat (or home) underneath the layer.
-    if (currentScreen !== 'home' || anyLayerOpen()) ensureBackGuard();
+  if (backGuardDepth > 0) backGuardDepth -= 1;
+  const action = phoneBackAction(currentScreen, openLayerCount());
+  if (action === 'close-layer') {
+    closeTopLayer();
+    // Still in the same chat underneath, still connected. Remaining
+    // guard depth already covers the screen; sync only tops up if a
+    // layer was opened without a guard (e.g. after a reload).
+    syncBackGuard();
+    maybeReloadForSw();
     return;
   }
-  if (currentScreen === 'chat') { backHome(); return; }
-  if (currentScreen === 'waiting') {
+  if (action === 'chat-home') { backHome(); return; }
+  if (action === 'waiting-home') {
     if (socket) socket.emit('live_leave', {});
     showScreen('home');
     return;
   }
-  if (currentScreen === 'restricted') { showScreen('home'); return; }
-  // Home with nothing open: guard already consumed, next back leaves.
+  if (action === 'restricted-home') { showScreen('home'); return; }
+  // Home with nothing open: this press means leave. Chain through
+  // any leftover guard entries in the same press.
+  continueLeaving();
 }
 function initBackNavigation() {
   if (backNavReady || typeof window === 'undefined' ||
       !window.addEventListener) return;
   backNavReady = true;
   window.addEventListener('popstate', () => {
-    if (suppressNextPop) { suppressNextPop = false; return; }
+    if (pendingLeavePops > 0) {
+      pendingLeavePops -= 1;
+      if (backGuardDepth > 0) backGuardDepth -= 1;
+      if (currentScreen === 'home' && openLayerCount() === 0) {
+        continueLeaving();
+      } else {
+        // User re-entered a chat/layer before the chained traversal
+        // landed: swallow it, never navigate away from the chat.
+        pendingLeavePops = 0;
+        syncBackGuard();
+      }
+      return;
+    }
     handlePhoneBack();
   });
   if (typeof MutationObserver !== 'undefined') {
+    // Opening a layer tops up guard depth on the user's tap. Closing
+    // one manually (Done / back arrow / backdrop / settings toggle
+    // re-render) changes nothing in history — that is the v34 fix.
     const observer = new MutationObserver(() => {
-      if (anyLayerOpen()) ensureBackGuard();
-      else if (currentScreen === 'home') consumeBackGuard();
+      syncBackGuard();
+      maybeReloadForSw();
     });
     for (const id of BACK_LAYERS) {
       const el = $(id);
@@ -622,6 +697,19 @@ function initBackNavigation() {
       }
     }
   }
+}
+/* v34: a service-worker update must never reload the page out of a
+   live chat or open settings (that cuts the chat). Defer the reload
+   until the user is back on home with nothing open. */
+function maybeReloadForSw() {
+  if (!pendingSwReload) return;
+  if (currentScreen !== 'home' || openLayerCount() > 0) return;
+  pendingSwReload = false;
+  try {
+    if (sessionStorage.getItem('soulmate:sw-reloaded')) return;
+    sessionStorage.setItem('soulmate:sw-reloaded', '1');
+  } catch { /* private mode: still reload once below */ }
+  window.location.reload();
 }
 
 function initialOf(name) {
@@ -2129,16 +2217,18 @@ function enterChat(res, opts = {}) {
     chatName: res.chatName || '',
   };
   inChat = true;
+  roomJoinedSocketId = res.mode === 'room' && socket ? socket.id : null;
   resetInteractions();
   clearPendingImage();
   $('messages').innerHTML = '';
   jumpUnreadCount = 0;
   $('typingRow').hidden = true;
   $('nextBtn').classList.toggle('hidden', res.mode !== 'live');
-  $('liveActionBar').classList.toggle('hidden', res.mode !== 'live');
+  $('disconnectBtn').classList.toggle('hidden', res.mode !== 'live');
   $('uidBar').classList.toggle('hidden', res.mode !== 'room');
   if (res.mode === 'room') $('uidBarText').textContent = res.uid;
   applyChatPrefs();
+  applyDarkMode();
   updateChatHeader();
   updateBlockedBar();
   showScreen('chat');
@@ -2217,7 +2307,8 @@ function backHome() {
   }
   inChat = false;
   currentConv = null;
-  const lab = $('liveActionBar'); if (lab) lab.classList.add('hidden');
+  const nb = $('nextBtn'); if (nb) nb.classList.add('hidden');
+  const db = $('disconnectBtn'); if (db) db.classList.add('hidden');
   resetInteractions();
   renderRecentUids();
   showScreen('home');
@@ -2538,7 +2629,8 @@ function showRestricted(helpMessages) {
   restricted = true;
   inChat = false;
   currentConv = null;
-  const lab = $('liveActionBar'); if (lab) lab.classList.add('hidden');
+  const nb = $('nextBtn'); if (nb) nb.classList.add('hidden');
+  const db = $('disconnectBtn'); if (db) db.classList.add('hidden');
   if (Array.isArray(helpMessages)) renderHelpMessages(helpMessages);
   if (helpMessages && helpMessages.length) $('helpPanel').classList.remove('hidden');
   showScreen('restricted');
@@ -2571,6 +2663,8 @@ function ensureSocket() {
     for (const id of ['onlineCount', 'onlineCountHome']) {
       const el = $(id); if (el) el.textContent = label;
     }
+    const chatCount = $('onlineCountChat');
+    if (chatCount) chatCount.textContent = String(stats.online);
   });
   socket.on('restricted', (data) => {
     showRestricted(data && data.helpMessages);
@@ -2776,8 +2870,51 @@ function ensureSocket() {
   });
 
   socket.on('connect', () => { hello(); });
-  socket.on('disconnect', () => { helloDone = false; });
+  socket.on('disconnect', () => {
+    helloDone = false;
+    roomJoinedSocketId = null;
+    if (inChat && currentConv && currentConv.mode === 'live' &&
+        !currentConv.blocked) {
+      currentConv.peerOnline = false;
+      currentConv.blocked = true;
+      updateChatHeader();
+      updateBlockedBar();
+      $('blockedBar').classList.add('hidden');
+      addMessage('Connection lost. Tap NEXT to meet someone new, or go back.', 'system');
+    } else if (inChat && currentConv) {
+      updateChatHeader();
+    }
+  });
   return socket;
+}
+
+/* v34: if the socket dropped while a UID chat (or its settings) was
+   open — file picker, fingerprint prompt, brief network loss —
+   silently rejoin the same room on reconnect. Messages on screen,
+   settings state and the chat itself are never cleared. */
+function maybeRejoinRoom() {
+  if (!socket || !socket.connected || roomRejoinInFlight) return;
+  if (!inChat || !currentConv || currentConv.mode !== 'room' ||
+      !currentConv.uid) return;
+  if (roomJoinedSocketId && roomJoinedSocketId === socket.id) return;
+  const uid = currentConv.uid;
+  roomRejoinInFlight = true;
+  socket.emit('room_join', { uid }, (res) => {
+    roomRejoinInFlight = false;
+    if (!res || !res.ok) return;
+    if (!inChat || !currentConv || currentConv.uid !== uid) return;
+    roomJoinedSocketId = socket.id;
+    currentConv.channelId = res.channelId;
+    currentConv.blocked = Boolean(res.blocked);
+    applyMembers(res);
+    renderingHistory = true;
+    for (const m of res.messages || []) {
+      if (!msgRegistry.has(m.id)) renderHistoryMessage(m);
+    }
+    renderingHistory = false;
+    updateChatHeader();
+    updateBlockedBar();
+  });
 }
 function hello() {
   return new Promise((resolve) => {
@@ -2804,6 +2941,7 @@ function hello() {
         else restricted = false;
         renderRecentUids();
         fetchRecentSummary();
+        maybeRejoinRoom();
         finish(res);
       });
       if (socket.connected) send();
@@ -2985,9 +3123,9 @@ function init() {
   $('uidBarCopyBtn').addEventListener('click', () => {
     if (currentConv && currentConv.uid) copyText(currentConv.uid);
   });
-  $('nextBtn').addEventListener('click', () => { closeOverflowMenu(); nextLiveChat(); });
-  $('nextBigBtn').addEventListener('click', () => nextLiveChat());
-  $('disconnectBtn').addEventListener('click', () => backHome());
+  // v34: NEXT sits beside the composer; Disconnect is in the menu.
+  $('nextBtn').addEventListener('click', () => nextLiveChat());
+  $('disconnectBtn').addEventListener('click', () => { closeOverflowMenu(); backHome(); });
   $('ageConfirmBtn').addEventListener('click', confirmAge);
   $('ageExitBtn').addEventListener('click', () => {
     pendingAgeAction = null;
@@ -3385,6 +3523,11 @@ function init() {
   $('selectBtn').addEventListener('click', () => {
     closeOverflowMenu(); enterSelectMode(null);
   });
+  $('darkModeBtn').addEventListener('click', () => {
+    store.set('darkMode', !darkModeOn());
+    applyDarkMode(); // menu stays open; back closes menu only
+  });
+  applyDarkMode();
 
   /* ---- pinned banner / edit bar ---- */
   $('pinnedMainBtn').addEventListener('click', () => {
@@ -3701,11 +3844,9 @@ function init() {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;
-      try {
-        if (sessionStorage.getItem('soulmate:sw-reloaded')) return;
-        sessionStorage.setItem('soulmate:sw-reloaded', '1');
-      } catch { /* private mode: still reload once below */ }
-      window.location.reload();
+      // v34: never reload out of a chat/settings — defer to home.
+      pendingSwReload = true;
+      maybeReloadForSw();
     });
     navigator.serviceWorker.register('/sw.js')
       .then((reg) => reg.update())

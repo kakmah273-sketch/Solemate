@@ -118,8 +118,9 @@ async function main() {
     assert.ok(home.includes('id="onlineCount"'), 'v32 real online counter element');
     assert.ok(home.includes('ageGateModal') && home.includes('18+'),
       'v32 age gate present');
-    assert.ok(home.includes('nextBigBtn') && home.includes('disconnectBtn'),
-      'v32 prominent NEXT + Disconnect');
+    assert.ok(home.includes('id="nextBtn"') && home.includes('>NEXT</button>') &&
+      home.includes('id="disconnectBtn"') && !home.includes('liveActionBar'),
+      'v34 NEXT beside composer, Disconnect in menu, no separate bar');
     assert.ok(home.includes('Searching for someone…'), 'searching screen');
     assert.ok(home.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
       'absolute og:image URL');

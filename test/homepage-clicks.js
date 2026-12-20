@@ -16,7 +16,7 @@ function check(name, cond) {
 function makeElement(id) {
   const classes = new Set(['hidden']);
   const el = {
-    id, value: '', textContent: '', innerHTML: '', disabled: false, hidden: false,
+    id, value: '', textContent: '', innerHTML: '', disabled: false, hidden: false, children: [],
     style: {}, dataset: {},
     classList: {
       add: (c) => classes.add(c),
@@ -26,9 +26,13 @@ function makeElement(id) {
     },
     _handlers: {},
     addEventListener(ev, fn) { (this._handlers[ev] = this._handlers[ev] || []).push(fn); },
-    dispatch(ev, arg) { (this._handlers[ev] || []).forEach((fn) => fn(arg || { preventDefault() {}, key: '' })); },
+    dispatch(ev, arg) { (this._handlers[ev] || []).forEach((fn) => fn(arg || { preventDefault() {}, stopPropagation() {}, key: '', target: this, currentTarget: this })); },
     click() { this.dispatch('click'); },
-    appendChild() {}, append() {}, focus() {}, select() {},
+    appendChild(c) { this.children.push(c); }, append(...cs) { this.children.push(...cs); }, focus() {}, select() {},
+    setAttribute(k, v) { (this._attrs = this._attrs || {})[k] = v; },
+    getAttribute(k) { return (this._attrs || {})[k]; },
+    removeAttribute(k) { if (this._attrs) delete this._attrs[k]; },
+    closest() { return null; }, contains() { return false; },
     querySelector() { return makeElement('q'); },
     querySelectorAll() { return []; },
   };
@@ -106,6 +110,115 @@ function runScenario(label, ioStub) {
   check('swipe: vertical scroll never hijacked', sandbox.swipeReplyDecision(6, 60) === 'scroll');
   check('swipe: leftward does not reply', sandbox.swipeReplyDecision(-60, 4) !== 'reply');
   runScenario('io-never-connects', () => ({ connected: false, on() {}, once() {}, emit() {} }));
+
+  /* ---- v34: back state machine (pure) ---- */
+  check('v34 back: settings open in chat -> close layer only',
+    sandbox.phoneBackAction('chat', 1) === 'close-layer');
+  check('v34 back: any layer on home -> close layer only',
+    sandbox.phoneBackAction('home', 1) === 'close-layer');
+  check('v34 back: chat no layer -> home',
+    sandbox.phoneBackAction('chat', 0) === 'chat-home');
+  check('v34 back: waiting no layer -> home',
+    sandbox.phoneBackAction('waiting', 0) === 'waiting-home');
+  check('v34 back: home nothing open -> leave',
+    sandbox.phoneBackAction('home', 0) === 'leave');
+  check('v34 guard depth: chat+settings = 2, home = 0, home+modal = 1',
+    sandbox.desiredBackGuardDepth('chat', 1) === 2 &&
+    sandbox.desiredBackGuardDepth('home', 0) === 0 &&
+    sandbox.desiredBackGuardDepth('home', 1) === 1 &&
+    sandbox.desiredBackGuardDepth('chat', 2) === 3);
+
+  /* ---- v34: every settings control, then Done/back, stays in chat ---- */
+  const settingsRun = runScenario('settings-back', undefined);
+  const getEl = settingsRun.getEl;
+  const sb2 = settingsRun.sandbox;
+  const inChatScreen = () => !getEl('screen-chat').classList.contains('hidden') &&
+    getEl('screen-home').classList.contains('hidden');
+  sb2.showScreen('chat');
+  check('v34 settings: starts in chat', inChatScreen());
+  const toggles = ['notifToggleBtn', 'mediaHideToggleBtn', 'muteToggleBtn',
+    'pinChatToggleBtn', 'archiveToggleBtn', 'readReceiptsToggleBtn',
+    'onlineStatusToggleBtn', 'lastSeenToggleBtn'];
+  for (const id of toggles) {
+    sb2.openChatSettings();
+    getEl(id).click();
+    check('v34 settings toggle stays in chat: ' + id,
+      inChatScreen() && !getEl('settingsModal').classList.contains('hidden'));
+    getEl('settingsCloseBtn').click(); // Done
+    check('v34 Done after ' + id + ' returns to same chat',
+      inChatScreen() && getEl('settingsModal').classList.contains('hidden'));
+  }
+  // Chips: wallpaper/theme/bubble/font/tone/disappearing
+  const chipSets = [
+    { wallpaper: 'mint' }, { theme: 'violet' }, { bubble: 'pill' },
+    { fontsize: 'l' }, { tone: 'pop' }, { disappearing: '3600' },
+    { disappearing: '0' }, { wallpaper: 'cream' },
+  ];
+  for (const dataset of chipSets) {
+    sb2.openChatSettings();
+    const chip = { dataset };
+    getEl('settingsModal').dispatch('click',
+      { target: { closest: () => chip }, currentTarget: getEl('settingsModal') });
+    check('v34 settings chip stays in chat: ' + JSON.stringify(dataset),
+      inChatScreen() && !getEl('settingsModal').classList.contains('hidden'));
+    getEl('settingsBackBtn').click(); // settings back arrow
+    check('v34 settings back arrow returns to same chat',
+      inChatScreen() && getEl('settingsModal').classList.contains('hidden'));
+  }
+  // Chat name, PIN set/remove, fingerprint entry
+  sb2.openChatSettings();
+  getEl('chatNameInput').value = 'My chat';
+  getEl('chatNameSaveBtn').click();
+  check('v34 chat-name save stays in chat', inChatScreen());
+  getEl('lockPinInput').value = '1234';
+  getEl('lockSetBtn').click();
+  await new Promise((r) => setTimeout(r, 20));
+  check('v34 PIN set stays in chat', inChatScreen());
+  getEl('fingerprintToggleBtn').click();
+  await new Promise((r) => setTimeout(r, 20));
+  check('v34 fingerprint toggle stays in chat', inChatScreen());
+  getEl('lockRemoveBtn').click();
+  check('v34 PIN remove stays in chat', inChatScreen());
+  // Backdrop tap closes settings only
+  getEl('settingsModal').dispatch('click',
+    { target: getEl('settingsModal'), currentTarget: getEl('settingsModal') });
+  check('v34 backdrop close returns to same chat',
+    inChatScreen() && getEl('settingsModal').classList.contains('hidden'));
+  // Report entry from settings: opens report layer, back/close -> chat
+  sb2.openChatSettings();
+  getEl('privacyReportBtn').click();
+  check('v34 report entry opens report, still in chat',
+    inChatScreen() && !getEl('reportModal').classList.contains('hidden'));
+  getEl('closeReport').click();
+  check('v34 report close returns to same chat',
+    inChatScreen() && getEl('reportModal').classList.contains('hidden'));
+  // Overflow menu -> settings / starred, close -> chat
+  getEl('overflowBtn').click();
+  check('v34 overflow menu opens in chat',
+    inChatScreen() && !getEl('overflowMenu').classList.contains('hidden'));
+  getEl('chatSettingsBtn').click();
+  check('v34 menu->settings stays in chat',
+    inChatScreen() && !getEl('settingsModal').classList.contains('hidden'));
+  getEl('settingsCloseBtn').click();
+  getEl('starredBtn').click();
+  check('v34 starred opens in chat',
+    inChatScreen() && !getEl('starredModal').classList.contains('hidden'));
+  getEl('starredCloseBtn').click();
+  check('v34 starred close returns to same chat', inChatScreen());
+  // Attach / emoji / sticker panels open+close in chat
+  getEl('attachBtn').click();
+  check('v34 attach sheet opens in chat',
+    inChatScreen() && !getEl('attachSheet').classList.contains('hidden'));
+  getEl('emojiBtn').click();
+  check('v34 emoji panel opens in chat',
+    inChatScreen() && !getEl('emojiPanel').classList.contains('hidden'));
+  getEl('darkModeBtn').click();
+  check('v34 dark mode on, still in chat',
+    inChatScreen() && getEl('chatShell').dataset.mode === 'dark' &&
+    getEl('darkModeBtn').textContent === 'Dark mode: On');
+  getEl('darkModeBtn').click();
+  check('v34 dark mode off, still in chat',
+    inChatScreen() && getEl('chatShell').dataset.mode === 'light');
   console.log(failures ? `\n${failures} FAILURES` : '\nALL HOMEPAGE CLICK CHECKS PASSED');
   process.exit(failures ? 1 : 0);
 })();

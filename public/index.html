@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=33" />
+  <link rel="stylesheet" href="/styles.css?v=34" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -176,6 +176,7 @@
             </div>
           </div>
           <div class="chat-actions">
+            <span class="online-pill" role="status" aria-label="People online now" title="People online now"><span class="online-dot" aria-hidden="true"></span><span id="onlineCountChat">…</span></span>
             <span class="overflow-wrap">
               <button class="overflow-btn" id="overflowBtn" type="button" title="More options"
                 aria-label="More options" aria-haspopup="menu" aria-expanded="false">
@@ -185,7 +186,8 @@
                 <button class="overflow-item" id="chatSettingsBtn" type="button" role="menuitem">Chat settings</button>
                 <button class="overflow-item" id="starredBtn" type="button" role="menuitem">Starred messages</button>
                 <button class="overflow-item" id="selectBtn" type="button" role="menuitem">Select messages</button>
-                <button class="overflow-item hidden" id="nextBtn" type="button" role="menuitem">Next person</button>
+                <button class="overflow-item" id="darkModeBtn" type="button" role="menuitem" aria-pressed="false">Dark mode: Off</button>
+                <button class="overflow-item danger hidden" id="disconnectBtn" type="button" role="menuitem">Disconnect</button>
                 <button class="overflow-item danger" id="reportBtn" type="button" role="menuitem">Report / Block</button>
               </span>
             </span>
@@ -267,11 +269,8 @@
           <button class="send-btn small" id="editSaveBtn" type="button">Save</button>
         </div>
 
-        <div class="live-action-bar hidden" id="liveActionBar">
-          <button class="disconnect-btn" id="disconnectBtn" type="button" title="Disconnect and go home">Disconnect</button>
-          <button class="next-big-btn" id="nextBigBtn" type="button" title="End this chat and meet someone new">NEXT ⏭</button>
-        </div>
         <form class="composer" id="composer">
+          <button class="next-inline-btn hidden" id="nextBtn" type="button" title="End this chat and meet someone new" aria-label="Next person">NEXT</button>
           <span class="composer-pill">
             <button class="emoji-btn" id="emojiBtn" type="button" title="Emoji" aria-label="Insert emoji" aria-expanded="false">😊</button>
             <textarea id="messageInput" rows="1" maxlength="1000" placeholder="Type a message" autocomplete="off" enterkeyhint="send" aria-label="Type a message"></textarea>
@@ -552,6 +551,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=33"></script>
+  <script src="/app.js?v=34"></script>
 </body>
 </html>

@@ -27,11 +27,11 @@ assert(app.includes('function addVoiceMessage') && app.includes('function addVid
   'v33: old voice/video bubbles in history still play');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=33') && html.includes('styles.css?v=33'),
-  'cache version bumped to v33');
+assert(html.includes('app.js?v=34') && html.includes('styles.css?v=34'),
+  'cache version bumped to v34');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v33') && sw.includes('app.js?v=33') && sw.includes('styles.css?v=33'),
-  'service worker cache v33 everywhere');
+assert(sw.includes('soulmate-v34') && sw.includes('app.js?v=34') && sw.includes('styles.css?v=34'),
+  'service worker cache v34 everywhere');
 const headHtml = html.slice(html.indexOf('chat-head'), html.indexOf('uid-bar'));
 assert(headHtml.includes('chat-logo') && headHtml.includes('id="chatBrandName">Soulmate') &&
   headHtml.includes('id="activeIndicator"') && headHtml.includes('>Active</span>'),
@@ -43,9 +43,9 @@ assert(!headHtml.includes('peerName') && !headHtml.includes('peerStatus') &&
 assert(app.includes("Number(currentConv.onlineCount || 0) >= 2") &&
   app.includes("ind.classList.toggle('hidden', !active)"),
   'v33: Active shown only when both sides connected');
-assert(css.includes('.next-big-btn{min-height:40px') &&
-  css.includes('.disconnect-btn{min-height:40px'),
-  'v33: slim NEXT/Disconnect bar (~40px)');
+assert(css.includes('.chat-shell .next-inline-btn{') &&
+  css.includes('min-width:60px') && !html.includes('liveActionBar'),
+  'v34: slim inline NEXT beside composer, no separate bar');
 assert(css.includes('.chat-shell #imagePreviewBar{display:flex') &&
   !html.includes('Send this image?'),
   'v33: compact image preview bar');
@@ -270,7 +270,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=33"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=34"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -380,9 +380,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=33') && html.includes('styles.css?v=33') &&
-  sw.includes('soulmate-v33') && adminHtml.includes('/admin.js?v=33'),
-  'v33 cache everywhere');
+assert(html.includes('app.js?v=34') && html.includes('styles.css?v=34') &&
+  sw.includes('soulmate-v34') && adminHtml.includes('/admin.js?v=34'),
+  'v34 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -459,9 +459,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=33') && html.includes('styles.css?v=33') &&
-  sw.includes('soulmate-v33') && adminHtml.includes('/admin.js?v=33'),
-  'v33 cache everywhere');
+assert(html.includes('app.js?v=34') && html.includes('styles.css?v=34') &&
+  sw.includes('soulmate-v34') && adminHtml.includes('/admin.js?v=34'),
+  'v34 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
   css.includes('.chat-shell .chat-brand-meta strong{'),
@@ -503,8 +503,8 @@ assert(!app.includes("'touchstart'") &&
 assert(app.includes('getBoundingClientRect') &&
   app.includes('input.value = \'\';\n    refocusComposer();'),
   'v30: pointerup inside button only; input cleared synchronously, no double-send');
-assert(html.includes('app.js?v=33') && sw.includes('soulmate-v33'),
-  'v33 cache');
+assert(html.includes('app.js?v=34') && sw.includes('soulmate-v34'),
+  'v34 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
   'v29: own bubble pale-green with crisp dark text, no fade/blur');
@@ -535,8 +535,8 @@ assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.m
 assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
   app.includes('function refreshGrouping()'),
   'v33: grouped consecutive bubbles, tail only on first of group');
-assert(html.includes('app.js?v=33') && sw.includes('soulmate-v33'),
-  'v33 cache');
+assert(html.includes('app.js?v=34') && sw.includes('soulmate-v34'),
+  'v34 cache');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('🔒 Private chat'),
   'v33: still no fake encryption claim, Private chat kept');
@@ -546,8 +546,9 @@ assert(html.includes('Meet someone new. Every next.') &&
   html.includes('SOULMATE'), 'v33: tagline + brand');
 assert(html.includes('ageGateModal') && app.includes('ageConfirmed18') &&
   app.includes('age_confirm'), 'v33: 18+ age gate client');
-assert(html.includes('nextBigBtn') && html.includes('disconnectBtn') &&
-  html.includes('liveActionBar'), 'v33: prominent NEXT + Disconnect');
+assert(html.includes('id="nextBtn"') && html.includes('>NEXT</button>') &&
+  html.includes('id="disconnectBtn"') && !html.includes('liveActionBar'),
+  'v34: NEXT inline, Disconnect in overflow menu');
 assert(html.includes('searching-rings') &&
   html.includes('Searching for someone'), 'v33: searching animation');
 assert(css.includes('.chat-shell .msg.peer{background:#f0f2f5}'),
@@ -556,7 +557,71 @@ assert(html.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
   'v33: absolute og:image');
 assert(app.includes("stats.online + ' online'"),
   'v33: real online counter updates');
-assert(html.includes('app.js?v=33') && sw.includes('soulmate-v33'),
-  'v33 cache');
+assert(html.includes('app.js?v=34') && sw.includes('soulmate-v34'),
+  'v34 cache');
 assert(!/End-to-End Encryption|end-to-end encrypted/i.test(html + app),
   'v33: still no fake encryption claim');
+
+/* ---- v34: settings/back never disconnects + [NEXT][text][Send] ---- */
+assert(!app.includes('consumeBackGuard') && !app.includes('suppressNextPop') &&
+  !app.includes('backGuardActive'),
+  'v34: old single-guard consume/suppress design removed');
+assert((app.match(/try \{ history\.back\(\)/g) || []).length === 1 &&
+  app.includes('function continueLeaving()'),
+  'v34: history.back only when leaving from home, never on settings close');
+assert(app.includes('function phoneBackAction(screen, layerCount)') &&
+  app.includes('function desiredBackGuardDepth(screen, layerCount)') &&
+  app.includes('let backGuardDepth = 0'),
+  'v34: depth-counted back guard state machine');
+assert(app.includes("'ageGateModal'") && app.includes("pendingAgeAction = null; hide('ageGateModal')"),
+  'v34: age gate is a back layer (back closes it, stays on site)');
+for (const id of ['notifToggleBtn','mediaHideToggleBtn','muteToggleBtn',
+  'pinChatToggleBtn','archiveToggleBtn','readReceiptsToggleBtn',
+  'onlineStatusToggleBtn','lastSeenToggleBtn','fingerprintToggleBtn',
+  'chatNameSaveBtn','lockSetBtn','lockRemoveBtn','privacyReportBtn',
+  'privacyBlockBtn','settingsCloseBtn','settingsBackBtn']) {
+  assert(html.includes('id="' + id + '"') && app.includes(id),
+    'v34: settings control present + bound: ' + id);
+}
+const settingsSegment = app.slice(app.indexOf('/* ---- chat settings ---- */'),
+  app.indexOf('/* ---- chat settings ---- */') + 9000);
+assert(!settingsSegment.includes('history.back') &&
+  !settingsSegment.includes('showScreen(') &&
+  !settingsSegment.includes('live_leave') &&
+  !settingsSegment.includes('room_leave'),
+  'v34: no settings handler navigates or leaves the chat');
+assert(app.includes('pendingSwReload = true') &&
+  app.includes('function maybeReloadForSw()') &&
+  app.includes("if (currentScreen !== 'home' || openLayerCount() > 0) return;"),
+  'v34: SW update reload deferred out of chat/settings');
+assert(app.includes('function maybeRejoinRoom()') &&
+  app.includes('roomJoinedSocketId'),
+  'v34: silent UID-room rejoin after socket reconnect');
+const composerHtml = html.slice(html.indexOf('<form class="composer"'),
+  html.indexOf('</form>', html.indexOf('<form class="composer"')));
+assert(composerHtml.indexOf('id="nextBtn"') > -1 &&
+  composerHtml.indexOf('id="nextBtn"') < composerHtml.indexOf('id="messageInput"') &&
+  composerHtml.indexOf('id="messageInput"') < composerHtml.indexOf('id="sendBtn"'),
+  'v34: row order [NEXT left][text box][Send right]');
+assert(!html.includes('liveActionBar') && !html.includes('nextBigBtn') &&
+  html.indexOf('id="disconnectBtn"') < html.indexOf('id="uidBar"'),
+  'v34: separate NEXT/Disconnect bar gone, Disconnect in overflow menu');
+assert(css.includes('@media (max-width:380px)') &&
+  css.includes('.chat-shell .next-inline-btn{min-width:52px') &&
+  css.includes('.chat-shell .composer-pill .icon-btn{width:32px'),
+  'v34: 320px row fits, icons shrink, no overlap');
+assert(app.includes("$('nextBtn').classList.toggle('hidden', res.mode !== 'live')") &&
+  app.includes("$('disconnectBtn').classList.toggle('hidden', res.mode !== 'live')"),
+  'v34: NEXT/Disconnect live-only, UID composer full width');
+console.log('  ✓ v34 client: back/settings safe, [NEXT][text][Send]');
+
+assert(html.includes('id="onlineCountChat"') && html.includes('online-pill') &&
+  app.includes("chatCount.textContent = String(stats.online)"),
+  'v34: header shows real server online count, compact pill');
+assert(html.includes('id="darkModeBtn"') && html.includes('Dark mode: Off') &&
+  app.includes("store.set('darkMode', !darkModeOn())") &&
+  app.includes('function applyDarkMode()') &&
+  css.includes('.chat-shell[data-mode="dark"] .messages') &&
+  css.includes('.chat-shell[data-mode="dark"] .msg.peer'),
+  'v34: Dark mode menu toggle, persisted, dark chat theme');
+console.log('  ✓ v34 header: online count + dark mode menu');

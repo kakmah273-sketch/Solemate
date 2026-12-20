@@ -2362,17 +2362,6 @@ body{overscroll-behavior-y:none}
 .chat-shell .msg.peer{background:#f0f2f5}
 .chat-shell .msg.peer::before{background:#f0f2f5}
 .chat-shell .typing-bubble{background:#f0f2f5}
-.live-action-bar{display:flex;gap:10px;padding:8px 10px 2px;background:transparent}
-.live-action-bar.hidden{display:none}
-.disconnect-btn{flex:0 0 auto;min-height:52px;padding:0 20px;border-radius:999px;
-  border:1.5px solid #d32f2f;background:#fff;color:#d32f2f;font-weight:700;
-  font-size:1rem;cursor:pointer}
-.disconnect-btn:hover{background:#fdecea}
-.next-big-btn{flex:1;min-height:52px;border:0;border-radius:999px;background:#00a884;
-  color:#fff;font-weight:800;font-size:1.15rem;letter-spacing:.06em;cursor:pointer;
-  box-shadow:0 2px 8px rgba(0,168,132,.4)}
-.next-big-btn:hover{background:#008f72}
-.next-big-btn:active,.disconnect-btn:active{transform:scale(.98)}
 .searching-rings{position:relative;width:120px;height:120px;margin:0 auto 18px;
   display:flex;align-items:center;justify-content:center}
 .search-ring{position:absolute;inset:0;border-radius:50%;
@@ -2413,10 +2402,6 @@ body{overscroll-behavior-y:none}
 .chat-shell .back-btn{width:32px;min-width:32px;height:40px;min-height:40px}
 .chat-shell .uid-bar{padding:3px 10px;font-size:.74rem;min-height:0}
 .chat-shell .uid-copy-btn{min-height:26px;padding:2px 8px;font-size:.72rem}
-.live-action-bar{gap:8px;padding:5px 8px 0}
-.disconnect-btn{min-height:40px;padding:0 14px;font-size:.88rem;border-width:1.2px}
-.next-big-btn{min-height:40px;font-size:.95rem;letter-spacing:.04em;
-  box-shadow:0 1px 4px rgba(0,168,132,.35)}
 .chat-shell .composer textarea{padding:9px 4px 8px}
 .chat-shell .emoji-btn{min-width:38px;min-height:40px;padding:4px 0 6px 4px}
 .chat-shell .composer-pill .icon-btn{width:36px;min-width:36px;height:40px;min-height:40px}
@@ -2448,3 +2433,74 @@ body{overscroll-behavior-y:none}
 .chat-shell .composer.has-text #sendBtn{background:#00a884;
   box-shadow:0 2px 5px rgba(11,20,26,.3)}
 .chat-shell #voiceBtn{display:none!important}
+
+/* ============================================================
+   v34: [NEXT][text box][Send] one tidy bottom row in live chat.
+   Separate NEXT/Disconnect bar removed; Disconnect is in the
+   overflow menu. UID group chat has no NEXT (composer full width).
+   ============================================================ */
+.chat-shell .composer{gap:6px;align-items:flex-end}
+.chat-shell .next-inline-btn{flex:none;align-self:flex-end;height:44px;
+  min-height:44px;min-width:60px;padding:0 13px;border:0;border-radius:999px;
+  background:#00a884;color:#fff;font-weight:800;font-size:.84rem;
+  letter-spacing:.07em;cursor:pointer;box-shadow:0 2px 5px rgba(11,20,26,.3)}
+.chat-shell .next-inline-btn:hover{background:#008f72}
+.chat-shell .next-inline-btn:active{transform:scale(.96)}
+.chat-shell .next-inline-btn.hidden{display:none}
+@media (max-width:380px){
+  .chat-shell .composer{gap:5px;padding:5px 5px calc(7px + env(safe-area-inset-bottom))}
+  .chat-shell .next-inline-btn{min-width:52px;padding:0 9px;font-size:.76rem}
+  .chat-shell .composer-pill{padding:2px 2px}
+  .chat-shell .emoji-btn{min-width:32px;padding:4px 0 6px 2px}
+  .chat-shell .composer-pill .icon-btn{width:32px;min-width:32px}
+  .chat-shell .composer textarea{padding:9px 2px 8px}
+}
+
+/* v34 header: real online count pill + ⋮ only; dark mode in menu */
+.chat-shell .chat-actions{display:flex;align-items:center;gap:4px;flex:none}
+.chat-shell .online-pill{display:inline-flex;align-items:center;gap:5px;
+  padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.16);
+  color:#fff;font-size:.78rem;font-weight:700;line-height:1;white-space:nowrap}
+.chat-shell .online-dot{width:8px;height:8px;border-radius:50%;
+  background:#25d366;flex:none}
+@media (max-width:380px){
+  .chat-shell .online-pill{padding:4px 7px;font-size:.74rem;gap:4px}
+  .chat-shell .chat-brand-meta strong{font-size:.92rem}
+}
+/* Dark mode (menu toggle, persisted on device) */
+.chat-shell[data-mode="dark"]{background:#0b141a;color:#e9edef}
+.chat-shell[data-mode="dark"] .chat-head{background:#1f2c34}
+.chat-shell[data-mode="dark"] .messages{background-color:#0b141a;
+  background-image:none;scrollbar-color:#374045 transparent}
+.chat-shell[data-mode="dark"] .msg.peer{background:#1f2c34;color:#e9edef}
+.chat-shell[data-mode="dark"] .msg.peer::before{background:#1f2c34}
+.chat-shell[data-mode="dark"][data-theme="ocean"] .msg.me:not(.sticker-msg):not(.image-msg):not(.video-msg){
+  background:#005c4b;color:#e9edef}
+.chat-shell[data-mode="dark"][data-theme="ocean"] .msg.me .msg-body{color:#e9edef}
+.chat-shell[data-mode="dark"] .msg.me::before{background:#005c4b}
+.chat-shell[data-mode="dark"] .msg-meta,.chat-shell[data-mode="dark"] .msg.me .msg-meta{color:rgba(233,237,239,.65)}
+.chat-shell[data-mode="dark"] .msg-sender{color:#53bdeb}
+.chat-shell[data-mode="dark"] .composer-pill{background:#1f2c34;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.chat-shell[data-mode="dark"] .composer textarea{color:#e9edef}
+.chat-shell[data-mode="dark"] .composer textarea::placeholder{color:#8696a0}
+.chat-shell[data-mode="dark"] .emoji-btn,
+.chat-shell[data-mode="dark"] .composer-pill .icon-btn{color:#aebac1}
+.chat-shell[data-mode="dark"] .composer-pill .icon-btn:hover{background:#2a3942;color:#e9edef}
+.chat-shell[data-mode="dark"] .overflow-menu{background:#233138;color:#e9edef;
+  box-shadow:0 4px 18px rgba(0,0,0,.6)}
+.chat-shell[data-mode="dark"] .overflow-item{color:#e9edef}
+.chat-shell[data-mode="dark"] .overflow-item:hover{background:#182229}
+.chat-shell[data-mode="dark"] .overflow-item.danger{color:#f15c6d}
+.chat-shell[data-mode="dark"] .reply-bar,.chat-shell[data-mode="dark"] .attach-bar,
+.chat-shell[data-mode="dark"] .pinned-banner,.chat-shell[data-mode="dark"] .select-bar,
+.chat-shell[data-mode="dark"] .edit-bar{background:#1f2c34;border-color:#2a3942;color:#e9edef}
+.chat-shell[data-mode="dark"] .reply-bar-text span{color:#aebac1}
+.chat-shell[data-mode="dark"] .attach-sheet,.chat-shell[data-mode="dark"] .picker-panel,
+.chat-shell[data-mode="dark"] .msg-menu{background:#233138;color:#e9edef}
+.chat-shell[data-mode="dark"] .attach-option{background:#2a3942;color:#e9edef}
+.chat-shell[data-mode="dark"] .msg-menu-item{color:#e9edef}
+.chat-shell[data-mode="dark"] .msg-menu-item:hover{background:#182229}
+.chat-shell[data-mode="dark"] .typing-bubble{background:#1f2c34}
+.chat-shell[data-mode="dark"] .typing-label{color:#aebac1}
+.chat-shell[data-mode="dark"] .uid-bar{background:#182229}
+.chat-shell[data-mode="dark"] .jump-bottom-btn{background:#1f2c34;color:#aebac1}
