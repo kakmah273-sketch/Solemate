@@ -27,11 +27,19 @@ assert(app.includes('function addVoiceMessage') && app.includes('function addVid
   'v33: old voice/video bubbles in history still play');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=35') && html.includes('styles.css?v=35'),
-  'cache version bumped to v35');
+assert(html.includes('app.js?v=36') && html.includes('styles.css?v=36'),
+  'cache version bumped to v36');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v35') && sw.includes('app.js?v=35') && sw.includes('styles.css?v=35'),
-  'service worker cache v35 everywhere');
+assert(sw.includes('soulmate-v36') && sw.includes('app.js?v=36') && sw.includes('styles.css?v=36'),
+  'service worker cache v36 everywhere');
+assert(css.includes('.chat-shell .chat-head .back-btn,.chat-shell .chat-head .overflow-btn{') &&
+  css.includes('color:#33424a;background:transparent'),
+  'v36: three-dot + back arrow dark on light header (were white/invisible)');
+assert(css.includes('.chat-shell[data-mode="dark"] .chat-head .overflow-btn{color:#d7dee2}') &&
+  css.includes('.chat-shell[data-mode="dark"] .chat-brand-meta strong{color:#e9edef}'),
+  'v36: three-dot + brand light on dark header via data-mode');
+assert(css.includes('.chat-shell .overflow-btn svg{width:22px;height:22px'),
+  'v36: three dots proper visible size, tap target unchanged');
 const headHtml = html.slice(html.indexOf('chat-head'), html.indexOf('uid-bar'));
 assert(headHtml.includes('chat-logo') && headHtml.includes('id="chatBrandName">Soulmate') &&
   headHtml.includes('id="activeIndicator"') && headHtml.includes('>Active</span>'),
@@ -193,22 +201,24 @@ assert(html.includes('data-wallpaper="cream"') && html.includes('data-wallpaper=
   !html.includes('data-wallpaper="custom"') && !app.includes('compressWallpaper') &&
   css.includes('[data-wallpaper="cream"]'),
   'v35: built-in backgrounds only, no My photo upload');
-assert(html.includes('data-theme="violet"') && html.includes('data-theme="mono"') &&
-  css.includes('[data-theme="emerald"]') && css.includes('--chat-accent'),
-  'theme choices drive accent + own bubble');
+assert(!html.includes('id="themeChips"') && !html.includes('data-theme="violet"') &&
+  app.includes("shell.dataset.theme = 'ocean'"),
+  'v36: separate theme option removed, fixed Classic');
 assert(!html.includes('data-bubble=') && !html.includes('id="bubbleChips"') &&
   app.includes("shell.dataset.bubble = 'rounded'"),
   'v35: Bubble style option removed, fixed rounded bubbles');
-assert(html.includes('data-fontsize="xl"') && css.includes('[data-fontsize="xl"]'),
-  'font sizes S/M/L/XL');
+assert(!html.includes('id="fontSizeChips"') && !html.includes('data-fontsize=') &&
+  app.includes("shell.dataset.fontsize = 'm'"),
+  'v36: font size option removed, fixed size');
 assert(!html.includes('data-tone=') && !html.includes('id="toneChips"') &&
-  html.includes('id="notifToggleBtn"') && app.includes('const TONE_PATTERN') &&
-  !app.includes('TONE_PATTERNS') && app.includes('createOscillator'),
-  'v35: tone choices removed, one built-in tone + notifications on/off');
+  !html.includes('id="notifToggleBtn"') &&
+  app.includes('notifications always off, no toggle, no tone'),
+  'v36: notification option removed, always off');
 assert(!html.includes('data-ringtone') && !app.includes('ringToneInt'),
   'v33: call ringtone settings removed');
-assert(html.includes('id="mediaHideToggleBtn"') && css.includes('hide-media') &&
-  css.includes('blur(18px)'), 'media visibility blur, tap to reveal');
+assert(!html.includes('id="mediaHideToggleBtn"') &&
+  app.includes("shell.classList.remove('hide-media')"),
+  'v36: hide-media option removed from settings');
 assert(!html.includes('id="pinModal"') && !html.includes('id="lockSetBtn"') &&
   !app.includes('hashPin') && app.includes('cleanStoredPrefs'),
   'v35: Chat lock removed, stored PIN locks stripped (never traps)');
@@ -274,7 +284,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=35"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=36"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -312,11 +322,12 @@ assert(html.includes('Privacy · Private chat') && html.includes('Privacy · Pri
   'honest Private chat label in settings, plain text (v35)');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'no fake end-to-end encryption claim anywhere');
-assert(html.includes('id="readReceiptsToggleBtn"') &&
+assert(!html.includes('id="readReceiptsToggleBtn"') &&
   !html.includes('id="onlineStatusToggleBtn"') &&
   !html.includes('id="lastSeenToggleBtn"') &&
-  html.includes('id="disappearingChips"'),
-  'v35: read receipts kept; online status/last seen options removed');
+  html.includes('id="disappearingChips"') &&
+  serverJs.includes('readReceipts: true'),
+  'v36: read receipts automatic on; disappearing kept');
 assert(html.includes('id="privacyBlockBtn"') && html.includes('id="privacyReportBtn"') &&
   app.includes('privacyBlockBtn') && app.includes('privacyReportBtn'),
   'block/report contact buttons in privacy section');
@@ -346,7 +357,7 @@ assert(adminHtml.includes('data-feature="viewOnceEnabled"') &&
   adminHtml.includes('data-feature="disappearingEnabled"') &&
   !adminHtml.includes('data-feature="chatLockEnabled"') &&
   !adminHtml.includes('data-feature="fingerprintEnabled"') &&
-  adminHtml.includes('data-feature="privacyControlsEnabled"') &&
+  !adminHtml.includes('data-feature="privacyControlsEnabled"') &&
   adminHtml.includes('data-feature="typingEnabled"'),
   'admin Site Controls has feature toggles');
 assert(adminHtml.includes('data-content="siteName"') &&
@@ -357,8 +368,8 @@ assert(adminHtml.includes('data-content="siteName"') &&
   'admin Site Controls has editable site content');
 assert(adminHtml.includes('id="ovViewOnce"') &&
   adminHtml.includes('id="ovDisappearing"') &&
-  adminHtml.includes('id="ovPrivacyOff"'),
-  'admin Overview shows view-once/disappearing/privacy counts');
+  !adminHtml.includes('id="ovPrivacyOff"'),
+  'admin Overview shows view-once/disappearing counts');
 assert(adminJs.includes("querySelectorAll('[data-feature]')") &&
   adminJs.includes("querySelectorAll('[data-content]')") &&
   adminJs.includes('features, content'),
@@ -380,9 +391,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=35') && html.includes('styles.css?v=35') &&
-  sw.includes('soulmate-v35') && adminHtml.includes('/admin.js?v=35'),
-  'v35 cache everywhere');
+assert(html.includes('app.js?v=36') && html.includes('styles.css?v=36') &&
+  sw.includes('soulmate-v36') && adminHtml.includes('/admin.js?v=36'),
+  'v36 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -459,9 +470,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=35') && html.includes('styles.css?v=35') &&
-  sw.includes('soulmate-v35') && adminHtml.includes('/admin.js?v=35'),
-  'v35 cache everywhere');
+assert(html.includes('app.js?v=36') && html.includes('styles.css?v=36') &&
+  sw.includes('soulmate-v36') && adminHtml.includes('/admin.js?v=36'),
+  'v36 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
   css.includes('.chat-shell .chat-brand-meta strong{'),
@@ -482,7 +493,7 @@ assert(wpNames.every((n) => html.includes('data-wallpaper="' + n + '"') &&
   css.includes('[data-wallpaper="' + n + '"]{--wp-bg:')),
   'v28: 10 soft chat backgrounds with preview swatches');
 assert(app.includes("wallpaper: 'cream'") && app.includes('WALLPAPER_LEGACY') &&
-  app.includes('normalizeWallpaper') && html.includes('Theme · chat background') &&
+  app.includes('normalizeWallpaper') && html.includes('Chat background') &&
   html.includes('wallpaper-swatch') && css.includes('.wallpaper-swatch.active::after'),
   'v28: Cream default, legacy prefs mapped, picker in Theme settings');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
@@ -503,7 +514,7 @@ assert(!app.includes("'touchstart'") &&
 assert(app.includes('getBoundingClientRect') &&
   app.includes('input.value = \'\';\n    refocusComposer();'),
   'v30: pointerup inside button only; input cleared synchronously, no double-send');
-assert(html.includes('app.js?v=35') && sw.includes('soulmate-v35'),
+assert(html.includes('app.js?v=36') && sw.includes('soulmate-v36'),
   'v35 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
@@ -535,7 +546,7 @@ assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.m
 assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
   app.includes('function refreshGrouping()'),
   'v33: grouped consecutive bubbles, tail only on first of group');
-assert(html.includes('app.js?v=35') && sw.includes('soulmate-v35'),
+assert(html.includes('app.js?v=36') && sw.includes('soulmate-v36'),
   'v35 cache');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('Privacy · Private chat'),
@@ -557,7 +568,7 @@ assert(html.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
   'v33: absolute og:image');
 assert(app.includes("stats.online + ' online'"),
   'v33: real online counter updates');
-assert(html.includes('app.js?v=35') && sw.includes('soulmate-v35'),
+assert(html.includes('app.js?v=36') && sw.includes('soulmate-v36'),
   'v35 cache');
 assert(!/End-to-End Encryption|end-to-end encrypted/i.test(html + app),
   'v33: still no fake encryption claim');
@@ -575,9 +586,9 @@ assert(app.includes('function phoneBackAction(screen, layerCount)') &&
   'v34: depth-counted back guard state machine');
 assert(app.includes("'ageGateModal'") && app.includes("pendingAgeAction = null; hide('ageGateModal')"),
   'v34: age gate is a back layer (back closes it, stays on site)');
-for (const id of ['notifToggleBtn','mediaHideToggleBtn','muteToggleBtn',
-  'pinChatToggleBtn','archiveToggleBtn','readReceiptsToggleBtn',
-  'privacyReportBtn','privacyBlockBtn','settingsCloseBtn','settingsBackBtn']) {
+for (const id of ['muteToggleBtn','muteMenuBtn','wallpaperChips',
+  'disappearingChips','privacyReportBtn','privacyBlockBtn',
+  'settingsCloseBtn','settingsBackBtn']) {
   assert(html.includes('id="' + id + '"') && app.includes(id),
     'v34: settings control present + bound: ' + id);
 }
@@ -655,10 +666,12 @@ for (const gone of ['pinModal','lockSetBtn','lockRemoveBtn','fingerprintToggleBt
   assert(!html.includes('id="' + gone + '"'), 'v35 absent from site: ' + gone);
 }
 assert(html.includes('id="muteToggleBtn"') &&
-  html.includes('id="readReceiptsToggleBtn"') &&
-  html.includes('id="themeChips"') && html.includes('id="wallpaperChips"') &&
-  html.includes('id="fontSizeChips"'),
-  'v35: mute, read receipts, built-in themes/backgrounds, font size kept');
+  html.includes('id="wallpaperChips"') &&
+  html.includes('id="disappearingChips"') &&
+  !html.includes('id="themeChips"') &&
+  !html.includes('id="fontSizeChips"') &&
+  !html.includes('id="readReceiptsToggleBtn"'),
+  'v36: settings = background + disappearing + mute + report/block only');
 assert(!serverJs.includes("'chatLockEnabled'") &&
   !serverJs.includes("'fingerprintEnabled'") &&
   serverJs.includes("error: 'forward_removed'") &&

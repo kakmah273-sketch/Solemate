@@ -116,7 +116,8 @@ function runScenario(label, ioStub) {
     'room-x': { lockHash: 'sha256:abc', fingerprintLock: true,
       fingerprintCredentialId: 'cred', bubble: 'pill', tone: 'pop',
       wallpaper: 'custom', wallpaperData: 'data:image/jpeg;base64,x',
-      localName: 'Old name', muted: true },
+      localName: 'Old name', muted: true, theme: 'violet',
+      fontSize: 'xl', notif: true, hideMedia: true },
   }));
   sandbox.cleanStoredPrefs();
   const cleaned = JSON.parse(sandbox.localStorage.getItem('soulmate:chatPrefs'))['room-x'];
@@ -124,17 +125,24 @@ function runScenario(label, ioStub) {
     !('lockHash' in cleaned) && !('fingerprintLock' in cleaned) &&
     !('bubble' in cleaned) && !('tone' in cleaned) &&
     !('wallpaperData' in cleaned) && !('localName' in cleaned) &&
-    cleaned.wallpaper === 'cream' && cleaned.muted === true);
+    cleaned.wallpaper === 'cream' && cleaned.muted === true &&
+    !('theme' in cleaned) && !('fontSize' in cleaned) &&
+    !('notif' in cleaned) && !('hideMedia' in cleaned));
   const html35 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   for (const gone of ['pinModal', 'lockSetBtn', 'fingerprintToggleBtn',
     'onlineStatusToggleBtn', 'lastSeenToggleBtn', 'toneChips', 'bubbleChips',
-    'wallpaperUpload', 'chatNameInput', 'forwardModal', 'selectForwardBtn']) {
+    'wallpaperUpload', 'chatNameInput', 'forwardModal', 'selectForwardBtn',
+    'themeChips', 'fontSizeChips', 'notifToggleBtn', 'readReceiptsToggleBtn',
+    'mediaHideToggleBtn', 'pinChatToggleBtn', 'archiveToggleBtn']) {
     check('v35 settings trim absent: ' + gone, !html35.includes('id="' + gone + '"'));
   }
-  check('v35: mute + read receipts + font size kept',
+  check('v36: settings = background + disappearing + mute + report/block',
+    html35.includes('id="wallpaperChips"') &&
+    html35.includes('id="disappearingChips"') &&
     html35.includes('id="muteToggleBtn"') &&
-    html35.includes('id="readReceiptsToggleBtn"') &&
-    html35.includes('id="fontSizeChips"'));
+    html35.includes('id="privacyReportBtn"') &&
+    html35.includes('id="privacyBlockBtn"') &&
+    html35.includes('id="muteMenuBtn"'));
   runScenario('io-never-connects', () => ({ connected: false, on() {}, once() {}, emit() {} }));
 
   /* ---- v34: back state machine (pure) ---- */
@@ -162,8 +170,7 @@ function runScenario(label, ioStub) {
     getEl('screen-home').classList.contains('hidden');
   sb2.showScreen('chat');
   check('v34 settings: starts in chat', inChatScreen());
-  const toggles = ['notifToggleBtn', 'mediaHideToggleBtn', 'muteToggleBtn',
-    'pinChatToggleBtn', 'archiveToggleBtn', 'readReceiptsToggleBtn'];
+  const toggles = ['muteToggleBtn'];
   for (const id of toggles) {
     sb2.openChatSettings();
     getEl(id).click();
@@ -175,8 +182,7 @@ function runScenario(label, ioStub) {
   }
   // Chips: built-in wallpaper/theme/font/disappearing only (v35 trim)
   const chipSets = [
-    { wallpaper: 'mint' }, { theme: 'violet' },
-    { fontsize: 'l' }, { disappearing: '3600' },
+    { wallpaper: 'mint' }, { disappearing: '3600' },
     { disappearing: '0' }, { wallpaper: 'cream' },
   ];
   for (const dataset of chipSets) {

@@ -2693,3 +2693,62 @@ body{letter-spacing:-.01em}
 .dark .chat-shell .uid-bar{background:#1c272e;color:#aebac1;
   border-bottom-color:#2a3942}
 .dark .chat-shell .composer-pill{border-color:#2a3942}
+
+/* ============================================================
+   v36: invisible header icons fix (owner phone test: three-dot
+   button clickable but dots unseen). Root cause: v35 polish made
+   the chat header soft-neutral light (#fbfcfb) but back/overflow
+   buttons kept color:#fff from the old teal header, and the v35
+   dark overrides used a .dark class that is never applied (dark
+   mode is [data-mode="dark"] on the shell). Explicit icon/text
+   colours for BOTH modes below; tap targets unchanged.
+   ============================================================ */
+/* Light header: dark icons/text on #fbfcfb */
+.chat-shell .chat-head .back-btn,.chat-shell .chat-head .overflow-btn{
+  color:#33424a;background:transparent}
+.chat-shell .chat-head .back-btn:hover,.chat-shell .chat-head .overflow-btn:hover{
+  background:#e9efec;color:#111b21}
+.chat-shell .chat-head .back-btn:active,.chat-shell .chat-head .overflow-btn:active{
+  background:#dde6e1;color:#111b21}
+.chat-shell .overflow-btn svg{width:22px;height:22px;display:block}
+.chat-shell .back-btn svg{width:22px;height:22px;display:block}
+.chat-shell .chat-head .back-btn:focus-visible,
+.chat-shell .chat-head .overflow-btn:focus-visible{
+  outline:2px solid #075e54;outline-offset:2px}
+/* Composer icons on white pill (light): keep clearly visible */
+.chat-shell .emoji-btn{color:#43565f}
+.chat-shell .composer-pill .icon-btn{color:#43565f}
+.chat-shell .composer-pill .icon-btn:hover{background:#eef3f1;color:#075e54}
+.chat-shell .next-inline-btn{color:#fff}
+.chat-shell #sendBtn{color:#fff}
+.chat-shell .online-dot,.chat-shell .active-dot{background:#1faa55}
+/* Dark header: light icons/text on #1c272e (data-mode, not .dark) */
+.chat-shell[data-mode="dark"] .chat-head{background:#1c272e;color:#e9edef;
+  border-bottom:1px solid #2a3942}
+.chat-shell[data-mode="dark"] .chat-brand-meta strong{color:#e9edef}
+.chat-shell[data-mode="dark"] .active-indicator,
+.chat-shell[data-mode="dark"] .online-pill{color:#aebac1}
+.chat-shell[data-mode="dark"] .chat-head .back-btn,
+.chat-shell[data-mode="dark"] .chat-head .overflow-btn{color:#d7dee2}
+.chat-shell[data-mode="dark"] .chat-head .back-btn:hover,
+.chat-shell[data-mode="dark"] .chat-head .overflow-btn:hover{
+  background:#2a3942;color:#ffffff}
+.chat-shell[data-mode="dark"] .chat-head .back-btn:active,
+.chat-shell[data-mode="dark"] .chat-head .overflow-btn:active{
+  background:#37474f;color:#ffffff}
+.chat-shell[data-mode="dark"] .chat-head .back-btn:focus-visible,
+.chat-shell[data-mode="dark"] .chat-head .overflow-btn:focus-visible{
+  outline-color:#7fd1bd}
+.chat-shell[data-mode="dark"] .uid-bar{background:#1c272e;color:#aebac1;
+  border-bottom:1px solid #2a3942}
+.chat-shell[data-mode="dark"] .uid-bar-label{color:#8696a0}
+.chat-shell[data-mode="dark"] .uid-bar-text{color:#e9edef}
+.chat-shell[data-mode="dark"] .uid-copy-btn{background:rgba(255,255,255,.1);
+  color:#d7dee2}
+.chat-shell[data-mode="dark"] .composer-pill{border-color:#2a3942}
+.chat-shell[data-mode="dark"] .emoji-btn,
+.chat-shell[data-mode="dark"] .composer-pill .icon-btn{color:#aebac1}
+.chat-shell[data-mode="dark"] .next-inline-btn{color:#06231f}
+.chat-shell[data-mode="dark"] #sendBtn{color:#ffffff}
+.chat-shell[data-mode="dark"] .online-dot,
+.chat-shell[data-mode="dark"] .active-dot{background:#25d366}

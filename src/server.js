@@ -188,7 +188,6 @@ function createServer(options = {}) {
     'imagesEnabled',
     'stickersEnabled', 'gifsEnabled', 'reactionsEnabled',
     'messageEditEnabled', 'disappearingEnabled', 'viewOnceEnabled',
-    'privacyControlsEnabled',
     'typingEnabled', 'ageGateEnabled',
   ];
   const CONTENT_DEFAULTS = {
@@ -944,10 +943,10 @@ function createServer(options = {}) {
 
   function privacyOf(device) {
     const p = (device && device.privacy) || {};
-    // v35: online status / last seen are automatic site behaviour,
-    // not user options — always on. Only read receipts is a choice.
+    // v36: read receipts / online status / last seen are automatic
+    // site behaviour — always on, server-enforced, no user options.
     return {
-      readReceipts: p.readReceipts !== false,
+      readReceipts: true,
       onlineStatus: true,
       lastSeen: true,
     };
@@ -956,8 +955,7 @@ function createServer(options = {}) {
     const base = privacyOf({ privacy: fallback || {} });
     if (!input || typeof input !== 'object') return base;
     return {
-      readReceipts: typeof input.readReceipts === 'boolean'
-        ? input.readReceipts : base.readReceipts,
+      readReceipts: true,
       onlineStatus: true,
       lastSeen: true,
     };
@@ -1368,8 +1366,7 @@ function createServer(options = {}) {
         }
       }
       let device = await db.getOrCreateDevice(hash, randomNickname());
-      if (featureOn('privacyControlsEnabled') &&
-          payload.privacy && typeof payload.privacy === 'object') {
+      if (payload.privacy && typeof payload.privacy === 'object') {
         device = await db.setDevicePrivacy(hash,
           normalizePrivacy(payload.privacy, device.privacy)) || device;
       }
@@ -1394,9 +1391,6 @@ function createServer(options = {}) {
     socket.on('privacy_settings', guard(async (payload, done) => {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
-      if (!featureOn('privacyControlsEnabled')) {
-        return done(featureDisabled('Privacy controls'));
-      }
       const privacy = normalizePrivacy(
         payload.privacy || payload, device.privacy);
       const updated = await db.setDevicePrivacy(device.id, privacy);

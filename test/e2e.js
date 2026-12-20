@@ -1246,8 +1246,7 @@ async function main() {
       'admin cannot view opened view-once media');
     ok('privacy: view once opens once (group first-open), media deleted');
 
-    // v35 privacy: read receipts is the only choice; online status and
-    // last seen are automatic (options removed, behaviour always on).
+    // v36 privacy: read receipts/online/last-seen automatic always on.
     const tgA = await connectDevice();
     const tgB = await connectDevice();
     const tgUid = 'privacy-toggles-24';
@@ -1259,9 +1258,9 @@ async function main() {
         lastSeen: false },
     });
     assert.strictEqual(tgOff.ok, true);
-    assert.deepStrictEqual(tgOff.privacy, { readReceipts: false,
+    assert.deepStrictEqual(tgOff.privacy, { readReceipts: true,
       onlineStatus: true, lastSeen: true },
-      'online/last-seen forced automatic even if client asks off');
+      'read receipts/online/last-seen forced automatic even if client asks off');
     const tgMembers = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
     assert.strictEqual(tgMembers.onlineCount, 2,
       'presence still shows both online (automatic)');
@@ -1275,18 +1274,18 @@ async function main() {
     const tgSeenAck = await emitAck(tgB.socket, 'seen', {
       channelId: tgChan, messageId: tgSend.id,
     });
-    assert.strictEqual(tgSeenAck.suppressed, true,
-      'read-receipts off still suppresses seen');
+    assert.notStrictEqual(tgSeenAck.suppressed, true,
+      'read receipts automatic: seen not suppressed');
     await sleep(250);
-    assert.strictEqual(tgSeenFired, false, 'no seen event reaches sender');
-    ok('v35 privacy: read receipts enforced; online status automatic');
+    assert.strictEqual(tgSeenFired, true, 'seen event reaches sender');
+    ok('v36 privacy: read receipts automatic on; online status automatic');
     tgB.socket.disconnect();
     await sleep(300);
     const tgRejoinA = await emitAck(tgA.socket, 'room_join', { uid: tgUid });
     assert.strictEqual(tgRejoinA.peerOnline, false);
     assert.strictEqual(typeof tgRejoinA.peerLastSeenAt, 'number',
       'last seen automatic after disconnect');
-    ok('v35 privacy: last seen automatic (no option to hide it)');
+    ok('v36 privacy: last seen automatic (no option to hide it)');
 
     /* ---- v25: whole website under admin control ---- */
     // Content editing: applied to public settings, length-capped,
@@ -1335,8 +1334,7 @@ async function main() {
       body: JSON.stringify({ features: {
         imagesEnabled: false, viewOnceEnabled: false,
         disappearingEnabled: false, stickersEnabled: false,
-        reactionsEnabled: false, messageEditEnabled: false,
-        privacyControlsEnabled: false } }),
+        reactionsEnabled: false, messageEditEnabled: false } }),
     });
     assert.strictEqual((await emitAck(ftA.socket, 'image', {
       channelId: ftChan, data: PNG })).error, 'feature_disabled',
@@ -1356,9 +1354,11 @@ async function main() {
     assert.strictEqual((await emitAck(ftA.socket, 'edit_message', {
       channelId: ftChan, messageId: ftMsg.id, text: 'edited' })).error,
       'feature_disabled', 'message edit blocked when off');
-    assert.strictEqual((await emitAck(ftA.socket, 'privacy_settings', {
-      privacy: { readReceipts: false } })).error, 'feature_disabled',
-      'privacy controls locked when admin turns them off');
+    const ftPriv = await emitAck(ftA.socket, 'privacy_settings', {
+      privacy: { readReceipts: false } });
+    assert.strictEqual(ftPriv.ok, true);
+    assert.strictEqual(ftPriv.privacy.readReceipts, true,
+      'read receipts automatic on, cannot be turned off');
     // Plain text still works while features are off.
     assert.strictEqual((await emitAck(ftA.socket, 'message', {
       channelId: ftChan, text: 'plain still works' })).ok, true);
@@ -1367,8 +1367,7 @@ async function main() {
       body: JSON.stringify({ features: {
         imagesEnabled: true, viewOnceEnabled: true,
         disappearingEnabled: true, stickersEnabled: true,
-        reactionsEnabled: true, messageEditEnabled: true,
-        privacyControlsEnabled: true } }),
+        reactionsEnabled: true, messageEditEnabled: true } }),
     });
     assert.strictEqual((await emitAck(ftA.socket, 'image', {
       channelId: ftChan, data: PNG })).ok, true,

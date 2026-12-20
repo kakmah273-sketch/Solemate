@@ -217,7 +217,6 @@
       <div class="stat"><span class="k">Waiting for live chat</span><span class="v" id="ovWaiting">—</span></div>
       <div class="stat"><span class="k">View once sent / opened</span><span class="v" id="ovViewOnce">—</span></div>
       <div class="stat"><span class="k">Disappearing active / expired</span><span class="v" id="ovDisappearing">—</span></div>
-      <div class="stat"><span class="k">Read receipts off</span><span class="v" id="ovPrivacyOff">—</span></div>
     </div>
     <div class="card" id="ovSiteState"></div>
   </section>
@@ -289,8 +288,7 @@
     <h2>Site Controls</h2>
     <p class="muted small">Changes apply instantly for all visitors. This admin panel always stays open for you.</p>
     <div class="toggle-row">
-      <div class="grow"><b>Site on / off (maintenance)</b>
-        <span class="muted small">Off = visitors see “Soulmate is taking a short break”</span></div>
+      <div class="grow"><b>Site on</b><span class="muted small">Off = maintenance page for visitors</span></div>
       <label class="switch"><input type="checkbox" id="ctlSiteOn" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
@@ -298,18 +296,15 @@
       <label class="switch"><input type="checkbox" id="ctlLive" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
-      <div class="grow"><b>UID group chat</b><span class="muted small">Creating and joining UID groups</span></div>
+      <div class="grow"><b>UID groups</b><span class="muted small">Shared-UID group chats</span></div>
       <label class="switch"><input type="checkbox" id="ctlUid" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
-      <div class="grow"><b>Group member limit</b>
-        <span class="muted small">Maximum people in one UID group (2–20)</span></div>
-      <input id="ctlLimit" type="number" min="2" max="20" step="1" style="width:90px" aria-label="Group member limit" />
+      <div class="grow"><b>Group limit</b><span class="muted small">Max people per UID group (2–20)</span></div>
+      <input id="ctlLimit" type="number" min="2" max="20" step="1" style="width:80px" aria-label="Group limit" />
     </div>
-    <h3 style="margin:20px 0 4px;font-size:1rem">Features</h3>
-    <p class="muted small">Turn any feature off for all visitors. Off = hidden on the site and blocked on the server.</p>
     <div class="toggle-row">
-      <div class="grow"><b>Photo sending</b><span class="muted small">Camera and photo attachments</span></div>
+      <div class="grow"><b>Photos</b><span class="muted small">Photo sending in chat</span></div>
       <label class="switch"><input type="checkbox" id="ctlImages" data-feature="imagesEnabled" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
@@ -335,10 +330,6 @@
     <div class="toggle-row">
       <div class="grow"><b>View once</b><span class="muted small">Photos/videos that open only once</span></div>
       <label class="switch"><input type="checkbox" id="ctlViewOnce" data-feature="viewOnceEnabled" /><span class="track"></span></label>
-    </div>
-    <div class="toggle-row">
-      <div class="grow"><b>Privacy controls</b><span class="muted small">Users can change read receipts</span></div>
-      <label class="switch"><input type="checkbox" id="ctlPrivacyControls" data-feature="privacyControlsEnabled" /><span class="track"></span></label>
     </div>
     <div class="toggle-row">
       <div class="grow"><b>Typing indicator</b><span class="muted small">“Typing…” shown to the other person</span></div>
@@ -405,6 +396,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=35"></script>
+<script src="/admin.js?v=36"></script>
 </body>
 </html>

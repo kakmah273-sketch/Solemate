@@ -98,7 +98,6 @@ function renderOverview(stats) {
     (stats.viewOnceSent || 0) + ' / ' + (stats.viewOnceOpened || 0);
   $('ovDisappearing').textContent =
     (stats.disappearingActive || 0) + ' / ' + (stats.disappearingExpired || 0);
-  $('ovPrivacyOff').textContent = stats.privacyReadReceiptsOff || 0;
   setBadge('badgeReports', stats.pendingReports);
   setBadge('badgeAppeals', stats.pendingAppeals);
   settings = stats.settings;

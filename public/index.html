@@ -26,7 +26,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=35" />
+  <link rel="stylesheet" href="/styles.css?v=36" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -187,6 +187,7 @@
                 <button class="overflow-item" id="starredBtn" type="button" role="menuitem">Starred messages</button>
                 <button class="overflow-item" id="selectBtn" type="button" role="menuitem">Select messages</button>
                 <button class="overflow-item" id="darkModeBtn" type="button" role="menuitem" aria-pressed="false">Dark mode: Off</button>
+                <button class="overflow-item" id="muteMenuBtn" type="button" role="menuitem" aria-pressed="false">Mute chat</button>
                 <button class="overflow-item danger hidden" id="disconnectBtn" type="button" role="menuitem">Disconnect</button>
                 <button class="overflow-item danger" id="reportBtn" type="button" role="menuitem">Report / Block</button>
               </span>
@@ -399,9 +400,9 @@
         <button class="settings-back" id="settingsBackBtn" type="button" aria-label="Back to chat" title="Back to chat">&#8592;</button>
         <h2 id="settingsTitle">Chat settings</h2>
       </div>
-      <p class="modal-sub settings-context">Chat <span aria-hidden="true">›</span> Settings · for this chat, on this device.</p>
+      <p class="modal-sub settings-context">For this chat, on this device.</p>
 
-      <h3 class="settings-h">Theme · chat background</h3>
+      <h3 class="settings-h">Chat background</h3>
       <div class="wallpaper-grid" id="wallpaperChips" role="group" aria-label="Chat background">
         <button type="button" class="chip wallpaper-swatch" data-wallpaper="cream" aria-label="Cream chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Cream</span></button>
         <button type="button" class="chip wallpaper-swatch" data-wallpaper="mint" aria-label="Mint chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Mint</span></button>
@@ -415,34 +416,8 @@
         <button type="button" class="chip wallpaper-swatch" data-wallpaper="pearl" aria-label="Pearl chat background"><span class="swatch-preview" aria-hidden="true"></span><span class="swatch-name">Pearl</span></button>
       </div>
 
-      <h3 class="settings-h">Theme</h3>
-      <div class="chip-row" id="themeChips">
-        <button type="button" class="chip" data-theme="ocean">Classic</button>
-        <button type="button" class="chip" data-theme="violet">Violet</button>
-        <button type="button" class="chip" data-theme="rose">Rose</button>
-        <button type="button" class="chip" data-theme="emerald">Emerald</button>
-        <button type="button" class="chip" data-theme="amber">Amber</button>
-        <button type="button" class="chip" data-theme="mono">Mono</button>
-      </div>
-
-      <h3 class="settings-h">Font size</h3>
-      <div class="chip-row" id="fontSizeChips">
-        <button type="button" class="chip" data-fontsize="s">S</button>
-        <button type="button" class="chip" data-fontsize="m">M</button>
-        <button type="button" class="chip" data-fontsize="l">L</button>
-        <button type="button" class="chip" data-fontsize="xl">XL</button>
-      </div>
-
-      <h3 class="settings-h">Notifications</h3>
-      <div class="settings-row spread">
-        <span>Message notifications</span>
-        <button class="plain-btn small toggle-btn" id="notifToggleBtn" type="button" aria-pressed="true">On</button>
-      </div>
-
       <h3 class="settings-h" id="privacyHeading">Privacy · Private chat</h3>
       <p class="settings-note" id="privacyNote">Private chat, protected in transit. Safety reports can be reviewed by the admin.</p>
-      <div class="settings-row spread" data-feature="privacyControlsEnabled"><span>Read receipts</span>
-        <button class="plain-btn small toggle-btn" id="readReceiptsToggleBtn" type="button" aria-pressed="true">On</button></div>
       <div class="settings-row spread" data-feature="disappearingEnabled"><span>Disappearing messages</span></div>
       <div class="chip-row" id="disappearingChips" data-feature="disappearingEnabled">
         <button type="button" class="chip" data-disappearing="0">Off</button>
@@ -450,19 +425,12 @@
         <button type="button" class="chip" data-disappearing="86400">24 hours</button>
         <button type="button" class="chip" data-disappearing="604800">7 days</button>
       </div>
-      <p class="settings-note" data-feature="disappearingEnabled">New messages in this chat disappear after the timer. View-once photos/videos can be opened only once.</p>
+      <div class="settings-row spread"><span>Mute this chat</span>
+        <button class="plain-btn small toggle-btn" id="muteToggleBtn" type="button" aria-pressed="false">Off</button></div>
       <div class="settings-row">
         <button class="plain-btn small" id="privacyBlockBtn" type="button">Block contact</button>
         <button class="plain-btn small" id="privacyReportBtn" type="button">Report contact</button>
       </div>
-      <div class="settings-row spread"><span>Hide media previews <small>(tap a blurred photo/video to reveal)</small></span>
-        <button class="plain-btn small toggle-btn" id="mediaHideToggleBtn" type="button" aria-pressed="false">Off</button></div>
-      <div class="settings-row spread"><span>Mute this chat</span>
-        <button class="plain-btn small toggle-btn" id="muteToggleBtn" type="button" aria-pressed="false">Off</button></div>
-      <div class="settings-row spread"><span>Pin chat to top of recent list</span>
-        <button class="plain-btn small toggle-btn" id="pinChatToggleBtn" type="button" aria-pressed="false">Off</button></div>
-      <div class="settings-row spread"><span>Archive this chat</span>
-        <button class="plain-btn small toggle-btn" id="archiveToggleBtn" type="button" aria-pressed="false">Off</button></div>
 
       <button class="start-btn" id="settingsCloseBtn" type="button">Done</button>
     </div>
@@ -480,6 +448,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=35"></script>
+  <script src="/app.js?v=36"></script>
 </body>
 </html>

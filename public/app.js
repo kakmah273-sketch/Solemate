@@ -160,17 +160,19 @@ let recentSummaryInFlight = false;
 
 /* ---- per-chat device-local preferences + drafts ---- */
 const PREF_DEFAULTS = {
-  wallpaper: 'cream', theme: 'ocean',
-  fontSize: 'm', notif: true,
-  hideMedia: false, muted: false, archived: false, pinnedChat: false,
+  wallpaper: 'cream',
+  muted: false, archived: false, pinnedChat: false,
   disappearingSec: 0,
 };
 /* v35 settings trim: removed options (chat lock / fingerprint, bubble
    style, tone choices, custom wallpaper photo, chat name) are stripped
    from stored prefs so old values can never trap or resurface. */
 const REMOVED_PREF_KEYS = ['wallpaperData', 'bubble', 'tone', 'lockHash',
-  'localName', 'fingerprintLock', 'fingerprintCredentialId'];
+  'localName', 'fingerprintLock', 'fingerprintCredentialId',
+  // v36 final settings trim: background only in Chat settings.
+  'theme', 'fontSize', 'notif', 'hideMedia'];
 function cleanStoredPrefs() {
+  store.del('privacySettings'); // v36: read receipts automatic, no option
   const all = store.get('chatPrefs', null);
   if (!all || typeof all !== 'object') return;
   let changed = false;
@@ -184,17 +186,13 @@ function cleanStoredPrefs() {
   }
   if (changed) store.set('chatPrefs', all);
 }
-/* Read receipts is the only privacy choice (v35). Online status and
-   last seen are automatic site behaviour — always on, no option.
-   Stored on this device and on the server device record. */
+/* v36: read receipts, online status and last seen are automatic
+   site behaviour — always on, no options anywhere. */
 const PRIVACY_DEFAULTS = { readReceipts: true, onlineStatus: true, lastSeen: true };
 let privacySettings = null;
 function normalizePrivacyClient(input) {
   const out = { ...PRIVACY_DEFAULTS };
-  if (input && typeof input === 'object' &&
-      typeof input.readReceipts === 'boolean') {
-    out.readReceipts = input.readReceipts;
-  }
+  out.readReceipts = true;
   out.onlineStatus = true;
   out.lastSeen = true;
   return out;
@@ -229,7 +227,7 @@ const FEATURE_DEFAULTS = {
   imagesEnabled: true, stickersEnabled: true, gifsEnabled: true,
   reactionsEnabled: true, messageEditEnabled: true,
   disappearingEnabled: true, viewOnceEnabled: true,
-  privacyControlsEnabled: true, typingEnabled: true, ageGateEnabled: true,
+  typingEnabled: true, ageGateEnabled: true,
 };
 const CONTENT_DEFAULTS = {
   siteName: 'Soulmate',
@@ -295,11 +293,11 @@ function applyChatPrefs() {
   const shell = $('chatShell');
   if (!shell || !shell.dataset) return;
   const prefs = getPrefs();
-  shell.dataset.theme = prefs.theme;
+  shell.dataset.theme = 'ocean';
   shell.dataset.bubble = 'rounded';
-  shell.dataset.fontsize = prefs.fontSize;
+  shell.dataset.fontsize = 'm';
   shell.dataset.wallpaper = prefs.wallpaper;
-  shell.classList.toggle('hide-media', Boolean(prefs.hideMedia));
+  shell.classList.remove('hide-media');
   const scene = shell.querySelector ? shell.querySelector('.chat-scene') : null;
   if (scene) scene.classList.add('hidden'); // v28 soft backgrounds replace scene
   shell.style.backgroundImage = '';
@@ -372,9 +370,7 @@ function playPattern(pattern, volume) {
   } catch { /* audio not allowed yet */ }
 }
 function playMessageTone(key) {
-  const prefs = getPrefs(key);
-  if (!prefs.notif || prefs.muted) return;
-  playPattern(TONE_PATTERN, 0.1);
+  return; // v36: notifications always off, no toggle, no tone
 }
 /* v31 WhatsApp-style scroll: auto-scroll only when already near
    the bottom (or own message); if reading history, don't yank —
@@ -2777,20 +2773,20 @@ function markChips(containerId, attr, value) {
     chip.classList.toggle('active', chip.dataset[attr] === value);
   }
 }
+function refreshMuteMenu() {
+  const btn = $('muteMenuBtn');
+  if (!btn) return;
+  const muted = Boolean(getPrefs().muted);
+  btn.textContent = muted ? 'Unmute chat' : 'Mute chat';
+  btn.setAttribute('aria-pressed', String(muted));
+}
 function refreshSettingsUI() {
   const prefs = getPrefs();
   markChips('wallpaperChips', 'wallpaper', prefs.wallpaper);
-  markChips('themeChips', 'theme', prefs.theme);
-  markChips('fontSizeChips', 'fontsize', prefs.fontSize);
-  setToggleBtn('notifToggleBtn', prefs.notif);
-  setToggleBtn('mediaHideToggleBtn', prefs.hideMedia);
-  setToggleBtn('muteToggleBtn', prefs.muted);
-  setToggleBtn('pinChatToggleBtn', prefs.pinnedChat);
-  setToggleBtn('archiveToggleBtn', prefs.archived);
-  const privacy = getPrivacy();
-  setToggleBtn('readReceiptsToggleBtn', privacy.readReceipts);
   markChips('disappearingChips', 'disappearing',
     String(prefs.disappearingSec || 0));
+  setToggleBtn('muteToggleBtn', prefs.muted);
+  refreshMuteMenu();
 }
 function openChatSettings() {
   refreshSettingsUI();
@@ -2907,6 +2903,7 @@ function init() {
     e.stopPropagation();
     const menu = $('overflowMenu');
     const opening = menu.classList.contains('hidden');
+    if (opening) refreshMuteMenu();
     menu.classList.toggle('hidden', !opening);
     $('overflowBtn').setAttribute('aria-expanded', String(opening));
   });
@@ -3293,6 +3290,12 @@ function init() {
     store.set('darkMode', !darkModeOn());
     applyDarkMode(); // menu stays open; back closes menu only
   });
+  $('muteMenuBtn').addEventListener('click', () => {
+    const key = chatKey();
+    setPref(key, { muted: !getPrefs(key).muted });
+    refreshMuteMenu(); // menu stays open; back closes menu only
+    renderRecentUids();
+  });
   applyDarkMode();
 
   /* ---- pinned banner / edit bar ---- */
@@ -3390,8 +3393,6 @@ function init() {
     const key = chatKey();
     const d = chip.dataset;
     if (d.wallpaper) setPref(key, { wallpaper: d.wallpaper });
-    else if (d.theme) setPref(key, { theme: d.theme });
-    else if (d.fontsize) setPref(key, { fontSize: d.fontsize });
     else if (d.disappearing !== undefined) {
       setPref(key, { disappearingSec: Number(d.disappearing) || 0 });
     } else return;
@@ -3408,18 +3409,7 @@ function init() {
       if (after) after();
     });
   }
-  settingsToggle('notifToggleBtn', 'notif');
-  settingsToggle('mediaHideToggleBtn', 'hideMedia');
   settingsToggle('muteToggleBtn', 'muted');
-  settingsToggle('pinChatToggleBtn', 'pinnedChat');
-  settingsToggle('archiveToggleBtn', 'archived');
-  function privacyToggle(id, name) {
-    $(id).addEventListener('click', () => {
-      setPrivacy({ [name]: !getPrivacy()[name] });
-      refreshSettingsUI();
-    });
-  }
-  privacyToggle('readReceiptsToggleBtn', 'readReceipts');
   $('privacyReportBtn').addEventListener('click', () => {
     $('settingsModal').classList.add('hidden');
     openReportModal();
