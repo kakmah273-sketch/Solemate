@@ -152,6 +152,33 @@ function createServer(options = {}) {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(Buffer.from(LOGO_PNG_BASE64, 'base64'));
   });
+  // v44 breaking news headlines: Facebook blocks server-side post fetch
+  // without a token (login wall), so headlines come automatically from
+  // albd.org latest news; admin announcement overrides the breaking bar.
+  let newsCache = { at: 0, items: [] };
+  app.get('/api/news', async (req, res) => {
+    const now = Date.now();
+    if (newsCache.items.length && now - newsCache.at < 20 * 60 * 1000) {
+      return res.json({ ok: true, source: 'albd.org', items: newsCache.items });
+    }
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch('https://albd.org/', { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
+      clearTimeout(timer);
+      const htmlText = await r.text();
+      const seen = new Set(); const items = [];
+      for (const m of htmlText.matchAll(/href="\/articles\/news\/(\d+)\/([^"]+)"/g)) {
+        if (seen.has(m[1])) continue; seen.add(m[1]);
+        let title = decodeURIComponent(m[2]).replace(/-/g, ' ').replace(/&#39;|%27/g, "'").trim();
+        if (title.length < 12) continue;
+        items.push({ title, url: 'https://albd.org/articles/news/' + m[1] + '/' + m[2] });
+        if (items.length >= 8) break;
+      }
+      if (items.length) newsCache = { at: now, items };
+    } catch (e) { /* graceful fallback to cache */ }
+    res.json({ ok: true, source: 'albd.org', items: newsCache.items });
+  });
   app.get('/og-image.png', (req, res) => {
     const { OG_IMAGE_PNG_BASE64 } = require('./og-image');
     res.setHeader('Content-Type', 'image/png');

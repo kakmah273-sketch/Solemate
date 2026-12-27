@@ -898,13 +898,12 @@ function applySiteSettings(next) {
     const imgToggle = $('imageViewOnceToggle');
     if (imgToggle) imgToggle.classList.remove('hidden');
   }
-  for (const id of ['announcementBar', 'announcementBarChat']) {
-    const bar = $(id);
-    if (!bar) continue;
-    if (siteSettings.announcement) {
-      bar.textContent = '📣 ' + siteSettings.announcement;
-      bar.classList.remove('hidden');
-    } else bar.classList.add('hidden');
+  const bt = $('breakingText');
+  if (bt && siteSettings.announcement) bt.textContent = siteSettings.announcement;
+  const chatBar = $('announcementBarChat');
+  if (chatBar) {
+    if (siteSettings.announcement) { chatBar.textContent = siteSettings.announcement; chatBar.classList.remove('hidden'); }
+    else chatBar.classList.add('hidden');
   }
   const overlay = $('maintenanceOverlay');
   if (overlay) overlay.classList.toggle('hidden', !siteSettings.maintenance);
@@ -3456,3 +3455,23 @@ function init() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
+/* v44 breaking news + latest updates (headlines only, no Facebook embed) */
+(function loadLatest() {
+  const list = document.getElementById('latestList');
+  if (!list) return;
+  fetch('/api/news').then((r) => r.json()).then((d) => {
+    const items = (d && d.items) || [];
+    if (!items.length) { list.innerHTML = '<p class="latest-loading">Latest updates will appear here soon.</p>'; return; }
+    const bt = document.getElementById('breakingText');
+    if (bt && !siteSettings.announcement && items[0]) bt.textContent = items[0].title;
+    list.innerHTML = '';
+    for (const it of items.slice(0, 5)) {
+      const a = document.createElement('a');
+      a.className = 'latest-item'; a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      const img = document.createElement('img'); img.className = 'al-logo'; img.src = '/logo.png'; img.alt = 'Bangladesh Awami League logo';
+      const span = document.createElement('span'); span.textContent = it.title;
+      a.append(img, span); list.appendChild(a);
+    }
+  }).catch(() => { list.innerHTML = '<p class="latest-loading">Latest updates will appear here soon.</p>'; });
+})();

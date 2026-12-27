@@ -3159,3 +3159,17 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
 .settings-head .al-logo{width:28px;height:28px}
 .warning-card .al-logo{width:44px;height:44px;display:block;margin:0 auto 8px}
 @media (max-width:360px){.chat-head-logo .al-logo{width:23px;height:23px}.chat-shell .chat-corner-photo{width:23px;height:23px}.hero-logo .al-logo{width:54px;height:54px}}
+
+/* v44 breaking news + latest updates */
+.breaking-bar{display:flex;align-items:center;gap:8px;background:#fff;border-bottom:2px solid #f42a41;padding:6px 12px;font-size:13px;color:#123}
+.breaking-label{background:#f42a41;color:#fff;font-weight:800;font-size:11px;letter-spacing:.06em;padding:3px 8px;border-radius:4px;flex:none;animation:breakingPulse 1.6s ease-in-out infinite}
+@keyframes breakingPulse{0%,100%{opacity:1}50%{opacity:.65}}
+.breaking-text{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.latest-updates{margin:14px 0 4px;text-align:left}
+.latest-updates h2{font-size:15px;display:flex;align-items:center;gap:7px;margin:0 0 8px;color:#006a4e}
+.latest-updates h2 .al-logo{width:24px;height:24px}
+.latest-list{display:grid;gap:7px}
+.latest-item{display:flex;gap:9px;align-items:flex-start;background:#fff;border:1px solid #dfe7e2;border-left:3px solid #f42a41;border-radius:10px;padding:9px 11px;color:#17352a;text-decoration:none;font-size:13.5px;font-weight:600;line-height:1.4}
+.latest-item .al-logo{width:22px;height:22px;flex:none;margin-top:1px}
+.latest-loading{font-size:13px;color:#667;margin:0}
+@media (prefers-reduced-motion:reduce){.breaking-label{animation:none}}
