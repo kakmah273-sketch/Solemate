@@ -2851,3 +2851,23 @@ html,body,*{scrollbar-width:none;-ms-overflow-style:none}
 .chat-shell[data-mode="dark"] .composer.has-text #sendBtn{background:var(--al-red);color:#fff}
 .chat-shell[data-mode="dark"] .uid-bar{background:#063d2c;color:#cdeeda}
 .chat-shell[data-mode="dark"] .uid-bar-text{color:#fff}
+
+/* v40: Sheikh Hasina portrait + slogan (homepage/age gate only) */
+.hero-slogan{max-width:560px;margin:10px auto 4px;font-size:17px;line-height:1.5;font-weight:600;color:#eafff3;text-align:center}
+.hero-portrait{margin:18px auto 6px;width:min(280px,78vw);background:#fff;border:3px solid var(--al-red,#f42a41);border-radius:16px;overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.hero-portrait img{display:block;width:100%;height:auto}
+.hero-portrait figcaption{padding:10px 14px 12px;text-align:center;color:#06382a;background:#fff}
+.hero-portrait figcaption strong{display:block;font-size:18px}
+.hero-portrait figcaption span{display:block;margin-top:3px;font-size:13.5px;line-height:1.45;color:#33524a}
+.age-portrait{margin:14px auto 4px;width:min(190px,60vw);background:#fff;border:3px solid var(--al-red,#f42a41);border-radius:14px;overflow:hidden}
+.age-portrait img{display:block;width:100%;height:auto}
+.age-portrait figcaption{padding:8px 10px 10px;text-align:center;color:#06382a}
+.age-portrait figcaption strong{display:block;font-size:15px}
+.age-portrait figcaption span{display:block;margin-top:2px;font-size:12px;line-height:1.4;color:#33524a}
+
+/* v40: tiny Sheikh Hasina photo in every chat corner/avatar */
+.chat-corner-photo{width:32px;height:32px;flex:none;border-radius:50%;overflow:hidden;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.chat-corner-photo img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+.search-avatar{overflow:hidden;border-radius:50%}
+.search-avatar img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block;border-radius:50%}
+.msg-avatar,.seen-avatar,.typing-avatar{background-image:url('/hasina.jpg');background-size:cover;background-position:top center;color:transparent!important;font-size:0!important}

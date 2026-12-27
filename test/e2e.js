@@ -139,7 +139,7 @@ async function main() {
     assert.ok(!/password/i.test(home.replace(/type="password"/g, '')),
       'no password anywhere on homepage (PIN input type aside)');
     assert.ok(!home.includes('Create my ID'), 'no account creation');
-    assert.ok(home.includes('বাংলাদেশ আওয়ামী লীগ') && !/[ঀ-৿]/.test(home.replaceAll('বাংলাদেশ আওয়ামী লীগ','')), 'v39 Bengali brand name only, UI English');
+    assert.ok(home.includes('Bangladesh Awami League Chatting Site') && home.includes('Sheikh Hasina is coming, Bangladesh is coming.') && home.includes('alt="Sheikh Hasina"') && !/[\u0980-\u09ff]/.test(home), 'v40 English-only branding, slogan, portrait');
     assert.ok(home.includes('Hind+Siliguri'), 'Bengali chat font loaded');
     assert.ok(home.includes('warningAlert'), 'abuse warning alert present');
     const appJs = await (await fetch(`${base}/app.js`)).text();
@@ -1384,8 +1384,8 @@ async function main() {
       typeof stats25.privacyReadReceiptsOff === 'number',
       'overview privacy-off counts');
     assert.ok(stats25.settings.features &&
-      stats25.settings.content.siteName === 'Bangladesh Awami League',
-      'admin settings view carries features + content (v39 old Soulmate default migrated)');
+      stats25.settings.content.siteName === 'Bangladesh Awami League Chatting Site',
+      'admin settings view carries features + content (v40 old defaults migrated)');
     const users25 = (await adminApi('/api/admin/users')).data.users;
     assert.ok(users25.length && users25.every((u) =>
       u.privacy && typeof u.privacy.readReceipts === 'boolean' &&

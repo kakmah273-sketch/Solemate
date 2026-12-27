@@ -140,6 +140,12 @@ function createServer(options = {}) {
   // v32: share image served from code (base64 module) so it survives
   // snapshot pushes that cannot carry PNG binaries — /og-image.png
   // previously 404'd on the live site.
+  app.get('/hasina.jpg', (req, res) => {
+    const { HASINA_JPEG_BASE64 } = require('./hasina-photo');
+    res.set('Content-Type', 'image/jpeg');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.send(Buffer.from(HASINA_JPEG_BASE64, 'base64'));
+  });
   app.get('/og-image.png', (req, res) => {
     const { OG_IMAGE_PNG_BASE64 } = require('./og-image');
     res.setHeader('Content-Type', 'image/png');
@@ -191,7 +197,7 @@ function createServer(options = {}) {
     'typingEnabled', 'ageGateEnabled',
   ];
   const CONTENT_DEFAULTS = {
-    siteName: 'Bangladesh Awami League',
+    siteName: 'Bangladesh Awami League Chatting Site',
     heroTagline: 'Meet someone new. Every next.',
     liveTitle: 'Direct Live Chat',
     liveLine: 'Connect with someone online now.',
@@ -238,8 +244,10 @@ function createServer(options = {}) {
       let v = String((siteSettings.content && siteSettings.content[k]) ||
         CONTENT_DEFAULTS[k]);
       // v32: owner tagline supersedes the old saved default wording.
-      // v39: owner rename supersedes the old saved default name.
-      if (k === 'siteName' && v === 'Soulmate') {
+      // v40: owner rename supersedes old saved default names;
+      // a custom admin-set name is preserved.
+      if (k === 'siteName' &&
+          (v === 'Soulmate' || v === 'Bangladesh Awami League')) {
         v = CONTENT_DEFAULTS.siteName;
       }
       if (k === 'heroTagline' &&
@@ -650,7 +658,7 @@ function createServer(options = {}) {
         viewOnce, viewOnceOpened: viewOnceOpened(m),
         disappearing: Boolean(m.meta && m.meta.expiresAt),
         expiresAt: (m.meta && m.meta.expiresAt) || null,
-        fromNickname: m.fromDevice === 'admin' ? 'Awami League (announcement)'
+        fromNickname: m.fromDevice === 'admin' ? 'Awami League Chat (announcement)'
           : (sender ? sender.nickname : 'Unknown'),
         fromDevice: m.fromDevice, fromSide: m.fromSide,
         // View-once: admin sees a placeholder only, opened or not.
@@ -864,7 +872,7 @@ function createServer(options = {}) {
         broadcastRooms += 1;
         for (const m of await db.roomMembers(r.uid)) {
           emitToDevice(m.deviceHash, 'message', presentMessage(
-            { ...msg, fromNickname: 'Awami League' }, m.deviceHash, 'room:' + r.uid, null));
+            { ...msg, fromNickname: 'Awami League Chat' }, m.deviceHash, 'room:' + r.uid, null));
         }
       }
     }

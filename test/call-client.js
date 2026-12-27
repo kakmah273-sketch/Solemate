@@ -27,11 +27,11 @@ assert(app.includes('function addVoiceMessage') && app.includes('function addVid
   'v33: old voice/video bubbles in history still play');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=39') && html.includes('styles.css?v=39'),
-  'cache version bumped to v39');
+assert(html.includes('app.js?v=40') && html.includes('styles.css?v=40'),
+  'cache version bumped to v40');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v39') && sw.includes('app.js?v=39') && sw.includes('styles.css?v=39'),
-  'service worker cache v39 everywhere');
+assert(sw.includes('soulmate-v40') && sw.includes('app.js?v=40') && sw.includes('styles.css?v=40'),
+  'service worker cache v40 everywhere');
 assert(css.includes('.chat-shell .chat-head .back-btn,.chat-shell .chat-head .overflow-btn{') &&
   css.includes('color:#33424a;background:transparent'),
   'v36: three-dot + back arrow dark on light header (were white/invisible)');
@@ -41,9 +41,9 @@ assert(css.includes('.chat-shell[data-mode="dark"] .chat-head .overflow-btn{colo
 assert(css.includes('.chat-shell .overflow-btn svg{width:22px;height:22px'),
   'v36: three dots proper visible size, tap target unchanged');
 const headHtml = html.slice(html.indexOf('chat-head'), html.indexOf('uid-bar'));
-assert(headHtml.includes('chat-logo') && headHtml.includes('id="chatBrandName">Awami League') &&
+assert(headHtml.includes('chat-corner-photo') && headHtml.includes('/hasina.jpg') && headHtml.includes('id="chatBrandName">Awami League Chat') &&
   headHtml.includes('id="activeIndicator"') && headHtml.includes('>Active</span>'),
-  'v39: header = small boat logo + Awami League + Active only');
+  'v40: header = small boat logo + Awami League Chat + Active only');
 assert(!headHtml.includes('peerName') && !headHtml.includes('peerStatus') &&
   !headHtml.includes('Private chat') && !headHtml.includes('Active now') &&
   !headHtml.includes('Disconnected'),
@@ -263,7 +263,7 @@ for (const tab of ['Overview', 'All Chats', 'Users', 'Reports', 'Appeals', 'Bloc
 }
 assert(html.includes('announcementBar') && html.includes('maintenanceOverlay'),
   'public announcement banner + maintenance overlay present');
-assert(html.includes('Bangladesh Awami League is taking a short break'), 'maintenance message present');
+assert(html.includes('Bangladesh Awami League Chatting Site is taking a short break'), 'maintenance message present');
 assert(app.includes('applySiteSettings') && app.includes("socket.on('site_settings'"),
   'public site applies admin settings live');
 assert(serverJs.includes('scryptSync') && serverJs.includes('ADMIN_USERNAME') &&
@@ -284,7 +284,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=39"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=40"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -391,9 +391,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=39') && html.includes('styles.css?v=39') &&
-  sw.includes('soulmate-v39') && adminHtml.includes('/admin.js?v=39'),
-  'v39 cache everywhere');
+assert(html.includes('app.js?v=40') && html.includes('styles.css?v=40') &&
+  sw.includes('soulmate-v40') && adminHtml.includes('/admin.js?v=40'),
+  'v40 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -470,9 +470,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=39') && html.includes('styles.css?v=39') &&
-  sw.includes('soulmate-v39') && adminHtml.includes('/admin.js?v=39'),
-  'v39 cache everywhere');
+assert(html.includes('app.js?v=40') && html.includes('styles.css?v=40') &&
+  sw.includes('soulmate-v40') && adminHtml.includes('/admin.js?v=40'),
+  'v40 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
   css.includes('.chat-shell .chat-brand-meta strong{'),
@@ -514,7 +514,7 @@ assert(!app.includes("'touchstart'") &&
 assert(app.includes('getBoundingClientRect') &&
   app.includes('input.value = \'\';\n    refocusComposer();'),
   'v30: pointerup inside button only; input cleared synchronously, no double-send');
-assert(html.includes('app.js?v=39') && sw.includes('soulmate-v39'),
+assert(html.includes('app.js?v=40') && sw.includes('soulmate-v40'),
   'v35 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
@@ -546,7 +546,7 @@ assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.m
 assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
   app.includes('function refreshGrouping()'),
   'v33: grouped consecutive bubbles, tail only on first of group');
-assert(html.includes('app.js?v=39') && sw.includes('soulmate-v39'),
+assert(html.includes('app.js?v=40') && sw.includes('soulmate-v40'),
   'v35 cache');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('Privacy · Private chat'),
@@ -554,7 +554,7 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
 
 /* ---- v33 spec ---- */
 assert(html.includes('Meet someone new. Every next.') &&
-  html.includes('Bangladesh Awami League') && html.includes('বাংলাদেশ আওয়ামী লীগ'), 'v39: tagline + Awami League brand EN/BN');
+  html.includes('Bangladesh Awami League Chatting Site') && html.includes('Sheikh Hasina is coming, Bangladesh is coming.'), 'v40: tagline + full brand + slogan, English only');
 assert(html.includes('ageGateModal') && app.includes('ageConfirmed18') &&
   app.includes('age_confirm'), 'v33: 18+ age gate client');
 assert(html.includes('id="nextBtn"') && html.includes('>NEXT</button>') &&
@@ -568,7 +568,7 @@ assert(html.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
   'v33: absolute og:image');
 assert(app.includes("stats.online + ' online'"),
   'v33: real online counter updates');
-assert(html.includes('app.js?v=39') && sw.includes('soulmate-v39'),
+assert(html.includes('app.js?v=40') && sw.includes('soulmate-v40'),
   'v35 cache');
 assert(!/End-to-End Encryption|end-to-end encrypted/i.test(html + app),
   'v33: still no fake encryption claim');
@@ -694,16 +694,25 @@ assert(css.includes('scrollbar-width:none') &&
   'v38: no visible scrollbar bars (chat/homepage/settings/menus/admin), scroll intact');
 console.log('  \u2713 v38 client: scrollbar bars hidden');
 
-assert(html.includes('<h1 id="heroTitle">Bangladesh Awami League</h1>') &&
-  html.includes('hero-bn') && html.includes('বাংলাদেশ আওয়ামী লীগ') &&
-  html.includes('<title>Bangladesh Awami League') &&
+assert(html.includes('<h1 id="heroTitle">Bangladesh Awami League Chatting Site</h1>') &&
+  html.includes('For the Awami League, for the whole of Bangladesh. Sheikh Hasina is coming, Bangladesh is coming.') &&
+  html.includes('<img src="/hasina.jpg" alt="Sheikh Hasina"') &&
+  html.includes('<strong>Sheikh Hasina</strong>') &&
+  html.includes('The future helmsman of Bangladesh and the architect of future Bengal.') &&
+  html.includes('<title>Bangladesh Awami League Chatting Site') &&
+  !/[\u0980-\u09ff]/.test(html) &&
   !/official/i.test(html),
-  'v39: full name + Bengali on homepage/title, no official claim');
+  'v40: full English name/slogan/portrait caption, no Bengali UI, no official claim');
 assert(css.includes('.chat-shell .chat-head{background:var(--al-green)') &&
   css.includes('.chat-shell .composer.has-text #sendBtn{background:var(--al-red)') &&
   css.includes('.chat-shell .next-inline-btn{background:var(--al-green)'),
   'v39: green header/NEXT, red Send');
-assert(adminHtml.includes('<title>Bangladesh Awami League — Admin</title>') &&
+assert(adminHtml.includes('<title>Bangladesh Awami League Chatting Site — Admin</title>') &&
   adminHtml.includes('--bg:#05231a'),
-  'v39: admin renamed + green palette');
-console.log('  \u2713 v39 client: Awami League rename, boat motif, green/red');
+  'v40: admin renamed + green palette');
+console.log('  \u2713 v40 client: Awami League Chatting Site, portrait, slogan, English only');
+
+assert(css.includes(".msg-avatar,.seen-avatar,.typing-avatar{background-image:url('/hasina.jpg')") &&
+  html.includes('search-avatar"><img src="/hasina.jpg" alt="Sheikh Hasina"'),
+  'v40: tiny photo avatars in chat header/waiting/messages, no person name in corner');
+console.log('  \u2713 v40 client: tiny corner photo everywhere in chat');

@@ -230,7 +230,7 @@ const FEATURE_DEFAULTS = {
   typingEnabled: true, ageGateEnabled: true,
 };
 const CONTENT_DEFAULTS = {
-  siteName: 'Bangladesh Awami League',
+  siteName: 'Bangladesh Awami League Chatting Site',
   heroTagline: 'Meet someone new. Every next.',
   liveTitle: 'Direct Live Chat',
   liveLine: 'Connect with someone online now.',
@@ -859,9 +859,10 @@ function applySiteSettings(next) {
     const el = $(id);
     if (el && value) el.textContent = value;
   };
-  // v39: compact headers use the short form; hero shows full name.
-  const shortName = c.siteName === 'Bangladesh Awami League'
-    ? 'Awami League' : c.siteName;
+  // v40: compact headers use the short form; hero shows full name.
+  const shortName = ['Bangladesh Awami League Chatting Site',
+    'Bangladesh Awami League', 'Soulmate'].includes(c.siteName)
+    ? 'Awami League Chat' : c.siteName;
   setText('brandText', shortName);
   setText('chatBrandName', shortName);
   setText('heroTitle', c.siteName);
@@ -1214,7 +1215,6 @@ function wrapMessage(bubble, opts) {
     mini.className = 'msg-avatar';
     mini.setAttribute('aria-hidden', 'true');
     mini.textContent = initialOf(sender);
-    mini.title = sender;
     wrap.appendChild(mini);
     if (isGroupChat()) {
       const label = document.createElement('span');
@@ -1868,7 +1868,6 @@ function showSeen(messageId) {
   const label = document.createElement('div');
   label.className = 'seen-label';
   const nameList = [...names.values()];
-  label.title = 'Seen by ' + nameList.join(', ');
   const seenAvatar = document.createElement('span');
   seenAvatar.className = 'seen-avatar';
   seenAvatar.textContent = initialOf(nameList[0]);
