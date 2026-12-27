@@ -3492,7 +3492,7 @@ document.addEventListener('DOMContentLoaded', init);
     clearInterval(timer);
     const items = [...breakingItems, ...latestItems];
     if (items.length > 1) {
-      timer = setInterval(() => { idx += 1; show(); }, 5000);
+      timer = setInterval(() => { idx += 1; show(); }, 9000);
     }
   }
   window.__setBreaking = (items) => {

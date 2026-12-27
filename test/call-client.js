@@ -27,10 +27,10 @@ assert(app.includes('function addVoiceMessage') && app.includes('function addVid
   'v33: old voice/video bubbles in history still play');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=47') && html.includes('styles.css?v=47'),
+assert(html.includes('app.js?v=48') && html.includes('styles.css?v=48'),
   'cache version bumped to v41');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('awami-league-chat-v47') && sw.includes('app.js?v=47') && sw.includes('styles.css?v=47'),
+assert(sw.includes('awami-league-chat-v48') && sw.includes('app.js?v=48') && sw.includes('styles.css?v=48'),
   'service worker cache v41 everywhere');
 assert(css.includes('.chat-shell .chat-head .back-btn,.chat-shell .chat-head .overflow-btn{') &&
   css.includes('color:#33424a;background:transparent'),
@@ -284,7 +284,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=47"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=48"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -391,8 +391,8 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=47') && html.includes('styles.css?v=47') &&
-  sw.includes('awami-league-chat-v47') && adminHtml.includes('/admin.js?v=47'),
+assert(html.includes('app.js?v=48') && html.includes('styles.css?v=48') &&
+  sw.includes('awami-league-chat-v48') && adminHtml.includes('/admin.js?v=48'),
   'v41 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
@@ -470,8 +470,8 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=47') && html.includes('styles.css?v=47') &&
-  sw.includes('awami-league-chat-v47') && adminHtml.includes('/admin.js?v=47'),
+assert(html.includes('app.js?v=48') && html.includes('styles.css?v=48') &&
+  sw.includes('awami-league-chat-v48') && adminHtml.includes('/admin.js?v=48'),
   'v41 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
@@ -514,7 +514,7 @@ assert(!app.includes("'touchstart'") &&
 assert(app.includes('getBoundingClientRect') &&
   app.includes('input.value = \'\';\n    refocusComposer();'),
   'v30: pointerup inside button only; input cleared synchronously, no double-send');
-assert(html.includes('app.js?v=47') && sw.includes('awami-league-chat-v47'),
+assert(html.includes('app.js?v=48') && sw.includes('awami-league-chat-v48'),
   'v35 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
@@ -546,7 +546,7 @@ assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.m
 assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
   app.includes('function refreshGrouping()'),
   'v33: grouped consecutive bubbles, tail only on first of group');
-assert(html.includes('app.js?v=47') && sw.includes('awami-league-chat-v47'),
+assert(html.includes('app.js?v=48') && sw.includes('awami-league-chat-v48'),
   'v35 cache');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('Privacy · Private chat'),
@@ -568,7 +568,7 @@ assert(html.includes('https://bangladesh-awami-league.onrender.com/og-image.png'
   'v33: absolute og:image');
 assert(app.includes("stats.online + ' online'"),
   'v33: real online counter updates');
-assert(html.includes('app.js?v=47') && sw.includes('awami-league-chat-v47'),
+assert(html.includes('app.js?v=48') && sw.includes('awami-league-chat-v48'),
   'v35 cache');
 assert(!/End-to-End Encryption|end-to-end encrypted/i.test(html + app),
   'v33: still no fake encryption claim');
@@ -732,13 +732,13 @@ console.log('  \u2713 v41 client: minimized clear Awami League style design');
 // v42: no visible Soulmate branding (link domain itself is Render-side)
 assert(!/soulmate/i.test(html.replace(/soulmate-f3ne\.onrender\.com/g,'')) &&
   !/soulmate/i.test(adminHtml) && !/soulmate/i.test(css) &&
-  sw.includes('awami-league-chat-v47') && html.includes('app.js?v=47'),
+  sw.includes('awami-league-chat-v48') && html.includes('app.js?v=48'),
   'v42: no visible Soulmate name in page/admin/css, cache v42');
 console.log('  \u2713 v42 client: Soulmate branding removed from visible site');
 // v43: official Awami League logo everywhere + new canonical URL
 assert((html.match(/\/logo\.png/g)||[]).length >= 15 && adminHtml.includes('/logo.png') &&
   html.includes('https://bangladesh-awami-league.onrender.com/og-image.png') &&
-  !html.includes('soulmate-f3ne') && sw.includes('awami-league-chat-v47') && html.includes('app.js?v=47'),
+  !html.includes('soulmate-f3ne') && sw.includes('awami-league-chat-v48') && html.includes('app.js?v=48'),
   'v43: official logo everywhere, new URL, cache v43');
 console.log('  \u2713 v43 client: official logo everywhere');
 
@@ -751,7 +751,7 @@ const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js')
 assert(serverSrc.includes('NEWS_SEED') && serverSrc.includes('41834') &&
   serverSrc.includes('https://www.albd.org/bn/') && serverSrc.includes('https://albd.org/bn/category/news') &&
   serverSrc.includes('12000') && serverSrc.includes('Chrome/131.0.0.0') &&
-  sw.includes('awami-league-chat-v47') && html.includes('app.js?v=47'),
+  sw.includes('awami-league-chat-v48') && html.includes('app.js?v=48'),
   'v46: seeded news cache, 12s browser-header fetch with fallbacks+retry, cache v46');
 console.log('  \u2713 v46 client: news seed + fetch fallbacks, cache v46');
 
@@ -778,6 +778,11 @@ console.log('  ✓ v46 client: Bengali breaking layout + admin CRUD');
 assert(serverSrc.includes('PINNED_BREAKING') && serverSrc.includes('যশোর সদর') &&
   serverSrc.includes('pfbid026PaabtjVVSS88Uz2b5rCsWcFAWAycED1XNExEJGGFy7CL2p4rDad9TetD8mC8e1Ul') &&
   serverSrc.includes('Facebook pinned post') && html.includes('যশোর সদর') &&
-  html.includes('id="breakingSource"') && sw.includes('awami-league-chat-v47') &&
-  html.includes('app.js?v=47'), 'v47: pinned post top breaking, cache v47');
+  html.includes('id="breakingSource"') && sw.includes('awami-league-chat-v48') &&
+  html.includes('app.js?v=48'), 'v47: pinned post top breaking, cache v48');
 console.log('  \u2713 v47 client: Facebook pinned post breaking');
+
+assert(css.includes('v48: breaking news full text') && css.includes('.breaking-headline,.breaking-text') &&
+  css.includes('white-space:normal') && css.includes('-webkit-line-clamp:unset') &&
+  app.includes('}, 9000);') && html.includes('app.js?v=48'),
+  'v48: breaking full text no truncation, slower rotation, cache v48');

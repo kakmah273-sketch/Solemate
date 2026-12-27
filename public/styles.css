@@ -3219,3 +3219,15 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
   .breaking-headline{font-size:16px}
 }
 @media (prefers-reduced-motion:reduce){.breaking-label{animation:none}}
+
+/* v48: breaking news full text always visible (owner phone:
+   half/small shown). No clamp/ellipsis/fixed height anywhere. */
+.breaking-news{width:100%;box-sizing:border-box;height:auto;max-height:none;overflow:visible}
+.breaking-headline,.breaking-text{display:block;white-space:normal;overflow:visible;
+  text-overflow:clip;-webkit-line-clamp:unset;line-clamp:unset;max-height:none;height:auto;
+  min-height:0;overflow-wrap:break-word;word-break:normal;line-height:1.6}
+.latest-item,.latest-item span{white-space:normal;overflow:visible;text-overflow:clip;
+  -webkit-line-clamp:unset;line-clamp:unset;max-height:none;height:auto;overflow-wrap:break-word;line-height:1.55}
+.latest-item span{min-width:0;flex:1}
+@media (max-width:760px){.breaking-headline{font-size:17.5px;line-height:1.6}}
+@media (max-width:380px){.breaking-news{padding:12px 13px 11px}.breaking-headline{font-size:17px;line-height:1.62}}
