@@ -71,6 +71,7 @@ $('tabs').addEventListener('click', (e) => {
   document.querySelectorAll('[data-panel]').forEach((p) =>
     p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
   if (btn.dataset.tab === 'log') loadLog().catch(() => {});
+  if (btn.dataset.tab === 'breaking') loadBreaking().catch(() => {});
   if (btn.dataset.tab === 'users') loadUsers().catch(() => {});
 });
 
@@ -455,6 +456,69 @@ function bindModeration(root) {
     });
   });
 }
+
+
+/* v46 breaking news CRUD */
+let breakingItems = [];
+function renderBreaking() {
+  $('breakingList').innerHTML = breakingItems.map((it) => `
+    <div class="card" style="margin-bottom:10px">
+      <div style="font-weight:700">${esc(it.title)}</div>
+      <div class="muted small">${it.enabled ? 'Showing on homepage' : 'Hidden (off)'} · ${when(it.createdAt)}${it.url ? ' · ' + esc(it.url) : ''}</div>
+      <p class="row" style="margin-top:8px">
+        <button class="plain" type="button" data-breaking-toggle="${esc(it.id)}">${it.enabled ? 'Turn off' : 'Turn on'}</button>
+        <button class="plain" type="button" data-breaking-edit="${esc(it.id)}">Edit</button>
+        <button class="plain" type="button" data-breaking-delete="${esc(it.id)}">Delete</button>
+      </p>
+    </div>`).join('') ||
+    '<p class="empty-state">No breaking news yet. Add one above — it will show on the homepage automatically.</p>';
+}
+async function loadBreaking() {
+  const d = await api('/api/admin/breaking-news');
+  breakingItems = d.items || [];
+  renderBreaking();
+}
+$('breakingAdd').addEventListener('click', async () => {
+  const title = $('breakingTitle').value.trim();
+  if (!title) { $('breakingStatus').textContent = 'Write the breaking news first.'; return; }
+  try {
+    const d = await post('/api/admin/breaking-news', {
+      title, url: $('breakingUrl').value.trim(),
+    });
+    breakingItems = d.items || [];
+    $('breakingTitle').value = ''; $('breakingUrl').value = '';
+    $('breakingStatus').textContent = 'Added — now showing on the homepage.';
+    renderBreaking();
+  } catch (e) { $('breakingStatus').textContent = 'Error: ' + e.message; }
+});
+$('breakingList').addEventListener('click', async (e) => {
+  const toggle = e.target.closest('[data-breaking-toggle]');
+  const edit = e.target.closest('[data-breaking-edit]');
+  const del = e.target.closest('[data-breaking-delete]');
+  try {
+    if (toggle) {
+      const it = breakingItems.find((x) => x.id === toggle.dataset.breakingToggle);
+      const d = await post('/api/admin/breaking-news/update',
+        { id: it.id, enabled: !it.enabled });
+      breakingItems = d.items || []; renderBreaking();
+    } else if (edit) {
+      const it = breakingItems.find((x) => x.id === edit.dataset.breakingEdit);
+      const title = prompt('Breaking news:', it.title);
+      if (title === null) return;
+      const url = prompt('Link (optional):', it.url || '');
+      if (url === null) return;
+      const d = await post('/api/admin/breaking-news/update',
+        { id: it.id, title: title.trim(), url: url.trim() });
+      breakingItems = d.items || []; renderBreaking();
+      $('breakingStatus').textContent = 'Saved — homepage updated.';
+    } else if (del) {
+      if (!confirm('Delete this breaking news?')) return;
+      const d = await post('/api/admin/breaking-news/delete',
+        { id: del.dataset.breakingDelete });
+      breakingItems = d.items || []; renderBreaking();
+    }
+  } catch (err) { $('breakingStatus').textContent = 'Error: ' + err.message; }
+});
 
 /* announcement + controls */
 async function saveAnnouncement(broadcast) {

@@ -195,6 +195,16 @@ const SCHEMA = (blobType, intType) => [
      ts ${intType} NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS idx_admin_log_ts ON admin_log (ts)`,
+  // v46: owner-added breaking news (admin CRUD, DB-persisted).
+  `CREATE TABLE IF NOT EXISTS breaking_news (
+     id TEXT PRIMARY KEY,
+     title TEXT NOT NULL,
+     url TEXT,
+     enabled INTEGER NOT NULL DEFAULT 1,
+     created_at ${intType} NOT NULL,
+     updated_at ${intType} NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_breaking_news_created ON breaking_news (created_at)`,
 ];
 
 function num(v) { return v === null || v === undefined ? v : Number(v); }
@@ -944,6 +954,40 @@ class Db {
         [key, JSON.stringify(value), now]);
     }
     return this.getSiteSettings();
+  }
+  /* ---------------- v46 breaking news (admin) ---------------- */
+  async listBreakingNews(onlyEnabled = false) {
+    const rows = await this.q(
+      'SELECT * FROM breaking_news' +
+      (onlyEnabled ? ' WHERE enabled = 1' : '') +
+      ' ORDER BY created_at DESC, id DESC LIMIT 100');
+    return rows.map((r) => ({
+      id: r.id, title: r.title, url: r.url || null,
+      enabled: Boolean(r.enabled),
+      createdAt: num(r.created_at), updatedAt: num(r.updated_at),
+    }));
+  }
+  async addBreakingNews(item) {
+    const now = Date.now();
+    await this.q(
+      'INSERT INTO breaking_news (id, title, url, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [item.id, item.title, item.url || null, item.enabled === false ? 0 : 1, now, now]);
+    return (await this.listBreakingNews()).find((x) => x.id === item.id);
+  }
+  async updateBreakingNews(id, patch) {
+    const cur = (await this.listBreakingNews()).find((x) => x.id === id);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    await this.q(
+      'UPDATE breaking_news SET title = ?, url = ?, enabled = ?, updated_at = ? WHERE id = ?',
+      [next.title, next.url || null, next.enabled ? 1 : 0, Date.now(), id]);
+    return (await this.listBreakingNews()).find((x) => x.id === id);
+  }
+  async deleteBreakingNews(id) {
+    const cur = (await this.listBreakingNews()).find((x) => x.id === id);
+    if (!cur) return false;
+    await this.q('DELETE FROM breaking_news WHERE id = ?', [id]);
+    return true;
   }
   async addAdminLog(action, detail) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);

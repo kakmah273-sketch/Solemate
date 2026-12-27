@@ -155,29 +155,101 @@ function createServer(options = {}) {
   // v44 breaking news headlines: Facebook blocks server-side post fetch
   // without a token (login wall), so headlines come automatically from
   // albd.org latest news; admin announcement overrides the breaking bar.
-  let newsCache = { at: 0, items: [] };
+  // v45: live Render fetch returned items:[] (6s timeout / blocked), so
+  // use a 12s timeout, full browser headers, host/path fallbacks + one
+  // retry, and seed the cache with real headlines fetched from albd.org
+  // on 2026-12-27 so the bar/list are never empty. A successful live
+  // fetch replaces the seed; refresh runs in the background so a slow
+  // or blocked upstream never delays /api/news.
+  const NEWS_SEED = [
+    { title: 'শেখ হাসিনার প্রত্যাবর্তন কেন বাংলাদেশের গণতন্ত্র পুনরুদ্ধারের জন্য জরুরি', url: 'https://albd.org/bn/articles/news/41834/' },
+    { title: 'শেখ হাসিনার প্রত্যাবর্তনে ক্ষমতাসীনদের এত ভয় কেন?', url: 'https://albd.org/bn/articles/news/41833/' },
+    { title: 'জাতির উদ্দেশ্যে জননেত্রী শেখ হাসিনার ভাষণ', url: 'https://albd.org/bn/articles/news/41832/' },
+    { title: 'তারেক রহমানের সরকারের আমলে বাংলাদেশের অর্থনীতি কি ভাঙনের দ্বারপ্রান্তে?', url: 'https://albd.org/bn/articles/news/41827/' },
+    { title: 'আওয়ামী লীগ নিষেধাজ্ঞার দেড় বছরঃ মানবাধিকার এখন যেমন আছে বাংলাদেশে', url: 'https://albd.org/bn/articles/news/41823/' },
+    { title: 'বাংলাদেশে পরিকল্পিত স্থবিরতা ও সংকট অস্বীকারের মহোৎসব', url: 'https://albd.org/bn/articles/news/41814/' },
+    { title: 'জেনেভায় বাংলাদেশের সাংবিধানিক সংকট, আইনের শাসন ও মানবাধিকার নিয়ে আন্তর্জাতিক সেমিনার', url: 'https://albd.org/bn/articles/news/41809/' },
+    { title: 'শেখ হাসিনার এবারের প্রত্যাবর্তন হবে আরো বেশি গৌরবময়', url: 'https://albd.org/bn/articles/news/41804/' },
+  ];
+  let newsCache = { at: 0, items: NEWS_SEED, seed: true };
+  let newsLastFail = 0;
+  let newsRefreshing = null;
+  function parseNews(htmlText) {
+    const seen = new Set(); const items = [];
+    for (const m of htmlText.matchAll(/href="(?:https?:\/\/(?:www\.)?albd\.org)?\/(bn\/)?articles\/news\/(\d+)\/([^"]+)"/g)) {
+      if (seen.has(m[2])) continue; seen.add(m[2]);
+      const slug = m[3].replace(/&#39;|&#x27;|&apos;/gi, '%27').replace(/&amp;/gi, '&');
+      let title = slug;
+      try { title = decodeURIComponent(slug); } catch (e) { /* keep raw slug */ }
+      title = title.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+      // v46: breaking/latest headlines are Bengali only.
+      if (title.length < 12 || !/[\u0980-\u09ff]/.test(title)) continue;
+      items.push({ title, url: 'https://albd.org/bn/articles/news/' + m[2] + '/' + slug });
+      if (items.length >= 8) break;
+    }
+    return items;
+  }
+  async function fetchNewsFrom(url) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const r = await fetch(url, {
+        signal: ctrl.signal,
+        redirect: 'follow',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+          'Accept-Language': 'bn-BD,bn;q=0.9,en;q=0.8',
+          'Cache-Control': 'no-cache',
+          'Upgrade-Insecure-Requests': '1',
+        },
+      });
+      if (!r.ok) return [];
+      return parseNews(await r.text());
+    } finally { clearTimeout(timer); }
+  }
+  function refreshNews() {
+    if (newsRefreshing) return newsRefreshing;
+    newsRefreshing = (async () => {
+      const urls = [
+        'https://albd.org/bn/',
+        'https://www.albd.org/bn/',
+        'https://albd.org/bn/category/news',
+        'https://albd.org/bn/', // retry once
+      ];
+      for (const url of urls) {
+        try {
+          const items = await fetchNewsFrom(url);
+          if (items.length) {
+            newsCache = { at: Date.now(), items, seed: false };
+            return;
+          }
+        } catch (e) { /* try next fallback */ }
+      }
+      newsLastFail = Date.now(); // keep seed/last good items
+    })().catch(() => { newsLastFail = Date.now(); })
+      .finally(() => { newsRefreshing = null; });
+    return newsRefreshing;
+  }
   app.get('/api/news', async (req, res) => {
     const now = Date.now();
-    if (newsCache.items.length && now - newsCache.at < 20 * 60 * 1000) {
-      return res.json({ ok: true, source: 'albd.org', items: newsCache.items });
-    }
+    const stale = newsCache.seed || now - newsCache.at >= 20 * 60 * 1000;
+    if (stale && now - newsLastFail >= 5 * 60 * 1000) refreshNews();
+    // v46: owner-added breaking news (admin) takes priority,
+    // newest first; albd.org Bengali headlines fill the rest.
+    let breaking = [];
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 6000);
-      const r = await fetch('https://albd.org/', { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
-      clearTimeout(timer);
-      const htmlText = await r.text();
-      const seen = new Set(); const items = [];
-      for (const m of htmlText.matchAll(/href="\/articles\/news\/(\d+)\/([^"]+)"/g)) {
-        if (seen.has(m[1])) continue; seen.add(m[1]);
-        let title = decodeURIComponent(m[2]).replace(/-/g, ' ').replace(/&#39;|%27/g, "'").trim();
-        if (title.length < 12) continue;
-        items.push({ title, url: 'https://albd.org/articles/news/' + m[1] + '/' + m[2] });
-        if (items.length >= 8) break;
-      }
-      if (items.length) newsCache = { at: now, items };
-    } catch (e) { /* graceful fallback to cache */ }
-    res.json({ ok: true, source: 'albd.org', items: newsCache.items });
+      breaking = (await db.listBreakingNews(true)).map((x) => ({
+        id: x.id, title: x.title, url: x.url, source: 'admin',
+        createdAt: x.createdAt,
+      }));
+    } catch { /* DB not ready: seed headlines still show */ }
+    const latest = newsCache.items.map((x) => ({ ...x, source: 'albd.org' }));
+    res.json({
+      ok: true, source: breaking.length ? 'admin' : 'albd.org',
+      seed: !!newsCache.seed, breaking, latest,
+      items: [...breaking, ...latest],
+    });
   });
   app.get('/og-image.png', (req, res) => {
     const { OG_IMAGE_PNG_BASE64 } = require('./og-image');
@@ -311,6 +383,16 @@ function createServer(options = {}) {
     try { await db.addAdminLog(action, detail); } catch { /* log is best-effort */ }
   }
   function pushSettings() { try { io.emit('site_settings', publicSettings()); } catch { /* io not ready */ } }
+  // v46: breaking-news changes reach open homepages instantly.
+  async function pushBreakingNews() {
+    try {
+      const breaking = (await db.listBreakingNews(true)).map((x) => ({
+        id: x.id, title: x.title, url: x.url, source: 'admin',
+        createdAt: x.createdAt,
+      }));
+      io.emit('breaking_news', { breaking });
+    } catch { /* io/db not ready */ }
+  }
 
   app.get('/api/health', async (req, res) => {
     res.json({
@@ -912,6 +994,52 @@ function createServer(options = {}) {
     await adminLog('announcement', (enabled ? 'on: ' : 'off: ') + text +
       (broadcastRooms ? ' (broadcast to ' + broadcastRooms + ' rooms)' : ''));
     res.json({ ok: true, announcement: publicSettings().announcement, broadcastRooms });
+  });
+
+  /* v46 admin breaking news CRUD: owner adds as many as he wants;
+     each appears on the homepage breaking section automatically. */
+  const cleanBreaking = (body) => {
+    const title = String((body || {}).title || '').slice(0, 300).trim();
+    let url = String((body || {}).url || '').slice(0, 500).trim() || null;
+    if (url && !/^https?:\/\//i.test(url)) url = null;
+    return { title, url };
+  };
+  app.get('/api/admin/breaking-news', requireAdmin, async (req, res) => {
+    res.json({ ok: true, items: await db.listBreakingNews() });
+  });
+  app.post('/api/admin/breaking-news', requireAdmin, async (req, res) => {
+    const { title, url } = cleanBreaking(req.body);
+    if (!title) return res.status(400).json({ error: 'Write the breaking news first.' });
+    const item = await db.addBreakingNews({
+      id: crypto.randomUUID(), title, url,
+      enabled: !req.body || req.body.enabled !== false,
+    });
+    await pushBreakingNews();
+    await adminLog('breaking_news_add', title);
+    res.json({ ok: true, item, items: await db.listBreakingNews() });
+  });
+  app.post('/api/admin/breaking-news/update', requireAdmin, async (req, res) => {
+    const id = String((req.body || {}).id || '');
+    const patch = {};
+    if ('title' in (req.body || {}) || 'url' in (req.body || {})) {
+      const { title, url } = cleanBreaking(req.body);
+      if (!title) return res.status(400).json({ error: 'Write the breaking news first.' });
+      patch.title = title; patch.url = url;
+    }
+    if ('enabled' in (req.body || {})) patch.enabled = Boolean(req.body.enabled);
+    const item = await db.updateBreakingNews(id, patch);
+    if (!item) return res.status(404).json({ error: 'breaking news not found' });
+    await pushBreakingNews();
+    await adminLog('breaking_news_update', item.title + (item.enabled ? ' (on)' : ' (off)'));
+    res.json({ ok: true, item, items: await db.listBreakingNews() });
+  });
+  app.post('/api/admin/breaking-news/delete', requireAdmin, async (req, res) => {
+    const id = String((req.body || {}).id || '');
+    const removed = await db.deleteBreakingNews(id);
+    if (!removed) return res.status(404).json({ error: 'breaking news not found' });
+    await pushBreakingNews();
+    await adminLog('breaking_news_delete', id);
+    res.json({ ok: true, id, items: await db.listBreakingNews() });
   });
   app.get('/api/admin/log', requireAdmin, async (req, res) => {
     res.json({ log: await db.listAdminLog(100) });

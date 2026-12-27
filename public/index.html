@@ -28,7 +28,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=44" />
+  <link rel="stylesheet" href="/styles.css?v=46" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -56,7 +56,6 @@
     </p>
   </header>
 
-  <div class="breaking-bar" id="announcementBar" role="status"><span class="breaking-label">BREAKING</span><span class="breaking-text" id="breakingText">For the Awami League, for the whole of Bangladesh. Sheikh Hasina is coming, Bangladesh is coming.</span></div>
   <div class="maintenance-overlay hidden" id="maintenanceOverlay" role="alertdialog" aria-labelledby="maintenanceTitle">
     <div class="maintenance-card"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />
       <h2 id="maintenanceTitle">Bangladesh Awami League Chatting Site is taking a short break</h2>
@@ -71,6 +70,11 @@
         <div class="hero-main">
           <div class="hero-logo" aria-hidden="true"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div>
           <h1 id="heroTitle">Bangladesh Awami League Chatting Site</h1>
+          <section class="breaking-news" id="breakingNews" aria-label="ব্রেকিং নিউজ">
+            <div class="breaking-head"><span class="breaking-label"><span class="breaking-dot" aria-hidden="true"></span>ব্রেকিং নিউজ</span><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div>
+            <a class="breaking-headline" id="breakingText" href="https://albd.org/bn/" target="_blank" rel="noopener noreferrer" lang="bn">শেখ হাসিনার প্রত্যাবর্তন কেন বাংলাদেশের গণতন্ত্র পুনরুদ্ধারের জন্য জরুরি</a>
+            <div class="breaking-dots" id="breakingDots" aria-hidden="true"></div>
+          </section>
           <p class="hero-slogan">For the Awami League, for the whole of Bangladesh. Sheikh Hasina is coming, Bangladesh is coming.</p>
           <figure class="hero-portrait">
             <img src="/hasina.jpg" alt="Sheikh Hasina" width="360" height="462" loading="lazy" />
@@ -78,6 +82,8 @@
           </figure>
           <p class="hero-sub" id="heroSub">Meet someone new. Every next.</p>
 
+          <div class="home-grid">
+          <div class="home-side">
           <div class="option-card">
             <h2 class="option-title"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><span id="liveTitle">Direct Live Chat</span></h2>
             <p class="panel-sub" id="liveLine">Connect with someone online now.</p>
@@ -106,11 +112,13 @@
               <div id="archivedList" class="rows hidden"></div>
             </div>
           </div>
-        </div>
+          </div>
         <section class="latest-updates" aria-labelledby="latestTitle">
-            <h2 id="latestTitle"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />Latest Updates</h2>
-            <div id="latestList" class="latest-list"><p class="latest-loading">Loading latest updates…</p></div>
+            <h2 id="latestTitle"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />সর্বশেষ সংবাদ</h2>
+            <div id="latestList" class="latest-list" lang="bn"><p class="latest-loading">সর্বশেষ সংবাদ আসছে…</p></div>
           </section>
+          </div>
+        </div>
           <p class="no-signup"><span class="dot" aria-hidden="true"></span>18+ · No sign-up · <span id="onlineCountHome">Live</span></p>
       </div>
 
@@ -458,6 +466,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=44"></script>
+  <script src="/app.js?v=46"></script>
 </body>
 </html>

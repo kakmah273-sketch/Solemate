@@ -199,6 +199,7 @@
     <button class="tab" data-tab="appeals" type="button" role="tab" aria-selected="false">Appeals<span class="count hidden" id="badgeAppeals"></span></button>
     <button class="tab" data-tab="blocks" type="button" role="tab" aria-selected="false">Blocks</button>
     <button class="tab" data-tab="restricted" type="button" role="tab" aria-selected="false">Restricted</button>
+    <button class="tab" data-tab="breaking" type="button" role="tab" aria-selected="false">Breaking News · ব্রেকিং নিউজ</button>
     <button class="tab" data-tab="announce" type="button" role="tab" aria-selected="false">Announcement</button>
     <button class="tab" data-tab="controls" type="button" role="tab" aria-selected="false">Site Controls</button>
     <button class="tab" data-tab="log" type="button" role="tab" aria-selected="false">Action Log</button>
@@ -269,6 +270,24 @@
     <h2>Restricted devices</h2>
     <p class="muted small">They can enter the site but cannot chat until unbanned.</p>
     <div id="banned"></div>
+  </section>
+
+  <section class="panel hidden" data-panel="breaking" role="tabpanel">
+    <h2>Breaking News · ব্রেকিং নিউজ</h2>
+    <p class="muted small">Add breaking news as many times as you want. Each one appears
+      automatically in the ব্রেকিং নিউজ section on the homepage (newest first).
+      Turn an item off or delete it anytime.</p>
+    <div class="card">
+      <label for="breakingTitle" style="font-weight:700">Breaking news (বাংলায় লিখুন)</label>
+      <textarea id="breakingTitle" maxlength="300" placeholder="ব্রেকিং নিউজ এখানে লিখুন…"></textarea>
+      <p><label for="breakingUrl" style="font-weight:700">Link (optional)</label><br />
+        <input id="breakingUrl" type="url" maxlength="500" placeholder="https://…" style="width:min(480px,100%)" /></p>
+      <p class="row">
+        <button id="breakingAdd" type="button">Add breaking news</button>
+        <span class="muted small" id="breakingStatus"></span>
+      </p>
+    </div>
+    <div id="breakingList" style="margin-top:14px"></div>
   </section>
 
   <section class="panel hidden" data-panel="announce" role="tabpanel">
@@ -402,6 +421,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=44"></script>
+<script src="/admin.js?v=46"></script>
 </body>
 </html>

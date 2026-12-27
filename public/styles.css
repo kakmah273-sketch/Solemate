@@ -3173,3 +3173,48 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
 .latest-item .al-logo{width:22px;height:22px;flex:none;margin-top:1px}
 .latest-loading{font-size:13px;color:#667;margin:0}
 @media (prefers-reduced-motion:reduce){.breaking-label{animation:none}}
+
+/* v46: logo -> site name -> Bengali breaking news (main place,
+   clear space around, eye-catching), chat options smaller to
+   one side, upper content shifted slightly down */
+.hero{max-width:880px;margin-top:18px}
+.hero-main{padding-top:20px}
+.breaking-news{max-width:640px;margin:16px auto 18px;padding:13px 16px 12px;
+  background:#fff7f7;border:1px solid #f3c2c9;border-top:4px solid var(--al-red,#f42a41);
+  border-radius:12px;text-align:left;box-shadow:0 6px 18px rgba(244,42,65,.10)}
+.breaking-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.breaking-head .al-logo{width:26px;height:26px}
+.breaking-label{display:inline-flex;align-items:center;gap:7px;background:var(--al-red,#f42a41);
+  color:#fff;font-family:"Hind Siliguri",sans-serif;font-weight:700;font-size:14px;
+  padding:3px 12px;border-radius:999px;animation:breakingPulse 1.6s ease-in-out infinite}
+.breaking-dot{width:8px;height:8px;border-radius:50%;background:#fff;flex:none}
+.breaking-headline{display:block;font-family:"Hind Siliguri",sans-serif;font-size:19px;
+  line-height:1.45;font-weight:700;color:#7a0c1d;text-decoration:none;min-height:28px}
+.breaking-headline:hover{text-decoration:underline}
+.breaking-dots{display:flex;gap:5px;margin-top:9px}
+.breaking-dots span{width:7px;height:7px;border-radius:50%;background:#e5b6bd}
+.breaking-dots span.on{background:var(--al-red,#f42a41)}
+.home-grid{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start;
+  margin-top:14px;text-align:left}
+.home-side{display:grid;gap:9px;min-width:0}
+.home-side .option-card{margin-top:0;padding:11px 12px}
+.home-side .option-title{font-size:14px}
+.home-side .option-card .panel-sub{font-size:12.5px;margin-bottom:8px}
+.home-side .option-card .start-btn{min-height:38px;font-size:14px;padding:8px 12px}
+.home-grid .latest-updates{margin:0;min-width:0}
+.latest-updates h2{font-family:"Hind Siliguri",sans-serif;font-size:16px}
+.latest-item{font-family:"Hind Siliguri",sans-serif}
+@media (max-width:760px){
+  .hero{max-width:560px}
+  .home-grid{grid-template-columns:1fr;gap:10px}
+  .home-side{grid-template-columns:1fr 1fr;align-items:start}
+  .home-side .option-card{padding:10px}
+  .home-side .uid-gen-row{flex-direction:column;gap:6px}
+  .breaking-headline{font-size:17px}
+}
+@media (max-width:380px){
+  .home-side{grid-template-columns:1fr}
+  .breaking-news{padding:11px 12px 10px;margin:13px auto 15px}
+  .breaking-headline{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){.breaking-label{animation:none}}

@@ -898,8 +898,6 @@ function applySiteSettings(next) {
     const imgToggle = $('imageViewOnceToggle');
     if (imgToggle) imgToggle.classList.remove('hidden');
   }
-  const bt = $('breakingText');
-  if (bt && siteSettings.announcement) bt.textContent = siteSettings.announcement;
   const chatBar = $('announcementBarChat');
   if (chatBar) {
     if (siteSettings.announcement) { chatBar.textContent = siteSettings.announcement; chatBar.classList.remove('hidden'); }
@@ -2511,6 +2509,9 @@ function ensureSocket() {
     addMessage((data.nickname || data.peerNickname || 'Someone') + ' ' + STR.partnerJoined, 'system');
   });
   socket.on('site_settings', (settings) => applySiteSettings(settings));
+  socket.on('breaking_news', (data) => {
+    if (window.__setBreaking) window.__setBreaking((data && data.breaking) || []);
+  });
   socket.on('room_history_cleared', ({ channelId } = {}) => {
     if (currentConv && currentConv.channelId === channelId) {
       const box = $('messages');
@@ -3456,22 +3457,64 @@ function init() {
 
 document.addEventListener('DOMContentLoaded', init);
 
-/* v44 breaking news + latest updates (headlines only, no Facebook embed) */
+/* v46 Bengali breaking news (main place under site name) +
+   সর্বশেষ সংবাদ list. Admin-added items first (newest first,
+   rotating), then albd.org Bengali headlines. No Facebook embed. */
 (function loadLatest() {
   const list = document.getElementById('latestList');
-  if (!list) return;
+  const bt = document.getElementById('breakingText');
+  const dots = document.getElementById('breakingDots');
+  if (!list || !bt) return;
+  let breakingItems = [];
+  let latestItems = [];
+  let idx = 0;
+  let timer = null;
+  function show() {
+    const items = breakingItems.length ? breakingItems : latestItems;
+    if (!items.length) return;
+    idx = idx % items.length;
+    const it = items[idx];
+    bt.textContent = it.title;
+    if (it.url) { bt.href = it.url; bt.target = '_blank'; }
+    else { bt.removeAttribute('href'); bt.removeAttribute('target'); }
+    if (dots) {
+      dots.innerHTML = '';
+      items.slice(0, 8).forEach((_, i) => {
+        const d = document.createElement('span');
+        if (i === idx) d.className = 'on';
+        dots.appendChild(d);
+      });
+    }
+  }
+  function rotate() {
+    clearInterval(timer);
+    const items = breakingItems.length ? breakingItems : latestItems;
+    if (items.length > 1) {
+      timer = setInterval(() => { idx += 1; show(); }, 5000);
+    }
+  }
+  window.__setBreaking = (items) => {
+    breakingItems = Array.isArray(items) ? items : [];
+    idx = 0; show(); rotate();
+  };
   fetch('/api/news').then((r) => r.json()).then((d) => {
-    const items = (d && d.items) || [];
-    if (!items.length) { list.innerHTML = '<p class="latest-loading">Latest updates will appear here soon.</p>'; return; }
-    const bt = document.getElementById('breakingText');
-    if (bt && !siteSettings.announcement && items[0]) bt.textContent = items[0].title;
+    breakingItems = (d && d.breaking) || [];
+    latestItems = (d && d.latest) || (d && d.items) || [];
+    idx = 0; show(); rotate();
+    if (!latestItems.length) {
+      list.innerHTML = '<p class="latest-loading">সর্বশেষ সংবাদ শীঘ্রই আসছে।</p>';
+      return;
+    }
     list.innerHTML = '';
-    for (const it of items.slice(0, 5)) {
+    for (const it of latestItems.slice(0, 5)) {
       const a = document.createElement('a');
-      a.className = 'latest-item'; a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.className = 'latest-item'; a.href = it.url || '#';
+      a.target = '_blank'; a.rel = 'noopener noreferrer';
       const img = document.createElement('img'); img.className = 'al-logo'; img.src = '/logo.png'; img.alt = 'Bangladesh Awami League logo';
       const span = document.createElement('span'); span.textContent = it.title;
       a.append(img, span); list.appendChild(a);
     }
-  }).catch(() => { list.innerHTML = '<p class="latest-loading">Latest updates will appear here soon.</p>'; });
+  }).catch(() => {
+    list.innerHTML = '<p class="latest-loading">সর্বশেষ সংবাদ শীঘ্রই আসছে।</p>';
+  });
 })();

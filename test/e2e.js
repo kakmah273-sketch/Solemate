@@ -141,7 +141,7 @@ async function main() {
     assert.ok(!/password/i.test(home.replace(/type="password"/g, '')),
       'no password anywhere on homepage (PIN input type aside)');
     assert.ok(!home.includes('Create my ID'), 'no account creation');
-    assert.ok(home.includes('Bangladesh Awami League Chatting Site') && home.includes('Sheikh Hasina is coming, Bangladesh is coming.') && home.includes('alt="Sheikh Hasina"') && !/[\u0980-\u09ff]/.test(home), 'v40 English-only branding, slogan, portrait');
+    assert.ok(home.includes('Bangladesh Awami League Chatting Site') && home.includes('Sheikh Hasina is coming, Bangladesh is coming.') && home.includes('alt="Sheikh Hasina"') && home.includes('ব্রেকিং নিউজ'), 'v40 branding/slogan/portrait + v46 Bengali breaking');
     assert.ok(home.includes('Hind+Siliguri'), 'Bengali chat font loaded');
     assert.ok(home.includes('warningAlert'), 'abuse warning alert present');
     const appJs = await (await fetch(`${base}/app.js`)).text();
@@ -1051,6 +1051,42 @@ async function main() {
     });
     assert.strictEqual((await api('/api/site-settings')).data.settings.announcement, null);
     ok('admin: announcement banner + broadcast');
+
+    // v46 breaking news CRUD: admin items first on /api/news.
+    const bn1 = await adminApi('/api/admin/breaking-news', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'প্রথম ব্রেকিং নিউজ', url: 'https://albd.org/bn/' }),
+    });
+    assert.strictEqual(bn1.data.ok, true);
+    const bn2 = await adminApi('/api/admin/breaking-news', {
+      method: 'POST', body: JSON.stringify({ title: 'দ্বিতীয় ব্রেকিং নিউজ' }),
+    });
+    let news = (await api('/api/news')).data;
+    assert.strictEqual(news.breaking[0].title, 'দ্বিতীয় ব্রেকিং নিউজ', 'newest breaking first');
+    assert.strictEqual(news.items[0].source, 'admin', 'admin breaking priority');
+    assert.ok(news.latest.length >= 1 && /[\u0980-\u09ff]/.test(news.latest[0].title),
+      'Bengali albd headlines in latest');
+    await adminApi('/api/admin/breaking-news/update', {
+      method: 'POST',
+      body: JSON.stringify({ id: bn2.data.item.id, enabled: false }),
+    });
+    news = (await api('/api/news')).data;
+    assert.strictEqual(news.breaking.length, 1, 'off item hidden from homepage');
+    await adminApi('/api/admin/breaking-news/update', {
+      method: 'POST',
+      body: JSON.stringify({ id: bn1.data.item.id, title: 'সম্পাদিত ব্রেকিং নিউজ', url: '' }),
+    });
+    news = (await api('/api/news')).data;
+    assert.strictEqual(news.breaking[0].title, 'সম্পাদিত ব্রেকিং নিউজ', 'edit applies');
+    await adminApi('/api/admin/breaking-news/delete', {
+      method: 'POST', body: JSON.stringify({ id: bn1.data.item.id }),
+    });
+    await adminApi('/api/admin/breaking-news/delete', {
+      method: 'POST', body: JSON.stringify({ id: bn2.data.item.id }),
+    });
+    news = (await api('/api/news')).data;
+    assert.strictEqual(news.breaking.length, 0, 'deleted breaking gone');
+    ok('admin: breaking news CRUD + Bengali latest');
 
     // Kick member.
     const kickTarget = history.members.find((m) => m.side === 'b');
