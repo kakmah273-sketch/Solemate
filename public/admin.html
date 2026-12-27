@@ -4,15 +4,15 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
-<title>Soulmate — Admin</title>
+<title>Bangladesh Awami League — Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
-  :root{--bg:#060b16;--panel:#0a1220;--surface:#0d1626;--surface-2:#111d33;
-    --ink:#eef3fb;--ink-soft:#c9d5e6;--muted:#a9bcd4;--line:#1e2e4a;--line-strong:#2f4568;
-    --accent:#29b6e8;--accent-ink:#04121d;--accent-soft:rgba(41,182,232,.13);
-    --ok:#2fbf8f;--ok-soft:rgba(47,191,143,.13);--danger:#f0564f;--danger-soft:rgba(240,86,79,.13);
+  :root{--bg:#05231a;--panel:#0a2f22;--surface:#0d3a2a;--surface-2:#12452f;
+    --ink:#f2f7f3;--ink-soft:#d3e6da;--muted:#a9c8b6;--line:#174d38;--line-strong:#226148;
+    --accent:#1d9e75;--accent-ink:#ffffff;--accent-soft:rgba(29,158,117,.16);--red:#f42a41;
+    --ok:#2fbf8f;--ok-soft:rgba(47,191,143,.13);--danger:#f42a41;--danger-soft:rgba(244,42,65,.14);
     --warn:#f5b84c;--warn-soft:rgba(245,184,76,.13);
     --font:'Plus Jakarta Sans','Hind Siliguri',system-ui,sans-serif;
     --display:'Space Grotesk','Plus Jakarta Sans',sans-serif;
@@ -61,11 +61,11 @@
   input,textarea,select{font-family:inherit;background:var(--surface);border:1px solid var(--line-strong);
     color:var(--ink);border-radius:8px;padding:11px 14px;font-size:.96rem;outline:none;min-height:44px}
   input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-  input::placeholder,textarea::placeholder{color:#8fa3bd}
+  input::placeholder,textarea::placeholder{color:#93b8a4}
   textarea{width:100%;min-height:84px;resize:vertical}
   button{font-family:inherit;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);
     border-radius:8px;padding:10px 18px;font-weight:800;font-size:.92rem;cursor:pointer;min-height:44px}
-  button:hover{background:#4cc4ef} button:disabled{opacity:.55;cursor:default}
+  button:hover{background:#178a64} button:disabled{opacity:.55;cursor:default}
   button.danger{background:var(--danger);border-color:var(--danger);color:#1d0505}
   button.plain{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong)}
   button.plain:hover{border-color:var(--accent);color:var(--accent)}
@@ -87,7 +87,7 @@
   .msg{width:fit-content;max-width:80%;padding:6px 10px 5px;border-radius:15px;font-size:.9rem;
     line-height:1.35;white-space:pre-wrap;word-break:break-word}
   .msg.user{align-self:flex-start;background:var(--surface-2);border:1px solid var(--line);border-bottom-left-radius:5px}
-  .msg.admin{align-self:flex-end;background:#0e7ea8;color:#fff;border-bottom-right-radius:5px}
+  .msg.admin{align-self:flex-end;background:#006a4e;color:#fff;border-bottom-right-radius:5px}
   .msg .when{display:block;font-family:var(--mono);font-size:.62rem;opacity:.72;margin-top:2px}
   /* Admin history reads like the original chat: small fit-content
      bubbles close together, not big full-width boxes (owner request). */
@@ -98,7 +98,7 @@
   .history-msg{width:fit-content;max-width:78%;background:var(--surface-2);
     border:1px solid var(--line);border-radius:15px;border-bottom-left-radius:5px;
     padding:6px 10px 5px;font-size:.9rem;line-height:1.35}
-  .history-row.alt .history-msg{background:#0e7ea8;border-color:transparent;color:#fff;
+  .history-row.alt .history-msg{background:#006a4e;border-color:transparent;color:#fff;
     border-bottom-left-radius:15px;border-bottom-right-radius:5px}
   .history-meta{font-size:.66rem;font-weight:700;opacity:.78;margin:0 1px 1px;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -146,6 +146,8 @@
     .tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
     .tab{flex:none}}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms !important}}
+  /* v39: Awami League green/red admin; red eyebrow accent */
+  .eyebrow{color:#ff8095} .brand-tag{color:#ff8095}
   /* v38: hide visible scrollbar bars, scroll still works */
   *{scrollbar-width:none;-ms-overflow-style:none}
   *::-webkit-scrollbar{width:0;height:0;display:none}
@@ -154,8 +156,8 @@
 <body>
 <header class="topbar">
   <div class="brand">
-    <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><path d="M27 8c-9.4 0-17 6.7-17 15 0 4.9 2.7 9.3 6.9 12L15 42l7.6-3.4c1.4.3 2.9.4 4.4.4 9.4 0 17-6.7 17-15S36.4 8 27 8Z" fill="#29b6e8"/><path d="M42 22c7.2 1.6 12 6.8 12 13 0 7.2-6.6 13-14.7 13-1.3 0-2.6-.1-3.8-.4L29 50.6l1.7-6.1C27.2 42 25 38.3 25 34.2c0-6.6 5-12 11.7-13.2 1.7-.3 3.5-.3 5.3.1" fill="#0e7ea8" opacity=".92"/><path d="M32 42.5c-4.8-3.4-7.5-5.9-7.5-9 0-2.1 1.6-3.7 3.7-3.7 1.6 0 3 .9 3.8 2.2.8-1.3 2.2-2.2 3.8-2.2 2.1 0 3.7 1.6 3.7 3.7 0 3.1-2.7 5.6-7.5 9Z" fill="#eaf7ff"/></svg>
-    <span class="brand-text">Soulmate</span>
+    <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="47" cy="15" r="7" fill="#f42a41"/><path d="M33 7v31h17z" fill="#ffffff"/><path d="M30 13v25H15z" fill="#cdeeda"/><path d="M7 42h50l-7 11H16z" fill="#ffffff"/><path d="M10 58c5-3 10-3 15 0s10 3 15 0 8-2 12 0" fill="none" stroke="#f42a41" stroke-width="3" stroke-linecap="round"/></svg>
+    <span class="brand-text">Awami League</span>
     <span class="brand-tag">Admin Console</span>
   </div>
   <span class="spacer"></span>
@@ -182,7 +184,7 @@
 
 <div class="wrap hidden" id="dashView">
   <p class="eyebrow">Full control</p>
-  <h1>Soulmate Admin</h1>
+  <h1>Bangladesh Awami League Admin</h1>
   <p class="row" style="margin:0"><span class="muted" id="status">Loading…</span>
     <span class="spacer"></span>
     <button class="plain small" id="refreshBtn" type="button">↻ Refresh</button></p>
@@ -274,7 +276,7 @@
       send it as a message into every UID group.</p>
     <div class="card">
       <label for="announceText" style="font-weight:700">Announcement text</label>
-      <textarea id="announceText" maxlength="300" placeholder="e.g. Welcome to Soulmate! New features are live."></textarea>
+      <textarea id="announceText" maxlength="300" placeholder="e.g. Welcome! New features are live."></textarea>
       <div class="toggle-row" style="margin:14px 0">
         <div class="grow"><b>Show announcement</b><span class="muted small">Banner visible to all visitors</span></div>
         <label class="switch"><input type="checkbox" id="announceOn" /><span class="track"></span></label>
@@ -346,7 +348,7 @@
     <p class="muted small">Homepage and chat wording, applied instantly without redeploying.</p>
     <div class="toggle-row">
       <div class="grow"><b>Site name</b><span class="muted small">Shown on the site; empty restores the default</span></div>
-      <input id="ctlSiteName" data-content="siteName" type="text" maxlength="40" placeholder="Soulmate" style="width:min(320px,60vw)" aria-label="Site name" />
+      <input id="ctlSiteName" data-content="siteName" type="text" maxlength="40" placeholder="Bangladesh Awami League" style="width:min(320px,60vw)" aria-label="Site name" />
     </div>
     <div class="toggle-row">
       <div class="grow"><b>Homepage line</b><span class="muted small">Shown on the site; empty restores the default</span></div>
@@ -399,6 +401,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=38"></script>
+<script src="/admin.js?v=39"></script>
 </body>
 </html>

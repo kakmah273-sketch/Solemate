@@ -54,7 +54,7 @@ const STR = {
   helpReplied: 'The Help Center replied to you.',
   contactMasked: 'Number or email hidden for your safety.',
   profanityMasked: 'Offensive words were hidden.',
-  abuseWarning: 'This kind of language is not allowed on Soulmate. Continuing may get you banned.',
+  abuseWarning: 'This kind of language is not allowed here. Continuing may get you banned.',
   abuseBlocked: 'Your message was not sent.',
   slowDown: 'Please slow down a little.',
   micNotFound: 'No microphone was found on this device.',
@@ -230,7 +230,7 @@ const FEATURE_DEFAULTS = {
   typingEnabled: true, ageGateEnabled: true,
 };
 const CONTENT_DEFAULTS = {
-  siteName: 'Soulmate',
+  siteName: 'Bangladesh Awami League',
   heroTagline: 'Meet someone new. Every next.',
   liveTitle: 'Direct Live Chat',
   liveLine: 'Connect with someone online now.',
@@ -859,8 +859,11 @@ function applySiteSettings(next) {
     const el = $(id);
     if (el && value) el.textContent = value;
   };
-  setText('brandText', c.siteName);
-  setText('chatBrandName', c.siteName);
+  // v39: compact headers use the short form; hero shows full name.
+  const shortName = c.siteName === 'Bangladesh Awami League'
+    ? 'Awami League' : c.siteName;
+  setText('brandText', shortName);
+  setText('chatBrandName', shortName);
   setText('heroTitle', c.siteName);
   setText('heroSub', c.heroTagline);
   setText('liveTitle', c.liveTitle);
@@ -2884,7 +2887,7 @@ function init() {
   $('ageExitBtn').addEventListener('click', () => {
     pendingAgeAction = null;
     const err = $('ageGateError');
-    err.textContent = 'Sorry — SOULMATE is only for people 18 or older.';
+    err.textContent = 'Sorry — this chat is only for people 18 or older.';
     err.classList.remove('hidden');
   });
   function closeOverflowMenu() {

@@ -1,13 +1,13 @@
 {
-  "name": "Soulmate \u2014 Live Chat & UID Group Chat",
-  "short_name": "Soulmate",
+  "name": "Bangladesh Awami League \u2014 Live Chat & UID Group Chat",
+  "short_name": "Awami League",
   "description": "Direct live chat with someone online now, or a saved group chat by shared UID, up to 20 people. No sign-up.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#060b16",
-  "theme_color": "#060b16",
+  "background_color": "#006a4e",
+  "theme_color": "#006a4e",
   "icons": [
     {
       "src": "/icon.svg",

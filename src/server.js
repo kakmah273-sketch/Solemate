@@ -42,7 +42,7 @@ const ABUSE_STRIKE_LIMIT = 3;
 const MAX_GROUP_MEMBERS = 20;
 const GROUP_SLOTS = 'abcdefghijklmnopqrst'.split(''); // 20 member slots
 const ABUSE_WARNING_TEXT =
-  '⚠️ This kind of language is not allowed on Soulmate. ' +
+  '⚠️ This kind of language is not allowed here. ' +
   'Continuing may get you banned.';
 const UID_RE = /^[a-z0-9][a-z0-9_-]{2,39}$/;
 const DEVICE_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -124,7 +124,7 @@ function createServer(options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     if (req.secure || req.get('x-forwarded-proto') === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -191,7 +191,7 @@ function createServer(options = {}) {
     'typingEnabled', 'ageGateEnabled',
   ];
   const CONTENT_DEFAULTS = {
-    siteName: 'Soulmate',
+    siteName: 'Bangladesh Awami League',
     heroTagline: 'Meet someone new. Every next.',
     liveTitle: 'Direct Live Chat',
     liveLine: 'Connect with someone online now.',
@@ -238,6 +238,10 @@ function createServer(options = {}) {
       let v = String((siteSettings.content && siteSettings.content[k]) ||
         CONTENT_DEFAULTS[k]);
       // v32: owner tagline supersedes the old saved default wording.
+      // v39: owner rename supersedes the old saved default name.
+      if (k === 'siteName' && v === 'Soulmate') {
+        v = CONTENT_DEFAULTS.siteName;
+      }
       if (k === 'heroTagline' &&
           v === 'Chat live, or with your people by UID.') {
         v = CONTENT_DEFAULTS.heroTagline;
@@ -646,7 +650,7 @@ function createServer(options = {}) {
         viewOnce, viewOnceOpened: viewOnceOpened(m),
         disappearing: Boolean(m.meta && m.meta.expiresAt),
         expiresAt: (m.meta && m.meta.expiresAt) || null,
-        fromNickname: m.fromDevice === 'admin' ? 'Soulmate (announcement)'
+        fromNickname: m.fromDevice === 'admin' ? 'Awami League (announcement)'
           : (sender ? sender.nickname : 'Unknown'),
         fromDevice: m.fromDevice, fromSide: m.fromSide,
         // View-once: admin sees a placeholder only, opened or not.
@@ -860,7 +864,7 @@ function createServer(options = {}) {
         broadcastRooms += 1;
         for (const m of await db.roomMembers(r.uid)) {
           emitToDevice(m.deviceHash, 'message', presentMessage(
-            { ...msg, fromNickname: 'Soulmate' }, m.deviceHash, 'room:' + r.uid, null));
+            { ...msg, fromNickname: 'Awami League' }, m.deviceHash, 'room:' + r.uid, null));
         }
       }
     }
@@ -1432,7 +1436,7 @@ function createServer(options = {}) {
     const ageGateError = () => (featureOn('ageGateEnabled') &&
       !socket.data.ageConfirmed)
       ? { ok: false, error: 'age_confirmation_required',
-          message: 'Soulmate is 18+ only. Please confirm your age first.' }
+          message: 'This chat is 18+ only. Please confirm your age first.' }
       : null;
 
     /* ---- option 1: direct live chat ---- */
@@ -1441,7 +1445,7 @@ function createServer(options = {}) {
       if (!device) return done({ ok: false, error: 'unauthorized' });
       const ageErr = ageGateError(); if (ageErr) return done(ageErr);
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
-      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'The site is taking a short break.' });
       if (!siteSettings.liveChatEnabled) return done({ ok: false, error: 'live_disabled', message: 'Direct Live Chat is turned off right now.' });
       if (!takeToken(`${device.id}:livejoin`, 10, 60000)) return done({ ok: false, error: 'rate_limited' });
       leaveChannel(socket, 'left');
@@ -1452,7 +1456,7 @@ function createServer(options = {}) {
       if (!device) return done({ ok: false, error: 'unauthorized' });
       const ageErr = ageGateError(); if (ageErr) return done(ageErr);
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
-      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'The site is taking a short break.' });
       if (!siteSettings.liveChatEnabled) return done({ ok: false, error: 'live_disabled', message: 'Direct Live Chat is turned off right now.' });
       if (!takeToken(`${device.id}:livenext`, 6, 10000)) return done({ ok: false, error: 'rate_limited', message: 'Slow down a moment before the next person.' });
       leaveChannel(socket, 'next');
@@ -1468,7 +1472,7 @@ function createServer(options = {}) {
     socket.on('generate_uid', guard(async (payload, done) => {
       const device = me();
       if (!device) return done({ ok: false, error: 'unauthorized' });
-      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'The site is taking a short break.' });
       if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled', message: 'UID group chat is turned off right now.' });
       if (!takeToken(`${device.id}:genuid`, 10, 60000)) {
         return done({ ok: false, error: 'rate_limited' });
@@ -1649,7 +1653,7 @@ function createServer(options = {}) {
       if (!device) return done({ ok: false, error: 'unauthorized' });
       const ageErr = ageGateError(); if (ageErr) return done(ageErr);
       if (device.restricted) return done({ ok: false, error: 'restricted', restricted: true });
-      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'Soulmate is taking a short break.' });
+      if (siteSettings.maintenance) return done({ ok: false, error: 'maintenance', message: 'The site is taking a short break.' });
       if (!siteSettings.uidEnabled) return done({ ok: false, error: 'uid_disabled', message: 'UID group chat is turned off right now.' });
       const uid = normalizeUid(payload.uid);
       if (!UID_RE.test(uid)) {

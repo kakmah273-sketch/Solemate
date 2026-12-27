@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#060b16"/>
-  <rect x="10" y="10" width="492" height="492" rx="88" fill="none" stroke="#1d2c47" stroke-width="6"/>
-  <!-- Soulmate: two souls, two speech bubbles, one heart -->
-  <g transform="translate(56 56) scale(6.25)">
-    <path d="M27 8c-9.4 0-17 6.7-17 15 0 4.9 2.7 9.3 6.9 12L15 42l7.6-3.4c1.4.3 2.9.4 4.4.4 9.4 0 17-6.7 17-15S36.4 8 27 8Z" fill="#29b6e8"/>
-    <path d="M42 22c7.2 1.6 12 6.8 12 13 0 7.2-6.6 13-14.7 13-1.3 0-2.6-.1-3.8-.4L29 50.6l1.7-6.1C27.2 42 25 38.3 25 34.2c0-6.6 5-12 11.7-13.2 1.7-.3 3.5-.3 5.3.1" fill="#0e7ea8" opacity=".92"/>
-    <path d="M32 42.5c-4.8-3.4-7.5-5.9-7.5-9 0-2.1 1.6-3.7 3.7-3.7 1.6 0 3 .9 3.8 2.2.8-1.3 2.2-2.2 3.8-2.2 2.1 0 3.7 1.6 3.7 3.7 0 3.1-2.7 5.6-7.5 9Z" fill="#eaf7ff"/>
-  </g>
+  <rect width="512" height="512" rx="96" fill="#006a4e"/>
+  <!-- Original simple boat motif, green/red identity colours -->
+  <circle cx="376" cy="120" r="56" fill="#f42a41"/>
+  <path d="M264 56v248h136z" fill="#ffffff"/>
+  <path d="M240 104v200H120z" fill="#cdeeda"/>
+  <path d="M56 336h400l-56 88H128z" fill="#ffffff"/>
+  <path d="M80 464c40-24 80-24 120 0s80 24 120 0 64-16 96 0" fill="none" stroke="#f42a41" stroke-width="24" stroke-linecap="round"/>
 </svg>

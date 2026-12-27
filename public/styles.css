@@ -2753,3 +2753,101 @@ body{letter-spacing:-.01em}
 html,body,*{scrollbar-width:none;-ms-overflow-style:none}
 *::-webkit-scrollbar{width:0;height:0;display:none}
 .chat-shell .messages{overflow-x:hidden;scrollbar-width:none}
+
+/* ============================================================
+   v39: Bangladesh Awami League-inspired redesign (owner).
+   Deep green primary + red accent (flag colours), white,
+   clean mature professional, no cartoon/gradient/glow.
+   Original simple boat motif logo. Layout/rules unchanged:
+   [NEXT left][text][Send right], header logo+name+Active-only
+   +online+visible three-dot, settings minimal, no scrollbars.
+   ============================================================ */
+:root{
+  --bg:#05231a;--bg-panel:#0a2f22;--surface:#0d3a2a;--surface-2:#12452f;
+  --ink:#f2f7f3;--ink-soft:#d3e6da;--muted:#a9c8b6;
+  --line:#174d38;--line-strong:#226148;
+  --accent:#1d9e75;--accent-strong:#006a4e;--accent-ink:#ffffff;
+  --accent-soft:rgba(29,158,117,.16);
+  --ok:#2fbf71;--danger:#f42a41;--danger-soft:rgba(244,42,65,.14);
+  --al-green:#006a4e;--al-green-deep:#052e21;--al-red:#f42a41;
+}
+/* Boat logo: white sails/hull, red sun + wave (fills set in SVG) */
+.logo-mark{display:block}
+.hero-bn{font-family:'Hind Siliguri',sans-serif;font-size:1.28rem;
+  font-weight:600;color:#cdeeda;margin:8px 0 2px;line-height:1.4}
+.age-gate-bn{font-family:'Hind Siliguri',sans-serif;font-weight:600;
+  color:var(--al-green);margin:0}
+/* Homepage / topbar: deep green, red micro-accent */
+.topbar{background:var(--al-green-deep);border-bottom:2px solid var(--al-red)}
+.hero{border-top:3px solid var(--al-red)}
+.hero h1{font-size:clamp(1.9rem,7.5vw,2.7rem);line-height:1.12}
+.eyebrow,.micro{color:#ff8095}
+.online .dot,.no-signup .dot{background:#2fbf71}
+.start-btn{background:var(--al-green);border-color:var(--al-green);color:#fff}
+.start-btn:hover{background:#00805e;border-color:#00805e}
+.plain-btn:hover{border-color:var(--accent);color:#7fe0bd}
+.link-btn:hover{color:#7fe0bd}
+.option-card{border-color:var(--line)}
+.uid-input:focus{border-color:var(--accent)}
+/* Waiting / searching */
+.search-wrap{border-top:3px solid var(--al-red)}
+.search-avatar{background:var(--al-green);box-shadow:0 6px 18px rgba(0,106,78,.4)}
+.search-ring{border-color:rgba(29,158,117,.5)}
+.spinner{border-top-color:var(--al-red)}
+/* Age gate: red badge already; green primary action */
+.age-badge{border-color:var(--al-red);color:var(--al-red)}
+/* Chat header: deep green, white text/icons clearly visible */
+.chat-shell .chat-head{background:var(--al-green);color:#fff;
+  border-bottom:2px solid var(--al-red)}
+.chat-shell .chat-brand-meta strong{color:#fff}
+.chat-shell .active-indicator{color:rgba(255,255,255,.88)}
+.chat-shell .online-pill{color:rgba(255,255,255,.92)}
+.chat-shell .active-dot,.chat-shell .online-dot{background:#2fbf71}
+.chat-shell .chat-head .back-btn,.chat-shell .chat-head .overflow-btn{color:#fff}
+.chat-shell .chat-head .back-btn:hover,.chat-shell .chat-head .overflow-btn:hover{
+  background:rgba(255,255,255,.14);color:#fff}
+.chat-shell .chat-head .back-btn:active,.chat-shell .chat-head .overflow-btn:active{
+  background:rgba(255,255,255,.22);color:#fff}
+.chat-shell .chat-head .back-btn:focus-visible,
+.chat-shell .chat-head .overflow-btn:focus-visible{outline-color:#fff}
+.chat-shell .uid-bar{background:#e9f4ee;color:#274b3a;border-bottom:1px solid #d7e8dd}
+.chat-shell .uid-copy-btn{background:rgba(0,106,78,.1);color:var(--al-green)}
+/* Bubbles: own pale green, peer white/grey, red sender accent kept subtle */
+.chat-shell .msg.me{background:#dcf2e4;color:#10231a}
+.chat-shell[data-theme] .msg.me:not(.sticker-msg):not(.image-msg):not(.video-msg){
+  background:#dcf2e4;color:#10231a}
+.chat-shell .msg-sender{color:#b3122a}
+.chat-shell .msg-quote{border-left-color:var(--al-red)}
+.chat-shell .swipe-reply-icon{color:var(--al-green)}
+.chat-shell .jump-unread-badge{background:var(--al-red)}
+/* Composer row: NEXT green left, Send red right */
+.chat-shell .next-inline-btn{background:var(--al-green);color:#fff}
+.chat-shell .next-inline-btn:hover{background:#00805e}
+.chat-shell .composer.has-text #sendBtn{background:var(--al-red);color:#fff}
+.chat-shell .composer.has-text #sendBtn:hover{background:#d81f36}
+.chat-shell .emoji-btn,.chat-shell .composer-pill .icon-btn{color:#3d5c4d}
+.chat-shell .composer-pill .icon-btn:hover{background:#eef6f1;color:var(--al-green)}
+.chat-shell .attach-option span{color:var(--al-green)}
+/* Menus/settings/modal accents */
+.chat-shell .overflow-item.danger,.settings-modal .danger{color:var(--al-red)}
+.chip.active{background:var(--al-green);border-color:var(--al-green);color:#fff}
+.toggle-btn.on{background:var(--al-green);border-color:var(--al-green);color:#fff}
+.settings-modal .start-btn{background:var(--al-green);border-color:var(--al-green)}
+/* Dark mode: deep green-black, green header band, red send */
+.chat-shell[data-mode="dark"]{background:#04150f;color:#e9f4ee}
+.chat-shell[data-mode="dark"] .chat-head{background:#063d2c;color:#fff;
+  border-bottom:2px solid var(--al-red)}
+.chat-shell[data-mode="dark"] .chat-brand-meta strong{color:#fff}
+.chat-shell[data-mode="dark"] .active-indicator,
+.chat-shell[data-mode="dark"] .online-pill{color:rgba(255,255,255,.85)}
+.chat-shell[data-mode="dark"] .chat-head .back-btn,
+.chat-shell[data-mode="dark"] .chat-head .overflow-btn{color:#fff}
+.chat-shell[data-mode="dark"] .messages{background-color:#04150f}
+.chat-shell[data-mode="dark"] .msg.peer{background:#123528;color:#e9f4ee}
+.chat-shell[data-mode="dark"][data-theme] .msg.me:not(.sticker-msg):not(.image-msg):not(.video-msg){
+  background:#0a5c40;color:#eafff3}
+.chat-shell[data-mode="dark"] .msg-sender{color:#ff8095}
+.chat-shell[data-mode="dark"] .next-inline-btn{background:#0a7a58;color:#fff}
+.chat-shell[data-mode="dark"] .composer.has-text #sendBtn{background:var(--al-red);color:#fff}
+.chat-shell[data-mode="dark"] .uid-bar{background:#063d2c;color:#cdeeda}
+.chat-shell[data-mode="dark"] .uid-bar-text{color:#fff}
