@@ -624,3 +624,34 @@ $('refreshBtn').addEventListener('click', () => loadAll().catch((e) => {
     } else showLogin();
   } catch { showLogin(); }
 })();
+
+/* v49: mobile admin app (PWA) install + service worker.
+   API calls always go to network (SW bypasses /api), so mobile
+   updates reach the site live; login session cookie persists. */
+let deferredInstall = null;
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+function refreshInstallBanner() {
+  const b = $('installBanner');
+  if (b) b.classList.toggle('hidden', isStandalone());
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); deferredInstall = e; refreshInstallBanner();
+});
+window.addEventListener('appinstalled', () => { deferredInstall = null; refreshInstallBanner(); });
+$('installBtn').addEventListener('click', async () => {
+  if (deferredInstall) {
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch {}
+    deferredInstall = null; refreshInstallBanner();
+  } else {
+    $('installHint').textContent = 'Chrome মেনু (⋮) চাপুন, তারপর Add to Home screen / Install app চাপুন — হোম স্ক্রিনে অ্যাডমিন অ্যাপের আইকন আসবে। iPhone হলে Share > Add to Home Screen।';
+  }
+});
+refreshInstallBanner();
+$('quickBreakingBtn').addEventListener('click', () => {
+  document.querySelector('[data-tab="breaking"]').click();
+  setTimeout(() => { $('breakingTitle').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 60);
+});
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

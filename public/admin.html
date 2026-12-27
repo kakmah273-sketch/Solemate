@@ -6,6 +6,13 @@
 <meta name="robots" content="noindex, nofollow" />
 <title>Bangladesh Awami League Chatting Site — Admin</title>
 <link rel="icon" href="/logo.png" type="image/png" />
+<meta name="theme-color" content="#006a4e" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="AL Admin" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
+<link rel="manifest" href="/manifest-admin.webmanifest" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -152,6 +159,52 @@
   /* v38: hide visible scrollbar bars, scroll still works */
   *{scrollbar-width:none;-ms-overflow-style:none}
   *::-webkit-scrollbar{width:0;height:0;display:none}
+
+  /* v49: mobile admin app (PWA) */
+  .install-banner{max-width:1060px;margin:14px auto 0;padding:0 clamp(14px,4vw,30px)}
+  .install-card{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);
+    border-radius:14px;padding:14px 16px}
+  .install-card img{width:44px;height:44px;border-radius:50%;background:#fff;object-fit:contain;flex:none}
+  .install-card .grow{flex:1;min-width:0}.install-card b{display:block}
+  .install-card button{min-height:48px;flex:none}
+  .quick-breaking{display:flex;align-items:center;gap:12px;background:rgba(244,42,65,.12);
+    border:1px solid rgba(244,42,65,.55);border-left:5px solid var(--red);border-radius:14px;
+    padding:14px 16px;margin:16px 0 4px}
+  .quick-breaking .grow{flex:1;min-width:0}.quick-breaking b{display:block;font-size:1.05rem}
+  .quick-breaking button{background:var(--red);border-color:var(--red);color:#fff;min-height:52px;flex:none}
+  @media (max-width:760px){
+    body{padding-bottom:104px}
+    .topbar{padding:10px 12px}.brand-text{font-size:1.02rem;white-space:nowrap}
+    #whoami{display:none}.wrap{padding:16px 12px 0}h1{font-size:1.35rem}
+    .login-wrap{margin-top:4vh;padding:0 12px}.login-card{padding:22px 18px}
+    input,textarea,select{width:100%;font-size:16px;min-height:50px}
+    button{min-height:50px}button.small{min-height:46px;padding:9px 14px}
+    .search{width:100%}.card{padding:14px}.toggle-row{padding:14px}
+    .toggle-row input[type="text"],.toggle-row input[type="number"]{width:100%!important}
+    .toggle-row{flex-wrap:wrap}
+    /* bottom tab bar, horizontally scrollable, big tap targets */
+    .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;margin:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+      background:var(--panel);border-top:1px solid var(--line-strong);flex-wrap:nowrap;overflow-x:auto;
+      -webkit-overflow-scrolling:touch;box-shadow:0 -6px 20px rgba(0,0,0,.35)}
+    .tab{flex:none;min-height:52px;padding:12px 18px;font-size:.95rem}
+    .install-banner{padding:0 12px}.install-card{align-items:flex-start}
+    .quick-breaking{align-items:flex-start}.quick-breaking button{padding:12px 14px}
+    .row>button{flex:1}
+  }
+
+  /* v49b: every admin tab usable on mobile (full control) */
+  @media (max-width:760px){
+    .card,.excerpt,.log-row,.toggle-row{overflow-wrap:anywhere;word-break:break-word}
+    .row{gap:8px}.row>button{min-width:0}
+    .stats{gap:8px}.stat{padding:12px}.stat .v{font-size:1.35rem}
+    .thread,.history-thread{max-height:52vh}
+    .history-msg{max-width:86%}.msg{max-width:92%}
+    .history-del{width:38px;height:38px;min-height:38px}
+    .switch{width:60px;height:44px}.switch .track{top:7px;bottom:7px}
+    .switch .track::after{top:4px}.switch input:checked + .track::after{transform:translateX(30px)}
+    .log-row{padding:12px}.breadcrumb{margin-top:10px}
+    section.panel{margin-top:16px}h2{font-size:1.15rem}
+  }
 </style>
 </head>
 <body>
@@ -165,6 +218,16 @@
   <span id="whoami" class="muted small"></span>
   <button id="logoutBtn" class="plain small hidden" type="button">Log out</button>
 </header>
+
+
+<div class="install-banner" id="installBanner">
+  <div class="install-card">
+    <img src="/logo.png" alt="Bangladesh Awami League logo" />
+    <div class="grow"><b>মোবাইল অ্যাডমিন অ্যাপ</b>
+      <span class="muted small" id="installHint">ফোনে অ্যাপ হিসেবে ইনস্টল করুন — মোবাইল থেকে আপডেট দিলেই সাইটে চলে যাবে। বাটন না এলে Chrome মেনু (⋮) &gt; Add to Home screen / Install app চাপুন।</span></div>
+    <button id="installBtn" type="button">অ্যাপ ইনস্টল করুন</button>
+  </div>
+</div>
 
 <!-- Login: only this form is visible until authenticated -->
 <div class="login-wrap" id="loginView">
@@ -190,16 +253,21 @@
     <span class="spacer"></span>
     <button class="plain small" id="refreshBtn" type="button">↻ Refresh</button></p>
 
+  
+  <div class="quick-breaking">
+    <div class="grow"><b>ব্রেকিং নিউজ দিন</b><span class="muted small">মোবাইল থেকে লিখলেই সঙ্গে সঙ্গে সাইটের হোমপেজে দেখাবে।</span></div>
+    <button id="quickBreakingBtn" type="button">+ ব্রেকিং নিউজ</button>
+  </div>
   <p class="breadcrumb" id="adminBreadcrumb" aria-label="Current section">Admin <span aria-hidden="true">›</span> <b id="adminBreadcrumbCurrent">Overview</b></p>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Admin sections">
     <button class="tab active" data-tab="overview" type="button" role="tab" aria-selected="true">Overview</button>
+    <button class="tab" data-tab="breaking" type="button" role="tab" aria-selected="false">Breaking News · ব্রেকিং নিউজ</button>
     <button class="tab" data-tab="chats" type="button" role="tab" aria-selected="false">All Chats</button>
     <button class="tab" data-tab="users" type="button" role="tab" aria-selected="false">Users</button>
     <button class="tab" data-tab="reports" type="button" role="tab" aria-selected="false">Reports<span class="count hidden" id="badgeReports"></span></button>
     <button class="tab" data-tab="appeals" type="button" role="tab" aria-selected="false">Appeals<span class="count hidden" id="badgeAppeals"></span></button>
     <button class="tab" data-tab="blocks" type="button" role="tab" aria-selected="false">Blocks</button>
     <button class="tab" data-tab="restricted" type="button" role="tab" aria-selected="false">Restricted</button>
-    <button class="tab" data-tab="breaking" type="button" role="tab" aria-selected="false">Breaking News · ব্রেকিং নিউজ</button>
     <button class="tab" data-tab="announce" type="button" role="tab" aria-selected="false">Announcement</button>
     <button class="tab" data-tab="controls" type="button" role="tab" aria-selected="false">Site Controls</button>
     <button class="tab" data-tab="log" type="button" role="tab" aria-selected="false">Action Log</button>
@@ -421,6 +489,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=48"></script>
+<script src="/admin.js?v=49"></script>
 </body>
 </html>

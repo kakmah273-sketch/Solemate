@@ -1,7 +1,7 @@
 /* Bangladesh Awami League Chatting Site service worker: cache the app shell for fast repeat loads and
    "add to home screen". Chat traffic (Socket.IO) is never cached. */
-const CACHE = 'awami-league-chat-v48';
-const SHELL = ['/', '/index.html', '/styles.css?v=48', '/app.js?v=48', '/logo.png', '/manifest.webmanifest'];
+const CACHE = 'awami-league-chat-v49';
+const SHELL = ['/', '/index.html', '/styles.css?v=49', '/app.js?v=49', '/logo.png', '/manifest.webmanifest', '/admin.html', '/admin.js?v=49', '/manifest-admin.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
