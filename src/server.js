@@ -146,6 +146,12 @@ function createServer(options = {}) {
     res.set('Cache-Control', 'public, max-age=86400');
     res.send(Buffer.from(HASINA_JPEG_BASE64, 'base64'));
   });
+  app.get(['/logo.png', '/icon-192.png', '/icon-512.png'], (req, res) => {
+    const { LOGO_PNG_BASE64 } = require('./logo');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(Buffer.from(LOGO_PNG_BASE64, 'base64'));
+  });
   app.get('/og-image.png', (req, res) => {
     const { OG_IMAGE_PNG_BASE64 } = require('./og-image');
     res.setHeader('Content-Type', 'image/png');

@@ -3135,3 +3135,27 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
   .hero-portrait img{width:64px;height:82px}
   .chat-shell .chat-brand-meta strong{font-size:.86rem}
 }
+
+/* v43 official logo everywhere — small, clean, no overlap */
+.al-logo{display:inline-block;width:28px;height:28px;border-radius:50%;background:#fff;object-fit:contain;vertical-align:middle;flex:0 0 auto}
+.brand-mark .al-logo{width:30px;height:30px}
+.hero-logo .al-logo{width:64px;height:64px}
+.hero-logo{width:auto;height:auto;background:transparent!important;box-shadow:none!important}
+.option-title{display:flex;align-items:center;gap:8px}
+.option-title .al-logo{width:24px;height:24px}
+.footer .al-logo{width:26px;height:26px;display:block;margin:0 auto 6px}
+.maintenance-card .al-logo,.restricted-card .al-logo{width:56px;height:56px;display:block;margin:0 auto 10px}
+.search-logo{position:absolute;right:6px;bottom:6px;line-height:0}
+.search-logo .al-logo{width:34px;height:34px;border:2px solid #fff}
+.chat-head-logo{line-height:0;flex:0 0 auto}
+.chat-head-logo .al-logo{width:27px;height:27px}
+.chat-shell .chat-corner-photo{width:27px;height:27px}
+.overflow-head{display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;font-size:.85rem;border-bottom:1px solid rgba(0,0,0,.08)}
+.overflow-head .al-logo{width:24px;height:24px}
+.help-head .al-logo{width:30px;height:30px;float:left;margin-right:8px}
+.age-logo{text-align:center;margin-bottom:6px}
+.age-logo .al-logo{width:58px;height:58px}
+.modal .al-logo{width:30px;height:30px;margin-right:8px}
+.settings-head .al-logo{width:28px;height:28px}
+.warning-card .al-logo{width:44px;height:44px;display:block;margin:0 auto 8px}
+@media (max-width:360px){.chat-head-logo .al-logo{width:23px;height:23px}.chat-shell .chat-corner-photo{width:23px;height:23px}.hero-logo .al-logo{width:54px;height:54px}}

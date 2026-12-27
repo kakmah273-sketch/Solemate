@@ -8,17 +8,19 @@
   <meta name="keywords" content="live chat, group chat, chat by UID, Bangladesh Awami League Chatting Site" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#006a4e" />
+  <link rel="canonical" href="https://bangladesh-awami-league.onrender.com/" />
   <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://bangladesh-awami-league.onrender.com/" />
   <meta property="og:site_name" content="Bangladesh Awami League Chatting Site" />
   <meta property="og:title" content="Bangladesh Awami League Chatting Site — Meet someone new. Every next." />
   <meta property="og:description" content="Meet someone new. Every next. 18+ anonymous random live chat." />
-  <meta property="og:image" content="https://soulmate-f3ne.onrender.com/og-image.png" />
+  <meta property="og:image" content="https://bangladesh-awami-league.onrender.com/og-image.png" />
   <meta property="og:locale" content="en_US" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Bangladesh Awami League Chatting Site — Meet someone new. Every next." />
   <meta name="twitter:description" content="Meet someone new. Every next. 18+ anonymous random live chat." />
-  <meta name="twitter:image" content="https://soulmate-f3ne.onrender.com/og-image.png" />
-  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <meta name="twitter:image" content="https://bangladesh-awami-league.onrender.com/og-image.png" />
+  <link rel="icon" href="/logo.png" type="image/png" />
   <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,7 +28,7 @@
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=42" />
+  <link rel="stylesheet" href="/styles.css?v=43" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -45,7 +47,7 @@
   <header class="topbar">
     <a class="brand" href="/" aria-label="Bangladesh Awami League Chatting Site home">
       <span class="brand-mark" aria-hidden="true">
-        <svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="47" cy="15" r="7" fill="#f42a41"/><path d="M33 7v31h17z" fill="#ffffff"/><path d="M30 13v25H15z" fill="#cdeeda"/><path d="M7 42h50l-7 11H16z" fill="#ffffff"/><path d="M10 58c5-3 10-3 15 0s10 3 15 0 8-2 12 0" fill="none" stroke="#f42a41" stroke-width="3" stroke-linecap="round"/></svg>
+        <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />
       </span>
       <span class="brand-text" id="brandText">Awami League Chat</span>
     </a>
@@ -56,7 +58,7 @@
 
   <div class="announcement-bar hidden" id="announcementBar" role="status"></div>
   <div class="maintenance-overlay hidden" id="maintenanceOverlay" role="alertdialog" aria-labelledby="maintenanceTitle">
-    <div class="maintenance-card">
+    <div class="maintenance-card"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />
       <h2 id="maintenanceTitle">Bangladesh Awami League Chatting Site is taking a short break</h2>
       <p>We will be back soon. Please try again in a little while.</p>
     </div>
@@ -67,7 +69,7 @@
     <section id="screen-home" class="screen" aria-labelledby="heroTitle">
       <div class="hero">
         <div class="hero-main">
-          <div class="hero-logo" aria-hidden="true"><svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="47" cy="15" r="7" fill="#f42a41"/><path d="M33 7v31h17z" fill="#ffffff"/><path d="M30 13v25H15z" fill="#cdeeda"/><path d="M7 42h50l-7 11H16z" fill="#ffffff"/><path d="M10 58c5-3 10-3 15 0s10 3 15 0 8-2 12 0" fill="none" stroke="#f42a41" stroke-width="3" stroke-linecap="round"/></svg></div>
+          <div class="hero-logo" aria-hidden="true"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div>
           <h1 id="heroTitle">Bangladesh Awami League Chatting Site</h1>
           <p class="hero-slogan">For the Awami League, for the whole of Bangladesh. Sheikh Hasina is coming, Bangladesh is coming.</p>
           <figure class="hero-portrait">
@@ -77,13 +79,13 @@
           <p class="hero-sub" id="heroSub">Meet someone new. Every next.</p>
 
           <div class="option-card">
-            <h2 class="option-title" id="liveTitle">Direct Live Chat</h2>
+            <h2 class="option-title"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><span id="liveTitle">Direct Live Chat</span></h2>
             <p class="panel-sub" id="liveLine">Connect with someone online now.</p>
             <button class="start-btn" id="liveChatBtn" type="button" title="Connect one-to-one with someone online now">Start Live Chat</button>
           </div>
 
           <div class="option-card">
-            <h2 class="option-title" id="uidTitle">Search UID</h2>
+            <h2 class="option-title"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><span id="uidTitle">Search UID</span></h2>
             <p class="panel-sub" id="uidLine">One UID, your group — up to 20 people.</p>
             <div class="uid-gen-row">
               <button class="plain-btn small" id="uidGenerateBtn" type="button" title="Create a new group UID to share">Generate UID</button>
@@ -108,7 +110,7 @@
         <p class="no-signup"><span class="dot" aria-hidden="true"></span>18+ · No sign-up · <span id="onlineCountHome">Live</span></p>
       </div>
 
-      <footer class="footer">
+      <footer class="footer"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />
         <p>18+ only · By continuing you agree to the
           <button type="button" class="link-btn" id="openSafety">Safety Rules</button></p>
       </footer>
@@ -119,7 +121,7 @@
       <div class="search-wrap">
         <div class="searching-rings" aria-hidden="true">
           <span class="search-ring"></span><span class="search-ring"></span><span class="search-ring"></span>
-          <span class="search-avatar"><img src="/hasina.jpg" alt="Sheikh Hasina" /></span>
+          <span class="search-avatar"><img src="/hasina.jpg" alt="Sheikh Hasina" /></span><span class="search-logo"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></span>
         </div>
         <h2 id="waitingTitle">Searching for someone…</h2>
         <p class="search-sub">Meet someone new. Every next. You will connect automatically.</p>
@@ -174,7 +176,7 @@
             <button class="plain-btn small back-btn" id="backBtn" type="button" aria-label="Back to home">
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M15.4 4.6 8 12l7.4 7.4-1.8 1.8L4.4 12l9.2-9.2z"/></svg>
             </button>
-            <span class="chat-logo chat-corner-photo"><img src="/hasina.jpg" alt="Sheikh Hasina" /></span>
+            <span class="chat-head-logo"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></span><span class="chat-logo chat-corner-photo"><img src="/hasina.jpg" alt="Sheikh Hasina" /></span>
             <div class="peer-meta chat-brand-meta">
               <strong id="chatBrandName">Awami League Chat</strong>
               <span class="active-indicator hidden" id="activeIndicator" role="status"><span class="active-dot" aria-hidden="true"></span>Active</span>
@@ -187,7 +189,7 @@
                 aria-label="More options" aria-haspopup="menu" aria-expanded="false">
                 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>
               </button>
-              <span class="overflow-menu hidden" id="overflowMenu" role="menu" aria-label="Chat options">
+              <span class="overflow-menu hidden" id="overflowMenu" role="menu" aria-label="Chat options"><span class="overflow-head"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><span>Awami League Chat</span></span>
                 <button class="overflow-item" id="chatSettingsBtn" type="button" role="menuitem">Chat settings</button>
                 <button class="overflow-item" id="starredBtn" type="button" role="menuitem">Starred messages</button>
                 <button class="overflow-item" id="selectBtn" type="button" role="menuitem">Select messages</button>
@@ -302,7 +304,7 @@
     <!-- Restricted (banned): can enter, cannot chat -->
     <section id="screen-restricted" class="screen hidden">
       <div class="restricted-wrap">
-        <div class="restricted-card">
+        <div class="restricted-card"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />
           <span class="restricted-badge">Restricted</span>
           <h2>Your access is restricted</h2>
           <p>You can still open the site, but you cannot chat with anyone
@@ -315,7 +317,7 @@
         </div>
 
         <div class="help-panel hidden" id="helpPanel">
-          <div class="help-head">
+          <div class="help-head"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" />
             <strong>Help Center</strong>
             <small>Write to our team here. Replies appear in this thread.</small>
           </div>
@@ -332,7 +334,7 @@
   <!-- Safety rules -->
   <div class="modal-backdrop hidden" id="ageGateModal" role="alertdialog" aria-modal="true" aria-labelledby="ageGateTitle">
     <div class="modal-card age-gate-card">
-      <div class="age-badge" aria-hidden="true">18+</div>
+      <div class="age-logo"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div><div class="age-badge" aria-hidden="true">18+</div>
       <h2 id="ageGateTitle">Bangladesh Awami League Chatting Site is for adults only</h2>
       <figure class="age-portrait"><img src="/hasina.jpg" alt="Sheikh Hasina" width="360" height="462" loading="lazy" /><figcaption><strong>Sheikh Hasina</strong><span>The future helmsman of Bangladesh and the architect of future Bengal.</span></figcaption></figure>
       <p>Meet someone new. Every next.</p>
@@ -344,7 +346,7 @@
   </div>
   <div class="modal-backdrop hidden" id="safetyModal" role="dialog" aria-modal="true" aria-labelledby="safetyTitle">
     <div class="modal">
-      <h2 id="safetyTitle">Safety rules</h2>
+      <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><h2 id="safetyTitle">Safety rules</h2>
       <ul class="safety-list">
         <li>This chat is for adults aged 18 and over only.</li>
         <li>Only share your UID with the people you want in that group chat (up to 20). Never share your phone number, address, email or payment details.</li>
@@ -359,7 +361,7 @@
   <!-- Report / block -->
   <div class="modal-backdrop hidden" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
     <div class="modal">
-      <h2 id="reportTitle">Report this person</h2>
+      <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><h2 id="reportTitle">Report this person</h2>
       <p class="modal-sub">What happened? In live chat they are disconnected and you will never be matched again. In a UID group they are hidden from you; the group keeps chatting.</p>
       <label class="report-target hidden" id="reportTargetWrap">
         <span>Who are you reporting?</span>
@@ -382,7 +384,7 @@
   <!-- Starred -->
   <div class="modal-backdrop hidden" id="starredModal" role="dialog" aria-modal="true" aria-labelledby="starredTitle">
     <div class="modal">
-      <h2 id="starredTitle">Starred messages</h2>
+      <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><h2 id="starredTitle">Starred messages</h2>
       <div id="starredList" class="rows modal-rows"></div>
       <button class="link-btn center" id="starredCloseBtn" type="button">Close</button>
     </div>
@@ -391,7 +393,7 @@
   <!-- Message info -->
   <div class="modal-backdrop hidden" id="infoModal" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
     <div class="modal">
-      <h2 id="infoTitle">Message info</h2>
+      <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><h2 id="infoTitle">Message info</h2>
       <div id="infoBody" class="info-body"></div>
       <button class="link-btn center" id="infoCloseBtn" type="button">Close</button>
     </div>
@@ -402,7 +404,7 @@
     <div class="modal settings-modal">
       <div class="settings-head">
         <button class="settings-back" id="settingsBackBtn" type="button" aria-label="Back to chat" title="Back to chat">&#8592;</button>
-        <h2 id="settingsTitle">Chat settings</h2>
+        <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><h2 id="settingsTitle">Chat settings</h2>
       </div>
       <p class="modal-sub settings-context">For this chat, on this device.</p>
 
@@ -445,13 +447,13 @@
   <!-- Abuse warning alert -->
   <div class="warning-alert hidden" id="warningAlert" role="alertdialog" aria-labelledby="warningTitle">
     <div class="warning-card">
-      <h2 id="warningTitle">Warning</h2>
+      <img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /><h2 id="warningTitle">Warning</h2>
       <p id="warningText">This kind of language is not allowed here. Continuing may get you banned.</p>
       <button class="start-btn" id="warningOkBtn" type="button">I understand</button>
     </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=42"></script>
+  <script src="/app.js?v=43"></script>
 </body>
 </html>

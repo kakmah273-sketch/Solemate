@@ -110,7 +110,9 @@ async function main() {
     assert.ok(home.includes('Search UID'), 'option 2 present');
     assert.ok(home.includes('Generate UID'), 'Generate UID visible before entering');
     assert.ok(home.includes('up to 20'), 'group limit explained');
-    assert.ok(home.includes('logo-mark'), 'boat logo present');
+    assert.ok(home.includes('/logo.png'), 'official logo present');
+    const logoRes = await fetch(`${base}/logo.png`);
+    assert.ok(logoRes.status === 200 && (logoRes.headers.get('content-type')||'').includes('image/png'), 'official logo route');
     assert.ok(home.includes('No sign-up'), 'No sign-up kept');
     assert.ok(!home.includes('status-strip'), 'status strip removed (minimal homepage)');
     assert.ok(home.includes('class="uid-input"'), 'full-width UID input');
@@ -122,7 +124,7 @@ async function main() {
       home.includes('id="disconnectBtn"') && !home.includes('liveActionBar'),
       'v34 NEXT beside composer, Disconnect in menu, no separate bar');
     assert.ok(home.includes('Searching for someone…'), 'searching screen');
-    assert.ok(home.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
+    assert.ok(home.includes('https://bangladesh-awami-league.onrender.com/og-image.png'),
       'absolute og:image URL');
     const pubStats = (await api('/api/stats')).data;
     assert.strictEqual(typeof pubStats.online, 'number',

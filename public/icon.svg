@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#006a4e"/>
-  <!-- Original simple boat motif, green/red identity colours -->
-  <circle cx="376" cy="120" r="56" fill="#f42a41"/>
-  <path d="M264 56v248h136z" fill="#ffffff"/>
-  <path d="M240 104v200H120z" fill="#cdeeda"/>
-  <path d="M56 336h400l-56 88H128z" fill="#ffffff"/>
-  <path d="M80 464c40-24 80-24 120 0s80 24 120 0 64-16 96 0" fill="none" stroke="#f42a41" stroke-width="24" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#ffffff"/><image href="/logo.png" width="512" height="512"/></svg>
