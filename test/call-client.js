@@ -27,11 +27,11 @@ assert(app.includes('function addVoiceMessage') && app.includes('function addVid
   'v33: old voice/video bubbles in history still play');
 assert(app.includes("addEventListener('controllerchange'"),
   'service worker force-update reloads stale shells once');
-assert(html.includes('app.js?v=40') && html.includes('styles.css?v=40'),
-  'cache version bumped to v40');
+assert(html.includes('app.js?v=41') && html.includes('styles.css?v=41'),
+  'cache version bumped to v41');
 const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-assert(sw.includes('soulmate-v40') && sw.includes('app.js?v=40') && sw.includes('styles.css?v=40'),
-  'service worker cache v40 everywhere');
+assert(sw.includes('soulmate-v41') && sw.includes('app.js?v=41') && sw.includes('styles.css?v=41'),
+  'service worker cache v41 everywhere');
 assert(css.includes('.chat-shell .chat-head .back-btn,.chat-shell .chat-head .overflow-btn{') &&
   css.includes('color:#33424a;background:transparent'),
   'v36: three-dot + back arrow dark on light header (were white/invisible)');
@@ -284,7 +284,7 @@ assert(!html.includes('href="/admin.html"') && !html.includes("href='/admin.html
   'no visible admin link on public page');
 /* ---- v20: admin JS external (CSP script-src 'self' blocks inline) ---- */
 assert(!/<script(?!\s+src=)/.test(adminHtml), 'admin.html has no inline script (CSP-safe)');
-assert(adminHtml.includes('<script src="/admin.js?v=40"></script>'), 'admin.html loads external admin.js');
+assert(adminHtml.includes('<script src="/admin.js?v=41"></script>'), 'admin.html loads external admin.js');
 const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
 assert(adminJs.includes('loginForm') && adminJs.includes('/api/admin/login'),
   'admin.js contains the login handler');
@@ -391,9 +391,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs),
   'still no fake end-to-end encryption claim anywhere (v25)');
 
 /* ---- v26 UI/UX clarity ---- */
-assert(html.includes('app.js?v=40') && html.includes('styles.css?v=40') &&
-  sw.includes('soulmate-v40') && adminHtml.includes('/admin.js?v=40'),
-  'v40 cache everywhere');
+assert(html.includes('app.js?v=41') && html.includes('styles.css?v=41') &&
+  sw.includes('soulmate-v41') && adminHtml.includes('/admin.js?v=41'),
+  'v41 cache everywhere');
 assert(css.includes(':focus-visible') && adminHtml.includes(':focus-visible'),
   'visible focus indicators site + admin');
 assert(html.includes('aria-live="polite" aria-atomic="true"') &&
@@ -470,9 +470,9 @@ assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   'v28: still no fake encryption claim, Private chat kept');
 
 /* ---- v28: owner phone-test fixes + 10 backgrounds ---- */
-assert(html.includes('app.js?v=40') && html.includes('styles.css?v=40') &&
-  sw.includes('soulmate-v40') && adminHtml.includes('/admin.js?v=40'),
-  'v40 cache everywhere');
+assert(html.includes('app.js?v=41') && html.includes('styles.css?v=41') &&
+  sw.includes('soulmate-v41') && adminHtml.includes('/admin.js?v=41'),
+  'v41 cache everywhere');
 assert(css.includes('.chat-shell .back-btn{') &&
   css.includes('background:transparent;border:0;border-radius:50%') &&
   css.includes('.chat-shell .chat-brand-meta strong{'),
@@ -514,7 +514,7 @@ assert(!app.includes("'touchstart'") &&
 assert(app.includes('getBoundingClientRect') &&
   app.includes('input.value = \'\';\n    refocusComposer();'),
   'v30: pointerup inside button only; input cleared synchronously, no double-send');
-assert(html.includes('app.js?v=40') && sw.includes('soulmate-v40'),
+assert(html.includes('app.js?v=41') && sw.includes('soulmate-v41'),
   'v35 cache');
 assert(css.includes('.chat-shell[data-theme="ocean"] .msg.me:not(.sticker-msg)') &&
   css.includes('background:#d9fdd3;color:#111b21;opacity:1;filter:none'),
@@ -546,7 +546,7 @@ assert(css.includes('@keyframes msgIn') && css.includes('.chat-shell .msg-wrap.m
 assert(css.includes('.chat-shell .msg-wrap.group-prev .msg::before{display:none}') &&
   app.includes('function refreshGrouping()'),
   'v33: grouped consecutive bubbles, tail only on first of group');
-assert(html.includes('app.js?v=40') && sw.includes('soulmate-v40'),
+assert(html.includes('app.js?v=41') && sw.includes('soulmate-v41'),
   'v35 cache');
 assert(!/end-to-end|End-to-End|E2EE/i.test(html + app + adminHtml + adminJs) &&
   html.includes('Privacy · Private chat'),
@@ -568,7 +568,7 @@ assert(html.includes('https://soulmate-f3ne.onrender.com/og-image.png'),
   'v33: absolute og:image');
 assert(app.includes("stats.online + ' online'"),
   'v33: real online counter updates');
-assert(html.includes('app.js?v=40') && sw.includes('soulmate-v40'),
+assert(html.includes('app.js?v=41') && sw.includes('soulmate-v41'),
   'v35 cache');
 assert(!/End-to-End Encryption|end-to-end encrypted/i.test(html + app),
   'v33: still no fake encryption claim');
@@ -716,3 +716,16 @@ assert(css.includes(".msg-avatar,.seen-avatar,.typing-avatar{background-image:ur
   html.includes('search-avatar"><img src="/hasina.jpg" alt="Sheikh Hasina"'),
   'v40: tiny photo avatars in chat header/waiting/messages, no person name in corner');
 console.log('  \u2713 v40 client: tiny corner photo everywhere in chat');
+
+// v41: minimized clear design (owner: v40 too big, albd.org style)
+assert(css.includes('v41: design minimization') &&
+  css.includes('.hero h1{font-size:21px') &&
+  css.includes('.hero-portrait img{width:76px;height:96px') &&
+  css.includes('.topbar{background:var(--al-green);border-bottom:3px solid var(--al-red)') &&
+  css.includes('--bg:#f4f6f4') &&
+  css.includes('.option-card{margin-top:9px;padding:11px 14px') &&
+  css.includes('.chat-shell .chat-head{background:var(--al-green);color:#fff;min-height:48px') &&
+  css.includes('.chat-shell .composer-pill{min-height:44px') &&
+  !html.includes('Chatting Site Chatting Site'),
+  'v41: minimized white/green/red design, small hero/portrait/cards/chat');
+console.log('  \u2713 v41 client: minimized clear Awami League style design');
