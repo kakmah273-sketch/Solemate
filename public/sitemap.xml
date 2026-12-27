@@ -3,7 +3,7 @@
      absolute URLs (Google requires them in sitemaps). -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://soulmate.example.com/</loc>
+    <loc>https://soulmate-f3ne.onrender.com/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>

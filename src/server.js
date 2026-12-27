@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Soulmate — direct live chat + shared-UID group chat.
+ * Bangladesh Awami League Chatting Site — direct live chat + shared-UID group chat.
  *
  * Homepage has exactly two options, no account creation:
  *  1) Direct live chat: tap, wait, auto-connect one-to-one with whoever
@@ -281,7 +281,7 @@ function createServer(options = {}) {
 
   app.get('/api/health', async (req, res) => {
     res.json({
-      ok: true, service: 'soulmate-chat', mode: 'live+uid',
+      ok: true, service: 'awami-league-chat', mode: 'live+uid',
       storage: db.kind,
       uptimeSec: Math.round(process.uptime()),
     });

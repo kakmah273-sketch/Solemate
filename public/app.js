@@ -1,5 +1,5 @@
 'use strict';
-/* Soulmate client — two options, no sign-up:
+/* Bangladesh Awami League Chatting Site client — two options, no sign-up:
    1) Direct Live Chat: auto-connect one-to-one with someone online now.
    2) Search UID: anyone with the SAME UID joins that group chat
       (up to 20 people); history is saved and always there.
@@ -8,7 +8,7 @@
 
 /* Hidden owner entry (no visible admin link for visitors):
    - type "admin" anywhere on the public site (not inside a field)
-   - tap the Soulmate logo 5 times quickly
+   - tap the site logo 5 times quickly
    - open a link ending in #owner
    All three go to the admin login page; login still required. */
 (function hiddenOwnerEntry() {
@@ -1971,7 +1971,7 @@ function fmtLastSeen(ts) {
 }
 function updateChatHeader() {
   if (!currentConv) return;
-  // v33 clean header: only small Soulmate logo + name. The sole
+  // v33 clean header: only small site logo + name. The sole
   // status text is "Active", shown only when both sides are
   // connected (live partner present/online, or >=2 room members
   // online including me). Typing/recording stays in chat area.

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Soulmate storage (direct live chat + shared-UID rooms).
+ * Bangladesh Awami League Chatting Site storage (direct live chat + shared-UID rooms).
  *
  * Two backends, one async repository interface:
  *  - PostgreSQL when DATABASE_URL is set (Neon free tier works; this is

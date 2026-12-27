@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Content safety for Soulmate — tiered abuse detection + masking.
+ * Content safety for Bangladesh Awami League Chatting Site — tiered abuse detection + masking.
  *
  * People must behave well. When someone tries to write abusive or
  * inappropriate things, they get a clear warning that it is not

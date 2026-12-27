@@ -1,4 +1,4 @@
-# Soulmate — Live Chat & Private UID Chat
+# Bangladesh Awami League Chatting Site — Live Chat & Private UID Chat
 
 Website-first, English-only one-to-one chat. Homepage has exactly two
 options, no sign-up:
@@ -64,7 +64,7 @@ npm test                                     # end-to-end tests
   and Roman Bangla, including obfuscations, token-based so friendly
   chat passes untouched. Mild words are masked. Serious abuse is
   blocked (never reaches the other person), the sender gets a
-  warning alert ("This kind of language is not allowed on Soulmate.
+  warning alert ("This kind of language is not allowed on Bangladesh Awami League Chatting Site.
   Continuing may get you banned. (Warning N of 3)"), an auto-report
   lands in the admin inbox, and 3 strikes auto-restrict the device.
 - **Ban = restriction, not exile**: a restricted device can enter the

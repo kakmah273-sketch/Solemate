@@ -1,8 +1,8 @@
-/* Soulmate — Minimalist Technical UI + Professional Security Dashboard.
+/* Awami League Chat — Minimalist Technical UI + Professional Security Dashboard.
    Dark navy ink surfaces, thin 1px borders, precise grid, mono status
    readouts, one premium blue/cyan accent. No gradients, no glow,
    no glass, no lime. Chat stays warm and readable on top of it.
-   Fonts: Space Grotesk for the Soulmate wordmark/headings, Plus
+   Fonts: Space Grotesk for the Awami League Chat wordmark/headings, Plus
    Jakarta Sans for the English UI, IBM Plex Mono for technical
    micro-labels, and script fonts so chat in Bangla, Hindi, Arabic
    and other languages renders beautifully too. */
@@ -777,7 +777,7 @@ img{max-width:100%}
    Messenger-style redesign (owner request 2026-12-18): clean,
    familiar chat feel on any phone — round bubbles, blue own
    messages, grey partner messages, pill composer, decluttered
-   header. Dark theme kept. Not a copy: Soulmate name, UID
+   header. Dark theme kept. Not a copy: Awami League Chat name, UID
    model and Allow-call pill stay.
    ============================================================ */
 :root{
@@ -1033,8 +1033,8 @@ button.row:hover{background:var(--surface);border-radius:12px}
 .help-panel .composer .send-btn{height:44px;padding:0 20px;flex:none}
 
 /* ============================================================
-   Soulmate identity (owner request 2026-12-18): Messenger-level
-   ease on any phone, but unmistakably Soulmate — deep navy,
+   Awami League Chat identity (owner request 2026-12-18): Messenger-level
+   ease on any phone, but unmistakably Awami League Chat — deep navy,
    cyan accent (#29b6e8 family, never Messenger blue), squared
    avatar marks, tailed bubbles, branded homepage panel.
    ============================================================ */
@@ -1093,7 +1093,7 @@ body{background:var(--bg)}
 .search-stats{background:var(--surface);border:1px solid var(--line);border-radius:6px;
   font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.1em;font-size:.76rem}
 
-/* Chat: navy panel, cyan accents, squared Soulmate avatar marks */
+/* Chat: navy panel, cyan accents, squared Awami League Chat avatar marks */
 .chat-shell{background:var(--bg-panel);border:1px solid var(--line);border-radius:14px}
 .chat-head{background:var(--surface);border-bottom:2px solid var(--accent);box-shadow:none}
 .back-btn{color:var(--accent);border-radius:10px}
@@ -1133,7 +1133,7 @@ body{background:var(--bg)}
   min-height:52px;padding:12px 24px}
 .blocked-bar{background:var(--danger-soft)}
 
-/* Bubbles: Soulmate tail shape, cyan own / navy partner */
+/* Bubbles: Awami League Chat tail shape, cyan own / navy partner */
 .messages{background:var(--bg)}
 .msg{border-radius:16px}
 .msg.me{background:var(--accent-strong);color:#fff;border-bottom-right-radius:3px}
@@ -1164,7 +1164,7 @@ body{background:var(--bg)}
   border-radius:16px;border-bottom-left-radius:3px}
 .typing-bubble span{background:var(--accent)}
 
-/* Composer: squared Soulmate pill + filled cyan send */
+/* Composer: squared Awami League Chat pill + filled cyan send */
 .composer{background:var(--surface);border-top:1px solid var(--line)}
 .icon-btn{color:var(--muted);border-radius:10px}
 .icon-btn:hover{background:var(--accent-soft);color:var(--accent)}
@@ -1179,7 +1179,7 @@ body{background:var(--bg)}
 .reply-bar{border-left:3px solid var(--accent)}
 .send-btn.small{border-radius:10px}
 
-/* Panels/modals/toast in Soulmate navy */
+/* Panels/modals/toast in Awami League Chat navy */
 .restricted-card{background:var(--bg-panel);border:1px solid var(--line);
   border-top:3px solid var(--danger);border-radius:14px}
 .restricted-badge{background:var(--danger-soft);color:var(--danger);
@@ -1271,7 +1271,7 @@ body{background:var(--bg)}
 .msg-wrap.peer .msg{align-self:flex-start}
 
 /* ============================================================
-   v11 — Soulmate logo, clean minimal homepage, one slim chat
+   v11 — Awami League Chat logo, clean minimal homepage, one slim chat
    header, UID group chat, swipe-to-reply. Final override layer.
    ============================================================ */
 /* Logo: two bubbles + heart, colours survive older svg rules */
@@ -1283,7 +1283,7 @@ body{background:var(--bg)}
 .hero-logo{display:flex;justify-content:center;margin-bottom:14px}
 .hero-logo .logo-mark{width:72px;height:72px}
 
-/* Topbar: logo + Soulmate + online only, slim */
+/* Topbar: logo + Awami League Chat + online only, slim */
 .topbar{padding:8px clamp(14px,4vw,28px)}
 .brand{gap:9px}
 .brand-text{font-size:1.24rem}
@@ -1433,7 +1433,7 @@ body::before{
 }
 .option-card{background:rgba(13,22,38,.72)}
 
-/* Chat: rich aurora backdrop with faint soulmate pattern */
+/* Chat: rich aurora backdrop with faint boat pattern */
 .chat-shell{
   background:
     radial-gradient(55% 40% at 8% 0%,rgba(41,182,232,.22),transparent 70%),
@@ -1856,7 +1856,7 @@ body.view-once-hidden .view-once-media{filter:blur(28px);opacity:.06}
 /* ===== v26 UI/UX clarity system (owner list, whole site) =====
    One spacing/radius/shadow scale, readable contrast, visible focus,
    touch-friendly targets, clear states. Identity unchanged: dark navy,
-   Soulmate cyan, minimal homepage, compact settings. */
+   Awami League Chat cyan, minimal homepage, compact settings. */
 :root{
   --radius-sm:8px;--radius-lg:14px;
   --shadow:0 10px 30px rgba(0,0,0,.35);
@@ -1926,7 +1926,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--dang
    white peer / pale-green own bubbles with tails, time+ticks
    inside bubble, centered system/date pills, floating white
    composer pill + round teal mic/send. Scoped to .chat-shell;
-   homepage keeps Soulmate navy. Custom theme/wallpaper/bubble/
+   homepage keeps Awami League Chat navy. Custom theme/wallpaper/bubble/
    font-size prefs still override (their rules are more specific
    or scoped to non-default values). Generic pattern shapes only.
    ============================================================ */
@@ -2376,7 +2376,7 @@ body{overscroll-behavior-y:none}
 .age-gate-note{color:var(--muted);font-size:.9rem}
 
 /* ============================================================
-   v33: mobile chat cleanup — clean Soulmate-only header,
+   v33: mobile chat cleanup — clean Awami League Chat-only header,
    Active only when both connected, slim NEXT/Disconnect,
    compact image preview, normalized proportions.
    ============================================================ */
@@ -2503,7 +2503,7 @@ body{overscroll-behavior-y:none}
    Inter typography, deep-teal professional header, subtle
    Active/online (no pills/badges), refined radii/shadows,
    no gradients/glow/emoji chrome. Layout unchanged:
-   [NEXT left][text][Send right], header back+logo+Soulmate+
+   [NEXT left][text][Send right], header back+logo+Awami League Chat+
    Active-only-when-connected+online count+three-dot.
    ============================================================ */
 :root{
@@ -2644,7 +2644,7 @@ body{letter-spacing:-.01em}
 
 /* v35 Muse-app reference polish: clean minimal spacious chat, soft neutral
    surfaces, elegant type, subtle bubbles, tidy composer, no cartoon
-   pills/badges. Soulmate green identity kept (logo, NEXT, Send, Active dot);
+   pills/badges. Awami League Chat green identity kept (logo, NEXT, Send, Active dot);
    WhatsApp behaviour and layout rules unchanged. */
 .chat-shell .chat-head{background:#fbfcfb;color:#111b21;min-height:56px;
   border-bottom:1px solid #e7ecea;box-shadow:none}
