@@ -161,6 +161,14 @@ function createServer(options = {}) {
   // on 2026-12-27 so the bar/list are never empty. A successful live
   // fetch replaces the seed; refresh runs in the background so a slow
   // or blocked upstream never delays /api/news.
+  // v47: Facebook pinned post (27 Dec 2026 20:01) is the top breaking
+  // item: after admin-added items, before albd.org headlines.
+  const PINNED_BREAKING = {
+    title: 'যশোর সদর > ঝিকরগাছা > শার্শা > বেনাপোল — বিএনপি জামাতের যারা আছেন সীমানার ওপারেও যেতে পারবেন না। জনতা আসছে.. প্রবল বেগে...',
+    url: 'https://web.facebook.com/awamileague.1949/posts/pfbid026PaabtjVVSS88Uz2b5rCsWcFAWAycED1XNExEJGGFy7CL2p4rDad9TetD8mC8e1Ul',
+    source: 'facebook-pinned',
+    sourceLabel: 'Facebook pinned post · 27 Dec 2026 20:01',
+  };
   const NEWS_SEED = [
     { title: 'শেখ হাসিনার প্রত্যাবর্তন কেন বাংলাদেশের গণতন্ত্র পুনরুদ্ধারের জন্য জরুরি', url: 'https://albd.org/bn/articles/news/41834/' },
     { title: 'শেখ হাসিনার প্রত্যাবর্তনে ক্ষমতাসীনদের এত ভয় কেন?', url: 'https://albd.org/bn/articles/news/41833/' },
@@ -245,10 +253,12 @@ function createServer(options = {}) {
       }));
     } catch { /* DB not ready: seed headlines still show */ }
     const latest = newsCache.items.map((x) => ({ ...x, source: 'albd.org' }));
+    // v47 order: admin items, then pinned post, then albd headlines.
+    const breakingAll = [...breaking, PINNED_BREAKING];
     res.json({
-      ok: true, source: breaking.length ? 'admin' : 'albd.org',
-      seed: !!newsCache.seed, breaking, latest,
-      items: [...breaking, ...latest],
+      ok: true, source: breaking.length ? 'admin' : 'facebook-pinned',
+      seed: !!newsCache.seed, breaking: breakingAll, latest,
+      items: [...breakingAll, ...latest],
     });
   });
   app.get('/og-image.png', (req, res) => {
@@ -390,7 +400,7 @@ function createServer(options = {}) {
         id: x.id, title: x.title, url: x.url, source: 'admin',
         createdAt: x.createdAt,
       }));
-      io.emit('breaking_news', { breaking });
+      io.emit('breaking_news', { breaking: [...breaking, PINNED_BREAKING] });
     } catch { /* io/db not ready */ }
   }
 

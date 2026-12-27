@@ -3457,12 +3457,13 @@ function init() {
 
 document.addEventListener('DOMContentLoaded', init);
 
-/* v46 Bengali breaking news (main place under site name) +
+/* v47 Bengali breaking news (admin, then Facebook pinned post, then albd) (main place under site name) +
    সর্বশেষ সংবাদ list. Admin-added items first (newest first,
    rotating), then albd.org Bengali headlines. No Facebook embed. */
 (function loadLatest() {
   const list = document.getElementById('latestList');
   const bt = document.getElementById('breakingText');
+  const bsrc = document.getElementById('breakingSource');
   const dots = document.getElementById('breakingDots');
   if (!list || !bt) return;
   let breakingItems = [];
@@ -3470,11 +3471,12 @@ document.addEventListener('DOMContentLoaded', init);
   let idx = 0;
   let timer = null;
   function show() {
-    const items = breakingItems.length ? breakingItems : latestItems;
+    const items = [...breakingItems, ...latestItems];
     if (!items.length) return;
     idx = idx % items.length;
     const it = items[idx];
     bt.textContent = it.title;
+    if (bsrc) bsrc.textContent = it.sourceLabel || '';
     if (it.url) { bt.href = it.url; bt.target = '_blank'; }
     else { bt.removeAttribute('href'); bt.removeAttribute('target'); }
     if (dots) {
@@ -3488,7 +3490,7 @@ document.addEventListener('DOMContentLoaded', init);
   }
   function rotate() {
     clearInterval(timer);
-    const items = breakingItems.length ? breakingItems : latestItems;
+    const items = [...breakingItems, ...latestItems];
     if (items.length > 1) {
       timer = setInterval(() => { idx += 1; show(); }, 5000);
     }

@@ -1071,7 +1071,8 @@ async function main() {
       body: JSON.stringify({ id: bn2.data.item.id, enabled: false }),
     });
     news = (await api('/api/news')).data;
-    assert.strictEqual(news.breaking.length, 1, 'off item hidden from homepage');
+    assert.strictEqual(news.breaking.length, 2, 'off item hidden, pinned remains');
+    assert.strictEqual(news.breaking[1].source, 'facebook-pinned', 'pinned after admin');
     await adminApi('/api/admin/breaking-news/update', {
       method: 'POST',
       body: JSON.stringify({ id: bn1.data.item.id, title: 'সম্পাদিত ব্রেকিং নিউজ', url: '' }),
@@ -1085,7 +1086,9 @@ async function main() {
       method: 'POST', body: JSON.stringify({ id: bn2.data.item.id }),
     });
     news = (await api('/api/news')).data;
-    assert.strictEqual(news.breaking.length, 0, 'deleted breaking gone');
+    assert.strictEqual(news.breaking.length, 1, 'deleted admin gone, pinned remains');
+    assert.ok(news.breaking[0].title.includes('যশোর সদর') && news.items[0].source === 'facebook-pinned' &&
+      news.breaking[0].sourceLabel.includes('27 Dec 2026 20:01'), 'v47 pinned post first in rotation');
     ok('admin: breaking news CRUD + Bengali latest');
 
     // Kick member.

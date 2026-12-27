@@ -3191,6 +3191,7 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
 .breaking-headline{display:block;font-family:"Hind Siliguri",sans-serif;font-size:19px;
   line-height:1.45;font-weight:700;color:#7a0c1d;text-decoration:none;min-height:28px}
 .breaking-headline:hover{text-decoration:underline}
+.breaking-source{font-size:11.5px;color:#8a5a63;margin-top:5px}
 .breaking-dots{display:flex;gap:5px;margin-top:9px}
 .breaking-dots span{width:7px;height:7px;border-radius:50%;background:#e5b6bd}
 .breaking-dots span.on{background:var(--al-red,#f42a41)}
