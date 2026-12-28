@@ -3236,3 +3236,36 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
 .breaking-headline{margin:0;cursor:default}
 .breaking-headline:hover{text-decoration:none}
 .latest-item{cursor:default}
+
+/* v51: breaking caption poster (reference layout, shorter) */
+.breaking-poster{position:relative;overflow:hidden;padding:0;border:none;border-radius:16px;
+  aspect-ratio:16/10;min-height:238px;height:auto;max-height:none;text-align:center;
+  box-shadow:0 10px 28px rgba(0,0,0,.28);background:#30040c}
+.breaking-scene,.breaking-scene svg{position:absolute;inset:0;width:100%;height:100%}
+.breaking-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.18) 46%,rgba(0,0,0,.42));z-index:1}
+.breaking-poster-body{position:relative;z-index:2;display:flex;flex-direction:column;min-height:238px;height:100%;padding:14px 18px 12px;box-sizing:border-box}
+.breaking-poster .breaking-head{margin:0}
+.breaking-poster .breaking-headline{margin:auto 0;padding:10px 2px;color:#fffdf5;
+  font-family:"Baloo Da 2","Hind Siliguri",sans-serif;font-weight:800;
+  font-size:clamp(27px,6.4vw,42px);line-height:1.32;letter-spacing:.01em;
+  text-shadow:0 2px 0 rgba(0,0,0,.85),0 4px 18px rgba(0,0,0,.9);cursor:default}
+.breaking-poster .breaking-headline.cap-long{font-size:clamp(23px,5.4vw,34px)}
+.breaking-poster .breaking-headline.cap-xlong{font-size:clamp(19px,4.6vw,27px);line-height:1.42}
+.breaking-poster-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.breaking-place{font-family:"Baloo Da 2","Hind Siliguri",sans-serif;font-weight:700;font-size:14px;
+  color:#111;background:#ffd23f;padding:2px 12px;border-radius:999px}
+.breaking-poster .breaking-dots{margin:0}
+.breaking-poster .breaking-dots span{background:rgba(255,255,255,.45)}
+.breaking-poster .breaking-dots span.on{background:#fff}
+.breaking-poster[data-design="1"] .breaking-place{background:#ffe45e}
+.breaking-poster[data-design="1"] .breaking-headline{color:#fffbe6}
+.breaking-poster[data-design="2"] .breaking-place{background:#fff3d6}
+.breaking-poster[data-design="3"] .breaking-place{background:#fff7ae}
+.breaking-poster[data-design="3"] .breaking-headline{color:#fff8e7}
+.breaking-poster[data-design="4"] .breaking-place{background:#ffd23f}
+.breaking-poster[data-design="5"] .breaking-place{background:#7df9d4}
+.breaking-poster[data-design="5"] .breaking-headline{color:#f2fffb}
+.breaking-poster[data-design="6"] .breaking-place{background:#ffe8ec}
+.breaking-poster[data-design="7"] .breaking-place{background:#fff3b0}
+@media (max-width:480px){.breaking-poster{aspect-ratio:auto;min-height:252px}
+  .breaking-poster-body{min-height:252px;padding:12px 14px 10px}}

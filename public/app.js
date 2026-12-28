@@ -3464,6 +3464,33 @@ document.addEventListener('DOMContentLoaded', init);
   const bt = document.getElementById('breakingText');
   const dots = document.getElementById('breakingDots');
   if (!list || !bt) return;
+
+  /* v51 poster scenes: illustrated (not photos), place-labelled */
+  const SCENES=[
+   {place:'বেনাপোল সীমান্ত',sky:['#2b0208','#c40f2e'],accent:'#ffd23f',type:'gate'},
+   {place:'গোপালগঞ্জ',sky:['#03170f','#007a4d'],accent:'#ffe45e',type:'river'},
+   {place:'ঢাকা · রাজপথ',sky:['#16031f','#8e1030'],accent:'#fff3d6',type:'bridge'},
+   {place:'যশোর',sky:['#1c0a00','#d35400'],accent:'#fff7ae',type:'road'},
+   {place:'খুলনা',sky:['#02141f','#0b5e73'],accent:'#ffd23f',type:'port'},
+   {place:'চট্টগ্রাম',sky:['#0d0524','#5b2a86'],accent:'#7df9d4',type:'hills'},
+   {place:'বরিশাল',sky:['#20030d','#a4133c'],accent:'#ffe8ec',type:'boat'},
+   {place:'রাজশাহী',sky:['#101a03','#5a7d0a'],accent:'#fff3b0',type:'skyline'}];
+  function sceneSvg(sc,i){
+    const crowd=Array.from({length:14},(_,k)=>{const x=25+k*56+(k%3)*9,y=438-(k%4)*7;
+      return `<circle cx="${x}" cy="${y}" r="13" fill="#0a0a12"/><path d="M${x-17} 500 Q${x} ${y+8} ${x+17} 500Z" fill="#0a0a12"/>`;}).join('');
+    const sparks=Array.from({length:16},(_,k)=>{const x=(k*173+i*61)%780+10,y=(k*97+i*43)%300+30;
+      return `<line x1="${x}" y1="${y}" x2="${x+34}" y2="${y-12}" stroke="${sc.accent}" stroke-width="3" stroke-linecap="round" opacity=".75"/>`;}).join('');
+    const lm={
+     gate:`<rect x="250" y="215" width="300" height="190" fill="none" stroke="#111" stroke-width="26"/><rect x="215" y="180" width="370" height="42" fill="#111"/><circle cx="400" cy="150" r="42" fill="${sc.accent}"/>`,
+     river:`<path d="M0 390 Q200 350 400 390 T800 390 V500 H0Z" fill="#063b2a"/><path d="M90 405 L710 405" stroke="#0a0a12" stroke-width="16"/><path d="M180 405 Q400 300 620 405" fill="none" stroke="#0a0a12" stroke-width="14"/>`,
+     bridge:`<path d="M60 420 Q400 150 740 420" fill="none" stroke="#e8e8f0" stroke-width="20"/><path d="M60 420 H740" stroke="#111" stroke-width="22"/>${[180,300,400,500,620].map(x=>`<line x1="${x}" y1="${420-Math.abs(400-x)*.55}" x2="${x}" y2="420" stroke="#ddd" stroke-width="4"/>`).join('')}`,
+     road:`<path d="M330 500 L395 300 H430 L520 500Z" fill="#15151d"/><path d="M412 320 L430 500" stroke="${sc.accent}" stroke-width="7" stroke-dasharray="26 22"/><rect x="90" y="270" width="130" height="150" fill="#111"/><rect x="590" y="250" width="140" height="170" fill="#111"/>`,
+     port:`<path d="M150 420 V190 H560" stroke="#0a0a12" stroke-width="20" fill="none"/><line x1="500" y1="190" x2="500" y2="320" stroke="#0a0a12" stroke-width="7"/><rect x="440" y="320" width="120" height="55" fill="#0a0a12"/><path d="M60 440 H740 L680 490 H130Z" fill="#0a0a12"/>`,
+     hills:`<path d="M0 430 L220 230 L390 380 L560 200 L800 430 V500 H0Z" fill="#12081f"/><circle cx="640" cy="120" r="46" fill="${sc.accent}"/>`,
+     boat:`<path d="M0 400 Q200 365 400 400 T800 400 V500 H0Z" fill="#2b0714"/><path d="M250 415 H580 L520 465 H320Z" fill="#0a0a12"/><path d="M415 415 V300 L510 405Z" fill="#f5f0e6" opacity=".92"/>`,
+     skyline:`${[60,170,290,430,560,670].map((x,k)=>`<rect x="${x}" y="${240+(k%3)*45}" width="95" height="${200-(k%3)*45}" fill="#0d1206"/>`).join('')}<circle cx="120" cy="110" r="40" fill="${sc.accent}"/>`}[sc.type];
+    return `<svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="bg${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.sky[0]}"/><stop offset="1" stop-color="${sc.sky[1]}"/></linearGradient></defs><rect width="800" height="500" fill="url(#bg${i})"/><circle cx="400" cy="330" r="150" fill="${sc.accent}" opacity=".16"/>${sparks}${lm}<rect y="430" width="800" height="70" fill="#08080f" opacity=".55"/>${crowd}</svg>`;
+  }
   let breakingItems = [];
   let latestItems = [];
   let idx = 0;
@@ -3473,6 +3500,16 @@ document.addEventListener('DOMContentLoaded', init);
     if (!items.length) { bt.textContent = ''; return; }
     idx = idx % items.length;
     bt.textContent = items[idx].title;
+    const sc = SCENES[idx % SCENES.length];
+    const poster = document.getElementById('breakingNews');
+    const sceneEl = document.getElementById('breakingScene');
+    const placeEl = document.getElementById('breakingPlace');
+    if (poster) poster.dataset.design = String(idx % SCENES.length);
+    if (sceneEl) sceneEl.innerHTML = sceneSvg(sc, idx % SCENES.length);
+    if (placeEl) placeEl.textContent = sc.place;
+    const len = items[idx].title.length;
+    bt.classList.toggle('cap-long', len > 70 && len <= 130);
+    bt.classList.toggle('cap-xlong', len > 130);
     if (dots) {
       dots.innerHTML = '';
       items.slice(0, 8).forEach((_, i) => {

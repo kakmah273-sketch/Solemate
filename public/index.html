@@ -27,8 +27,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Multilingual fonts: UI is English, but chat in Bangla, Hindi,
        Arabic and other scripts must render beautifully too. -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=50" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Baloo+Da+2:wght@600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=51" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -70,10 +70,14 @@
         <div class="hero-main">
           <div class="hero-logo" aria-hidden="true"><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div>
           <h1 id="heroTitle">Bangladesh Awami League Chatting Site</h1>
-          <section class="breaking-news" id="breakingNews" aria-label="ব্রেকিং নিউজ">
-            <div class="breaking-head"><span class="breaking-label"><span class="breaking-dot" aria-hidden="true"></span>ব্রেকিং নিউজ</span><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div>
-            <p class="breaking-headline" id="breakingText" lang="bn">যশোর সদর > ঝিকরগাছা > শার্শা > বেনাপোল — বিএনপি জামাতের যারা আছেন সীমানার ওপারেও যেতে পারবেন না। জনতা আসছে.. প্রবল বেগে...</p>
-            <div class="breaking-dots" id="breakingDots" aria-hidden="true"></div>
+          <section class="breaking-news breaking-poster" id="breakingNews" data-design="0" aria-label="ব্রেকিং নিউজ">
+            <div class="breaking-scene" id="breakingScene" aria-hidden="true"></div>
+            <div class="breaking-shade" aria-hidden="true"></div>
+            <div class="breaking-poster-body">
+              <div class="breaking-head"><span class="breaking-label"><span class="breaking-dot" aria-hidden="true"></span>ব্রেকিং নিউজ</span><img class="al-logo" src="/logo.png" alt="Bangladesh Awami League logo" /></div>
+              <p class="breaking-headline" id="breakingText" lang="bn">যশোর সদর > ঝিকরগাছা > শার্শা > বেনাপোল — বিএনপি জামাতের যারা আছেন সীমানার ওপারেও যেতে পারবেন না। জনতা আসছে.. প্রবল বেগে...</p>
+              <div class="breaking-poster-foot"><span class="breaking-place" id="breakingPlace" lang="bn">বেনাপোল সীমান্ত</span><div class="breaking-dots" id="breakingDots" aria-hidden="true"></div></div>
+            </div>
           </section>
           <p class="hero-slogan">For the Awami League, for the whole of Bangladesh. Sheikh Hasina is coming, Bangladesh is coming.</p>
           <figure class="hero-portrait">
@@ -466,6 +470,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=50"></script>
+  <script src="/app.js?v=51"></script>
 </body>
 </html>
