@@ -458,20 +458,23 @@ function bindModeration(root) {
 }
 
 
-/* v46 breaking news CRUD */
+/* v50 breaking captions: all captions (admin + pinned + albd),
+   each edit / on-off / delete; add new caption. No links. */
 let breakingItems = [];
+const captionKind = (it) => it.kind === 'pinned' ? 'Pinned post'
+  : it.kind === 'albd' ? 'সর্বশেষ সংবাদ' : 'আপনার যোগ করা';
 function renderBreaking() {
   $('breakingList').innerHTML = breakingItems.map((it) => `
     <div class="card" style="margin-bottom:10px">
-      <div style="font-weight:700">${esc(it.title)}</div>
-      <div class="muted small">${it.enabled ? 'Showing on homepage' : 'Hidden (off)'} · ${when(it.createdAt)}${it.url ? ' · ' + esc(it.url) : ''}</div>
+      <div style="font-weight:700" lang="bn">${esc(it.title)}</div>
+      <div class="muted small">${captionKind(it)} · ${it.enabled ? 'Showing on homepage' : 'Hidden (off)'}${it.createdAt ? ' · ' + when(it.createdAt) : ''}</div>
       <p class="row" style="margin-top:8px">
         <button class="plain" type="button" data-breaking-toggle="${esc(it.id)}">${it.enabled ? 'Turn off' : 'Turn on'}</button>
         <button class="plain" type="button" data-breaking-edit="${esc(it.id)}">Edit</button>
         <button class="plain" type="button" data-breaking-delete="${esc(it.id)}">Delete</button>
       </p>
     </div>`).join('') ||
-    '<p class="empty-state">No breaking news yet. Add one above — it will show on the homepage automatically.</p>';
+    '<p class="empty-state">No caption yet. Add one above — it will show on the homepage automatically.</p>';
 }
 async function loadBreaking() {
   const d = await api('/api/admin/breaking-news');
@@ -480,13 +483,11 @@ async function loadBreaking() {
 }
 $('breakingAdd').addEventListener('click', async () => {
   const title = $('breakingTitle').value.trim();
-  if (!title) { $('breakingStatus').textContent = 'Write the breaking news first.'; return; }
+  if (!title) { $('breakingStatus').textContent = 'Write the caption first.'; return; }
   try {
-    const d = await post('/api/admin/breaking-news', {
-      title, url: $('breakingUrl').value.trim(),
-    });
+    const d = await post('/api/admin/breaking-news', { title });
     breakingItems = d.items || [];
-    $('breakingTitle').value = ''; $('breakingUrl').value = '';
+    $('breakingTitle').value = '';
     $('breakingStatus').textContent = 'Added — now showing on the homepage.';
     renderBreaking();
   } catch (e) { $('breakingStatus').textContent = 'Error: ' + e.message; }
@@ -503,19 +504,18 @@ $('breakingList').addEventListener('click', async (e) => {
       breakingItems = d.items || []; renderBreaking();
     } else if (edit) {
       const it = breakingItems.find((x) => x.id === edit.dataset.breakingEdit);
-      const title = prompt('Breaking news:', it.title);
-      if (title === null) return;
-      const url = prompt('Link (optional):', it.url || '');
-      if (url === null) return;
+      const title = prompt('Caption:', it.title);
+      if (title === null || !title.trim()) return;
       const d = await post('/api/admin/breaking-news/update',
-        { id: it.id, title: title.trim(), url: url.trim() });
+        { id: it.id, title: title.trim() });
       breakingItems = d.items || []; renderBreaking();
       $('breakingStatus').textContent = 'Saved — homepage updated.';
     } else if (del) {
-      if (!confirm('Delete this breaking news?')) return;
+      if (!confirm('Delete this caption? It will not come back.')) return;
       const d = await post('/api/admin/breaking-news/delete',
         { id: del.dataset.breakingDelete });
       breakingItems = d.items || []; renderBreaking();
+      $('breakingStatus').textContent = 'Deleted.';
     }
   } catch (err) { $('breakingStatus').textContent = 'Error: ' + err.message; }
 });

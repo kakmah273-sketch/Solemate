@@ -1063,7 +1063,8 @@ async function main() {
     });
     let news = (await api('/api/news')).data;
     assert.strictEqual(news.breaking[0].title, 'দ্বিতীয় ব্রেকিং নিউজ', 'newest breaking first');
-    assert.strictEqual(news.items[0].source, 'admin', 'admin breaking priority');
+    assert.strictEqual(news.items[0].kind, 'admin', 'admin caption priority');
+    assert.ok(news.items.every((x) => !x.url && !x.sourceLabel), 'v50 captions have no link');
     assert.ok(news.latest.length >= 1 && /[\u0980-\u09ff]/.test(news.latest[0].title),
       'Bengali albd headlines in latest');
     await adminApi('/api/admin/breaking-news/update', {
@@ -1072,7 +1073,7 @@ async function main() {
     });
     news = (await api('/api/news')).data;
     assert.strictEqual(news.breaking.length, 2, 'off item hidden, pinned remains');
-    assert.strictEqual(news.breaking[1].source, 'facebook-pinned', 'pinned after admin');
+    assert.strictEqual(news.breaking[1].kind, 'pinned', 'pinned after admin');
     await adminApi('/api/admin/breaking-news/update', {
       method: 'POST',
       body: JSON.stringify({ id: bn1.data.item.id, title: 'সম্পাদিত ব্রেকিং নিউজ', url: '' }),
@@ -1087,9 +1088,31 @@ async function main() {
     });
     news = (await api('/api/news')).data;
     assert.strictEqual(news.breaking.length, 1, 'deleted admin gone, pinned remains');
-    assert.ok(news.breaking[0].title.includes('যশোর সদর') && news.items[0].source === 'facebook-pinned' &&
-      news.breaking[0].sourceLabel.includes('27 Dec 2026 20:01'), 'v47 pinned post first in rotation');
-    ok('admin: breaking news CRUD + Bengali latest');
+    assert.ok(news.breaking[0].title.includes('যশোর সদর') && news.items[0].kind === 'pinned',
+      'v47 pinned caption first in rotation');
+    // v50: admin list has ALL captions; pinned/albd edit+delete persist.
+    let caps = (await adminApi('/api/admin/breaking-news')).data.items;
+    assert.ok(caps.some((x) => x.kind === 'pinned') &&
+      caps.some((x) => x.kind === 'albd'), 'admin lists pinned + albd captions');
+    const albdCap = caps.find((x) => x.kind === 'albd');
+    await adminApi('/api/admin/breaking-news/update', {
+      method: 'POST', body: JSON.stringify({ id: albdCap.id, title: 'সম্পাদিত সর্বশেষ caption' }),
+    });
+    news = (await api('/api/news')).data;
+    assert.ok(news.latest.some((x) => x.title === 'সম্পাদিত সর্বশেষ caption'), 'albd caption edit applies');
+    await adminApi('/api/admin/breaking-news/delete', {
+      method: 'POST', body: JSON.stringify({ id: albdCap.id }),
+    });
+    await adminApi('/api/admin/breaking-news/delete', {
+      method: 'POST', body: JSON.stringify({ id: 'pinned' }),
+    });
+    news = (await api('/api/news')).data;
+    caps = (await adminApi('/api/admin/breaking-news')).data.items;
+    assert.ok(!news.latest.some((x) => x.id === albdCap.id) &&
+      !caps.some((x) => x.id === albdCap.id), 'deleted albd caption never returns');
+    assert.ok(!news.breaking.some((x) => x.kind === 'pinned') &&
+      !caps.some((x) => x.kind === 'pinned'), 'deleted pinned caption never returns');
+    ok('admin: breaking captions CRUD + delete all + Bengali latest');
 
     // Kick member.
     const kickTarget = history.members.find((m) => m.side === 'b');

@@ -160,7 +160,7 @@
   *{scrollbar-width:none;-ms-overflow-style:none}
   *::-webkit-scrollbar{width:0;height:0;display:none}
 
-  /* v49: mobile admin app (PWA) */
+  /* v50: mobile admin app (PWA) */
   .install-banner{max-width:1060px;margin:14px auto 0;padding:0 clamp(14px,4vw,30px)}
   .install-card{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);
     border-radius:14px;padding:14px 16px}
@@ -192,7 +192,7 @@
     .row>button{flex:1}
   }
 
-  /* v49b: every admin tab usable on mobile (full control) */
+  /* v50b: every admin tab usable on mobile (full control) */
   @media (max-width:760px){
     .card,.excerpt,.log-row,.toggle-row{overflow-wrap:anywhere;word-break:break-word}
     .row{gap:8px}.row>button{min-width:0}
@@ -342,16 +342,14 @@
 
   <section class="panel hidden" data-panel="breaking" role="tabpanel">
     <h2>Breaking News · ব্রেকিং নিউজ</h2>
-    <p class="muted small">Add breaking news as many times as you want. Each one appears
-      automatically in the ব্রেকিং নিউজ section on the homepage (newest first).
-      Turn an item off or delete it anytime.</p>
+    <p class="muted small">সব caption এখানে আছে — আপনার যোগ করা, pinned post আর
+      সর্বশেষ সংবাদ। যেকোনোটা edit, off বা delete করুন; নতুন caption যোগ করলেই
+      homepage-এর ব্রেকিং নিউজে automatic চলে যাবে। Caption শুধু লেখা, কোনো link নেই।</p>
     <div class="card">
-      <label for="breakingTitle" style="font-weight:700">Breaking news (বাংলায় লিখুন)</label>
-      <textarea id="breakingTitle" maxlength="300" placeholder="ব্রেকিং নিউজ এখানে লিখুন…"></textarea>
-      <p><label for="breakingUrl" style="font-weight:700">Link (optional)</label><br />
-        <input id="breakingUrl" type="url" maxlength="500" placeholder="https://…" style="width:min(480px,100%)" /></p>
+      <label for="breakingTitle" style="font-weight:700">নতুন caption (বাংলায় লিখুন)</label>
+      <textarea id="breakingTitle" maxlength="300" placeholder="ব্রেকিং নিউজ caption এখানে লিখুন…"></textarea>
       <p class="row">
-        <button id="breakingAdd" type="button">Add breaking news</button>
+        <button id="breakingAdd" type="button">+ নতুন caption যোগ করুন</button>
         <span class="muted small" id="breakingStatus"></span>
       </p>
     </div>
@@ -489,6 +487,6 @@
   </section>
 </div>
 
-<script src="/admin.js?v=49"></script>
+<script src="/admin.js?v=50"></script>
 </body>
 </html>

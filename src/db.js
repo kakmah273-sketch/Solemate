@@ -205,6 +205,15 @@ const SCHEMA = (blobType, intType) => [
      updated_at ${intType} NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS idx_breaking_news_created ON breaking_news (created_at)`,
+  // v50: admin state for built-in captions (pinned post + albd
+  // headlines): edited title, on/off, deleted tombstone (never returns).
+  `CREATE TABLE IF NOT EXISTS breaking_caption_state (
+     key TEXT PRIMARY KEY,
+     title TEXT,
+     enabled INTEGER NOT NULL DEFAULT 1,
+     deleted INTEGER NOT NULL DEFAULT 0,
+     updated_at ${intType} NOT NULL
+   )`,
 ];
 
 function num(v) { return v === null || v === undefined ? v : Number(v); }
@@ -988,6 +997,25 @@ class Db {
     if (!cur) return false;
     await this.q('DELETE FROM breaking_news WHERE id = ?', [id]);
     return true;
+  }
+  /* v50: built-in caption state (pinned / albd) */
+  async listCaptionState() {
+    const rows = await this.q('SELECT * FROM breaking_caption_state');
+    const out = {};
+    for (const r of rows) out[r.key] = {
+      title: r.title || null, enabled: Boolean(r.enabled),
+      deleted: Boolean(r.deleted), updatedAt: num(r.updated_at),
+    };
+    return out;
+  }
+  async setCaptionState(key, patch) {
+    const cur = (await this.listCaptionState())[key] || {};
+    const next = { title: null, enabled: true, deleted: false, ...cur, ...patch };
+    await this.q('DELETE FROM breaking_caption_state WHERE key = ?', [key]);
+    await this.q(
+      'INSERT INTO breaking_caption_state (key, title, enabled, deleted, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [key, next.title || null, next.enabled ? 1 : 0, next.deleted ? 1 : 0, Date.now()]);
+    return next;
   }
   async addAdminLog(action, detail) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);

@@ -3231,3 +3231,8 @@ input::placeholder,textarea::placeholder{color:#7d8f84}
 .latest-item span{min-width:0;flex:1}
 @media (max-width:760px){.breaking-headline{font-size:17.5px;line-height:1.6}}
 @media (max-width:380px){.breaking-news{padding:12px 13px 11px}.breaking-headline{font-size:17px;line-height:1.62}}
+
+/* v50: breaking captions plain text, minimal clear, no link/click */
+.breaking-headline{margin:0;cursor:default}
+.breaking-headline:hover{text-decoration:none}
+.latest-item{cursor:default}

@@ -163,21 +163,20 @@ function createServer(options = {}) {
   // or blocked upstream never delays /api/news.
   // v47: Facebook pinned post (27 Dec 2026 20:01) is the top breaking
   // item: after admin-added items, before albd.org headlines.
+  // v50: captions are plain text only — no link, no click anywhere.
   const PINNED_BREAKING = {
+    id: 'pinned', kind: 'pinned',
     title: 'যশোর সদর > ঝিকরগাছা > শার্শা > বেনাপোল — বিএনপি জামাতের যারা আছেন সীমানার ওপারেও যেতে পারবেন না। জনতা আসছে.. প্রবল বেগে...',
-    url: 'https://web.facebook.com/awamileague.1949/posts/pfbid026PaabtjVVSS88Uz2b5rCsWcFAWAycED1XNExEJGGFy7CL2p4rDad9TetD8mC8e1Ul',
-    source: 'facebook-pinned',
-    sourceLabel: 'Facebook pinned post · 27 Dec 2026 20:01',
   };
   const NEWS_SEED = [
-    { title: 'শেখ হাসিনার প্রত্যাবর্তন কেন বাংলাদেশের গণতন্ত্র পুনরুদ্ধারের জন্য জরুরি', url: 'https://albd.org/bn/articles/news/41834/' },
-    { title: 'শেখ হাসিনার প্রত্যাবর্তনে ক্ষমতাসীনদের এত ভয় কেন?', url: 'https://albd.org/bn/articles/news/41833/' },
-    { title: 'জাতির উদ্দেশ্যে জননেত্রী শেখ হাসিনার ভাষণ', url: 'https://albd.org/bn/articles/news/41832/' },
-    { title: 'তারেক রহমানের সরকারের আমলে বাংলাদেশের অর্থনীতি কি ভাঙনের দ্বারপ্রান্তে?', url: 'https://albd.org/bn/articles/news/41827/' },
-    { title: 'আওয়ামী লীগ নিষেধাজ্ঞার দেড় বছরঃ মানবাধিকার এখন যেমন আছে বাংলাদেশে', url: 'https://albd.org/bn/articles/news/41823/' },
-    { title: 'বাংলাদেশে পরিকল্পিত স্থবিরতা ও সংকট অস্বীকারের মহোৎসব', url: 'https://albd.org/bn/articles/news/41814/' },
-    { title: 'জেনেভায় বাংলাদেশের সাংবিধানিক সংকট, আইনের শাসন ও মানবাধিকার নিয়ে আন্তর্জাতিক সেমিনার', url: 'https://albd.org/bn/articles/news/41809/' },
-    { title: 'শেখ হাসিনার এবারের প্রত্যাবর্তন হবে আরো বেশি গৌরবময়', url: 'https://albd.org/bn/articles/news/41804/' },
+    { id: 'albd-41834', title: 'শেখ হাসিনার প্রত্যাবর্তন কেন বাংলাদেশের গণতন্ত্র পুনরুদ্ধারের জন্য জরুরি' },
+    { id: 'albd-41833', title: 'শেখ হাসিনার প্রত্যাবর্তনে ক্ষমতাসীনদের এত ভয় কেন?' },
+    { id: 'albd-41832', title: 'জাতির উদ্দেশ্যে জননেত্রী শেখ হাসিনার ভাষণ' },
+    { id: 'albd-41827', title: 'তারেক রহমানের সরকারের আমলে বাংলাদেশের অর্থনীতি কি ভাঙনের দ্বারপ্রান্তে?' },
+    { id: 'albd-41823', title: 'আওয়ামী লীগ নিষেধাজ্ঞার দেড় বছরঃ মানবাধিকার এখন যেমন আছে বাংলাদেশে' },
+    { id: 'albd-41814', title: 'বাংলাদেশে পরিকল্পিত স্থবিরতা ও সংকট অস্বীকারের মহোৎসব' },
+    { id: 'albd-41809', title: 'জেনেভায় বাংলাদেশের সাংবিধানিক সংকট, আইনের শাসন ও মানবাধিকার নিয়ে আন্তর্জাতিক সেমিনার' },
+    { id: 'albd-41804', title: 'শেখ হাসিনার এবারের প্রত্যাবর্তন হবে আরো বেশি গৌরবময়' },
   ];
   let newsCache = { at: 0, items: NEWS_SEED, seed: true };
   let newsLastFail = 0;
@@ -192,7 +191,7 @@ function createServer(options = {}) {
       title = title.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
       // v46: breaking/latest headlines are Bengali only.
       if (title.length < 12 || !/[\u0980-\u09ff]/.test(title)) continue;
-      items.push({ title, url: 'https://albd.org/bn/articles/news/' + m[2] + '/' + slug });
+      items.push({ id: 'albd-' + m[2], title });
       if (items.length >= 8) break;
     }
     return items;
@@ -239,26 +238,58 @@ function createServer(options = {}) {
       .finally(() => { newsRefreshing = null; });
     return newsRefreshing;
   }
+  // v50: every caption (admin-added, pinned post, albd headlines)
+  // in one list for admin delete/edit/on-off; deleted built-ins are
+  // tombstoned in DB and never reappear. Plain text, no links.
+  async function allCaptions() {
+    let admin = []; let state = {};
+    try { admin = await db.listBreakingNews(); } catch { /* DB not ready */ }
+    try { state = await db.listCaptionState(); } catch { /* DB not ready */ }
+    const builtin = (base, kind) => {
+      const st = state[base.id] || {};
+      if (st.deleted) return null;
+      return {
+        id: base.id, kind, title: st.title || base.title,
+        enabled: st.enabled !== false,
+      };
+    };
+    const pinned = builtin(PINNED_BREAKING, 'pinned');
+    const latest = newsCache.items
+      .map((x) => builtin(x, 'albd')).filter(Boolean);
+    return {
+      admin: admin.map((x) => ({
+        id: x.id, kind: 'admin', title: x.title,
+        enabled: x.enabled, createdAt: x.createdAt,
+      })),
+      pinned, latest,
+    };
+  }
+  const publicCaption = (x) => ({ id: x.id, kind: x.kind, title: x.title });
+  async function publicNews() {
+    const c = await allCaptions();
+    const breaking = [
+      ...c.admin.filter((x) => x.enabled),
+      ...(c.pinned && c.pinned.enabled ? [c.pinned] : []),
+    ].map(publicCaption);
+    const latest = c.latest.filter((x) => x.enabled).map(publicCaption);
+    return { breaking, latest };
+  }
+  async function adminCaptions() {
+    const c = await allCaptions();
+    return [
+      ...c.admin,
+      ...(c.pinned ? [c.pinned] : []),
+      ...c.latest,
+    ];
+  }
   app.get('/api/news', async (req, res) => {
     const now = Date.now();
     const stale = newsCache.seed || now - newsCache.at >= 20 * 60 * 1000;
     if (stale && now - newsLastFail >= 5 * 60 * 1000) refreshNews();
-    // v46: owner-added breaking news (admin) takes priority,
-    // newest first; albd.org Bengali headlines fill the rest.
-    let breaking = [];
-    try {
-      breaking = (await db.listBreakingNews(true)).map((x) => ({
-        id: x.id, title: x.title, url: x.url, source: 'admin',
-        createdAt: x.createdAt,
-      }));
-    } catch { /* DB not ready: seed headlines still show */ }
-    const latest = newsCache.items.map((x) => ({ ...x, source: 'albd.org' }));
-    // v47 order: admin items, then pinned post, then albd headlines.
-    const breakingAll = [...breaking, PINNED_BREAKING];
+    const { breaking, latest } = await publicNews();
     res.json({
-      ok: true, source: breaking.length ? 'admin' : 'facebook-pinned',
-      seed: !!newsCache.seed, breaking: breakingAll, latest,
-      items: [...breakingAll, ...latest],
+      ok: true, seed: !!newsCache.seed, breaking, latest,
+      items: [...breaking, ...latest],
     });
   });
   app.get('/og-image.png', (req, res) => {
@@ -396,11 +427,8 @@ function createServer(options = {}) {
   // v46: breaking-news changes reach open homepages instantly.
   async function pushBreakingNews() {
     try {
-      const breaking = (await db.listBreakingNews(true)).map((x) => ({
-        id: x.id, title: x.title, url: x.url, source: 'admin',
-        createdAt: x.createdAt,
-      }));
-      io.emit('breaking_news', { breaking: [...breaking, PINNED_BREAKING] });
+      const { breaking, latest } = await publicNews();
+      io.emit('breaking_news', { breaking, latest });
     } catch { /* io/db not ready */ }
   }
 
@@ -1006,50 +1034,61 @@ function createServer(options = {}) {
     res.json({ ok: true, announcement: publicSettings().announcement, broadcastRooms });
   });
 
-  /* v46 admin breaking news CRUD: owner adds as many as he wants;
-     each appears on the homepage breaking section automatically. */
-  const cleanBreaking = (body) => {
-    const title = String((body || {}).title || '').slice(0, 300).trim();
-    let url = String((body || {}).url || '').slice(0, 500).trim() || null;
-    if (url && !/^https?:\/\//i.test(url)) url = null;
-    return { title, url };
-  };
+  /* v50 admin captions: add new, edit, on/off, delete — for ALL
+     captions (admin-added, pinned post, albd headlines). Plain
+     text only, no link field. */
+  const cleanCaption = (body) =>
+    String((body || {}).title || '').slice(0, 300).trim();
+  const isBuiltinCaption = (id) => id === 'pinned' || /^albd-\d+$/.test(id);
   app.get('/api/admin/breaking-news', requireAdmin, async (req, res) => {
-    res.json({ ok: true, items: await db.listBreakingNews() });
+    res.json({ ok: true, items: await adminCaptions() });
   });
   app.post('/api/admin/breaking-news', requireAdmin, async (req, res) => {
-    const { title, url } = cleanBreaking(req.body);
-    if (!title) return res.status(400).json({ error: 'Write the breaking news first.' });
+    const title = cleanCaption(req.body);
+    if (!title) return res.status(400).json({ error: 'Write the caption first.' });
     const item = await db.addBreakingNews({
-      id: crypto.randomUUID(), title, url,
+      id: crypto.randomUUID(), title, url: null,
       enabled: !req.body || req.body.enabled !== false,
     });
     await pushBreakingNews();
     await adminLog('breaking_news_add', title);
-    res.json({ ok: true, item, items: await db.listBreakingNews() });
+    res.json({ ok: true, item, items: await adminCaptions() });
   });
   app.post('/api/admin/breaking-news/update', requireAdmin, async (req, res) => {
     const id = String((req.body || {}).id || '');
     const patch = {};
-    if ('title' in (req.body || {}) || 'url' in (req.body || {})) {
-      const { title, url } = cleanBreaking(req.body);
-      if (!title) return res.status(400).json({ error: 'Write the breaking news first.' });
-      patch.title = title; patch.url = url;
+    if ('title' in (req.body || {})) {
+      patch.title = cleanCaption(req.body);
+      if (!patch.title) return res.status(400).json({ error: 'Write the caption first.' });
     }
     if ('enabled' in (req.body || {})) patch.enabled = Boolean(req.body.enabled);
-    const item = await db.updateBreakingNews(id, patch);
-    if (!item) return res.status(404).json({ error: 'breaking news not found' });
+    let item = null;
+    if (isBuiltinCaption(id)) {
+      const exists = (await adminCaptions()).some((x) => x.id === id);
+      if (!exists) return res.status(404).json({ error: 'caption not found' });
+      await db.setCaptionState(id, patch);
+      item = (await adminCaptions()).find((x) => x.id === id);
+    } else {
+      item = await db.updateBreakingNews(id, { ...patch, url: null });
+      if (!item) return res.status(404).json({ error: 'caption not found' });
+    }
     await pushBreakingNews();
     await adminLog('breaking_news_update', item.title + (item.enabled ? ' (on)' : ' (off)'));
-    res.json({ ok: true, item, items: await db.listBreakingNews() });
+    res.json({ ok: true, item, items: await adminCaptions() });
   });
   app.post('/api/admin/breaking-news/delete', requireAdmin, async (req, res) => {
     const id = String((req.body || {}).id || '');
-    const removed = await db.deleteBreakingNews(id);
-    if (!removed) return res.status(404).json({ error: 'breaking news not found' });
+    let removed = false;
+    if (isBuiltinCaption(id)) {
+      const exists = (await adminCaptions()).some((x) => x.id === id);
+      if (exists) { await db.setCaptionState(id, { deleted: true }); removed = true; }
+    } else {
+      removed = await db.deleteBreakingNews(id);
+    }
+    if (!removed) return res.status(404).json({ error: 'caption not found' });
     await pushBreakingNews();
     await adminLog('breaking_news_delete', id);
-    res.json({ ok: true, id, items: await db.listBreakingNews() });
+    res.json({ ok: true, id, items: await adminCaptions() });
   });
   app.get('/api/admin/log', requireAdmin, async (req, res) => {
     res.json({ log: await db.listAdminLog(100) });
